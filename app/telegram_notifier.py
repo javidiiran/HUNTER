@@ -37,6 +37,7 @@ class TelegramNotifier:
             f"Order-flow score: {candidate.get('family_scores', {}).get('order_flow', 'n/a')}",
             f"Price-path score: {candidate.get('family_scores', {}).get('price_path', 'n/a')}",
             f"BTC context: {escape(str(candidate.get('bitcoin_context', {}).get('basis', 'n/a')))}",
+            f"Indicators: {escape(str(candidate.get('indicator_readings', {})))}",
             f"Time (Tehran): {local_time}",
             "<i>Heuristic research alert, not a calibrated probability or trade execution.</i>",
         ]
