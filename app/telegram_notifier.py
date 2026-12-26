@@ -16,7 +16,7 @@ class TelegramNotifier:
     @staticmethod
     def format_message(candidate, timestamp_ms):
         direction = candidate.get("direction", "unknown")
-        direction_label = "PUMP / BUY" if direction == "up" else "DUMP / SELL"
+        direction_label = ("🟢🟢 PUMP / BUY" if direction == "up" else "🔴🔴 DUMP / SELL")
         local_time = datetime.fromtimestamp(
             int(timestamp_ms) / 1000, tz=ZoneInfo("Asia/Tehran")
         ).strftime("%Y-%m-%d %H:%M:%S")
@@ -100,7 +100,7 @@ class TelegramNotifier:
         keyboard = {
             "keyboard": [
                 [{"text": "آخرین هشدارها"}, {"text": "۱۰ ارز داغ"}],
-                [{"text": "وضعیت کاشف"}],
+                [{"text": "وضعیت کاشف"}, {"text": "گزارش عملکرد سیگنال‌ها"}],
             ],
             "resize_keyboard": True,
             "is_persistent": True,
