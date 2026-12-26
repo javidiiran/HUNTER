@@ -561,7 +561,14 @@ class RiskClassificationEngine:
 
     @classmethod
     def _own_baseline_anomaly(cls, values, flow_values=None, direction=1):
-        """Score abnormal participation against this contract's own rolling baseline."""
+        """Direction-specific own-baseline anomaly score; weights follow observed study evidence.
+
+        The archive is descriptive (event-only, no controls), so these are evidence-tier
+        weights, not fitted predictive coefficients or calibrated probabilities.
+        """
+        values = values or {}
+        flow_values = flow_values or {}
+
         ratios = [values.get(k) for k in (
             "relative_volume", "relative_trade_count", "relative_volume_30s",
             "relative_trade_count_30s", "relative_volume_30s_7h",
@@ -588,40 +595,71 @@ class RiskClassificationEngine:
             rush_parts.append(cls._clamp(float(rush_notional) / 0.50))
         rush_score = max(rush_parts) if rush_parts else None
 
-        large_trade_ratio = None
+        # Volume, trade-count and rush measures are correlated participation views:
+        # collapse them into one family so they cannot outvote order-flow by repetition.
+        activity_parts = [x for x in (ratio_score, z_score, rush_score) if x is not None]
+        activity_score = (sorted(activity_parts)[len(activity_parts) // 2]
+                          if activity_parts else None)
+
         recent_size = values.get("median_recent_trade_notional")
         baseline_size = values.get("median_trade_notional")
+        large_trade_ratio = None
         if (isinstance(recent_size, (int, float)) and recent_size > 0
                 and isinstance(baseline_size, (int, float)) and baseline_size > 0):
             large_trade_ratio = float(recent_size) / float(baseline_size)
         size_score = (cls._clamp(log2(max(1.0, large_trade_ratio)) / 3.0)
                       if large_trade_ratio is not None else None)
 
-        flow_values = flow_values or {}
-        # CVD and buy/sell ratio are correlated views of the same taker stream:
-        # combine them as one family, never as two independent votes.
+        # CVD and buy/sell robust-Z are correlated observations from one taker stream.
+        # Use their direction-aligned median as one family, never as separate votes.
         flow_z = [flow_values.get("cvd_imbalance_robust_z"),
                   flow_values.get("buy_sell_ratio_robust_z")]
         aligned_flow_z = [float(x) * int(direction) for x in flow_z
                           if isinstance(x, (int, float))]
-        flow_score = (cls._clamp(max(0.0, sorted(aligned_flow_z)[len(aligned_flow_z)//2]) / 6.0)
-                      if aligned_flow_z else None)
+        directional_flow_z = (sorted(aligned_flow_z)[len(aligned_flow_z) // 2]
+                              if aligned_flow_z else None)
+        flow_score = (cls._clamp(max(0.0, directional_flow_z) / 6.0)
+                      if directional_flow_z is not None else None)
+
         vpin_z = flow_values.get("vpin_robust_z")
         vpin_score = (cls._clamp(abs(float(vpin_z)) / 6.0)
                       if isinstance(vpin_z, (int, float)) else None)
 
-        # The strongest evidence is each coin's own-baseline deviation.
-        # Activity is one family; CVD/B-S one correlated flow family; VPIN is
-        # direction-neutral context. Missing measurements are never zero-filled.
-        components = [(ratio_score, 0.25), (z_score, 0.25),
-                      (rush_score, 0.10), (size_score, 0.10),
-                      (flow_score, 0.25), (vpin_score, 0.05)]
+        # Evidence tiers come from the 349-event archive:
+        # flow confirmation: Pump CVD 52.6% / B-S 50.6%; Dump 67.9% / 64.7%.
+        # large-trade increase: Pump 40.2%; Dump 53.4%.
+        # RVOL/participation is stage context, not a directional hard condition.
+        # VPIN is down-weighted because paired coverage is sparse (47 Pump, 68 Dump).
+        if int(direction) > 0:
+            weights = {
+                "correlated_taker_flow_family": 40,
+                "large_trade_size_vs_own_baseline": 20,
+                "participation_activity_family": 35,
+                "vpin_context": 5,
+            }
+            direction_name = "pump"
+        else:
+            weights = {
+                "correlated_taker_flow_family": 50,
+                "large_trade_size_vs_own_baseline": 25,
+                "participation_activity_family": 20,
+                "vpin_context": 5,
+            }
+            direction_name = "dump"
+
+        components = [
+            (flow_score, weights["correlated_taker_flow_family"]),
+            (size_score, weights["large_trade_size_vs_own_baseline"]),
+            (activity_score, weights["participation_activity_family"]),
+            (vpin_score, weights["vpin_context"]),
+        ]
         available = [(v, w) for v, w in components if v is not None]
         if not available:
-            return None, {"status": "own_baseline_unavailable"}
+            return None, {"status": "own_baseline_unavailable", "direction": direction_name}
         score = 100.0 * sum(v * w for v, w in available) / sum(w for _, w in available)
         return round(score, 2), {
             "status": "available",
+            "direction": direction_name,
             "strongest_relative_activity": round(strongest_ratio, 3) if strongest_ratio is not None else None,
             "strongest_robust_z": round(strongest_z, 3) if strongest_z is not None else None,
             "rush_trade_share_1m": rush_count,
@@ -630,14 +668,14 @@ class RiskClassificationEngine:
             "ratio_component": round(ratio_score, 4) if ratio_score is not None else None,
             "robust_z_component": round(z_score, 4) if z_score is not None else None,
             "rush_component": round(rush_score, 4) if rush_score is not None else None,
+            "participation_activity_component": round(activity_score, 4) if activity_score is not None else None,
             "large_trade_size_component": round(size_score, 4) if size_score is not None else None,
-            "directional_flow_robust_z": round(sorted(aligned_flow_z)[len(aligned_flow_z)//2], 3) if aligned_flow_z else None,
+            "directional_flow_robust_z": round(directional_flow_z, 3) if directional_flow_z is not None else None,
             "directional_flow_component": round(flow_score, 4) if flow_score is not None else None,
             "vpin_robust_z": vpin_z,
             "vpin_context_component": round(vpin_score, 4) if vpin_score is not None else None,
-            "weights": {"activity_volume_ratio": 25, "activity_robust_z": 25,
-                        "rush_share": 10, "large_trade_size": 10,
-                        "correlated_taker_flow_family": 25, "vpin_context": 5},
+            "weights": weights,
+            "weight_basis": "observed_event_prevalence_and_data_coverage; descriptive_not_predictive",
         }
 
     def rank_hot_watchlist(self, events, qualified, limit_per_direction=10):
