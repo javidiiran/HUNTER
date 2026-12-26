@@ -102,7 +102,8 @@ class TelegramNotifier:
         response = self.client.post(
             f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
             json={"chat_id": self.chat_id, "text": self.format_message(candidate, timestamp_ms),
-                  "parse_mode": "HTML", "disable_web_page_preview": True,\n                  "reply_markup": self._report_keyboard()},
+                  "parse_mode": "HTML", "disable_web_page_preview": True,
+                  "reply_markup": self._report_keyboard()},
         )
         response.raise_for_status()
         payload = response.json()
@@ -140,7 +141,8 @@ class TelegramNotifier:
         response = self.client.post(
             f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
             json={"chat_id": self.chat_id, "text": "\n".join(lines),
-                  "parse_mode": "HTML", "disable_web_page_preview": True,\n                  "reply_markup": self._report_keyboard()},
+                  "parse_mode": "HTML", "disable_web_page_preview": True,
+                  "reply_markup": self._report_keyboard()},
         )
         response.raise_for_status()
         payload = response.json()
