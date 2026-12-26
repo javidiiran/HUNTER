@@ -209,7 +209,10 @@ def main():
             "dump_train_eligible_count": len(eligible(dump)),
             "pump_train_eligible_symbols": [x["symbol"] for x in eligible(pump)],
             "dump_train_eligible_symbols": [x["symbol"] for x in eligible(dump)],
+            "ranking_scope": "complete-coverage symbols only; top_*_walkforward includes all capacity scores, eligible-only lists are separate",
             "top_pump_walkforward": pump[:25], "top_dump_walkforward": dump[:25],
+            "top_pump_train_eligible_walkforward": eligible(pump)[:25],
+            "top_dump_train_eligible_walkforward": eligible(dump)[:25],
             "btc_trx_examples": {s: results[s] for s in ("PF_XBTUSD", "PF_TRXUSD") if s in results},
             "all_profiles": audits,
         }
@@ -219,8 +222,8 @@ def main():
                 writer = csv.DictWriter(handle, fieldnames=list(rows[0]) if rows else ["symbol"])
                 writer.writeheader(); writer.writerows(rows)
         print(json.dumps({k:v for k,v in summary.items() if k not in ("all_profiles","top_pump_walkforward","top_dump_walkforward")}, ensure_ascii=False, indent=2), flush=True)
-        print("TOP PUMP TRAIN -> HOLDOUT: " + ", ".join(f'{x["symbol"]}({x["holdout_target_hit_rate_pct"]}%)' for x in pump[:15]), flush=True)
-        print("TOP DUMP TRAIN -> HOLDOUT: " + ", ".join(f'{x["symbol"]}({x["holdout_target_hit_rate_pct"]}%)' for x in dump[:15]), flush=True)
+        print("TOP PUMP TRAIN-ELIGIBLE -> HOLDOUT: " + ", ".join(f'{x["symbol"]}({x["holdout_target_hit_rate_pct"]}%)' for x in eligible(pump)[:15]), flush=True)
+        print("TOP DUMP TRAIN-ELIGIBLE -> HOLDOUT: " + ", ".join(f'{x["symbol"]}({x["holdout_target_hit_rate_pct"]}%)' for x in eligible(dump)[:15]), flush=True)
         print("BTC/TRX: " + json.dumps(summary["btc_trx_examples"], ensure_ascii=False), flush=True)
         return 0 if summary["audit_acceptable"] else 2
     finally:
