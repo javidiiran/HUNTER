@@ -1,4 +1,4 @@
-import sqlite3
+import time
 
 from app.models import MarketSnapshot
 from app.temporary_history import TemporaryHistoryStore
@@ -28,27 +28,29 @@ def _snapshot(timestamp_ms):
 def test_temporary_history_restores_recent_market_data_and_alert_cooldown(tmp_path):
     db_path = tmp_path / "history.sqlite3"
     store = TemporaryHistoryStore(db_path=db_path, retention_seconds=3600)
-    store.save(_snapshot(10_000_000))
-    store.record_alert_sent("PF_TEST", "up", 10_000_000)
+    now_ms = int(time.time() * 1000)
+    store.save(_snapshot(now_ms))
+    store.record_alert_sent("PF_TEST", "up", now_ms)
     store.close()
 
     restored = TemporaryHistoryStore(db_path=db_path, retention_seconds=3600)
-    assert restored.recent("PF_TEST", 10_000_001)[0]["open_interest"] == 42.0
-    candles = restored.load_candles("PF_TEST", "1m", 10_000_001)
+    assert restored.recent("PF_TEST", now_ms + 1)[0]["open_interest"] == 42.0
+    candles = restored.load_candles("PF_TEST", "1m", now_ms + 1)
     assert len(candles) == 1
     assert candles[0]["close"] == 101.5
-    assert not restored.alert_due("PF_TEST", "up", 10_030_000, 60_000)
+    assert not restored.alert_due("PF_TEST", "up", now_ms + 30_000, 60_000)
     restored.close()
 
 
 def test_temporary_history_prunes_expired_rows_and_bounds_database(tmp_path):
     db_path = tmp_path / "history.sqlite3"
     store = TemporaryHistoryStore(db_path=db_path, retention_seconds=3600)
-    store.save(_snapshot(10_000_000))
-    store.prune_expired(now_ms=10_000_000 + 3_600_001)
+    now_ms = int(time.time() * 1000)
+    store.save(_snapshot(now_ms))
+    store.prune_expired(now_ms=now_ms + 3_600_001)
 
-    assert store.recent("PF_TEST", 20_000_000) == []
-    assert store.load_candles("PF_TEST", "1m", 20_000_000) == []
+    assert store.recent("PF_TEST", now_ms + 3_600_002) == []
+    assert store.load_candles("PF_TEST", "1m", now_ms + 3_600_002) == []
     counts = store._db.execute(
         "SELECT (SELECT COUNT(*) FROM snapshots), (SELECT COUNT(*) FROM candles)"
     ).fetchone()
