@@ -64,3 +64,17 @@ def test_default_history_covers_full_twelve_hour_path_horizon(tmp_path):
     assert store.alert_retention_ms == 6 * 60 * 60 * 1000
     assert store.snapshot_limit >= 780
     store.close()
+
+
+
+def test_recent_alert_records_survive_restart_and_keep_newest_first(tmp_path):
+    db_path = tmp_path / "history.sqlite3"
+    store = TemporaryHistoryStore(db_path=db_path, retention_seconds=3600)
+    now_ms = int(time.time() * 1000)
+    store.save_alert_record({"timestamp_ms": now_ms, "symbol": "PF_OLD", "kind": "signal"})
+    store.save_alert_record({"timestamp_ms": now_ms + 1000, "symbol": "PF_NEW", "kind": "signal"})
+    store.close()
+    restored = TemporaryHistoryStore(db_path=db_path, retention_seconds=3600)
+    alerts = restored.latest_alerts(10)
+    assert [x["symbol"] for x in alerts] == ["PF_NEW", "PF_OLD"]
+    restored.close()
