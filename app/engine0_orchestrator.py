@@ -25,6 +25,25 @@ class Orchestrator:
         self.notifier=TelegramNotifier(getattr(settings,"telegram_bot_token",""),getattr(settings,"telegram_chat_id",""))
         if not self.notifier.enabled:print("telegram_status=disabled_missing_TELEGRAM_BOT_TOKEN_or_TELEGRAM_CHAT_ID",flush=True)
         self._last_rest_enrichment=0.0
+        self._stream_startup_waited=False
+    @staticmethod
+    def _mark_trade_freshness(snapshot, max_age_ms=120000, future_tolerance_ms=5000):
+        """Do not let an old buffered trade stream qualify a live alert."""
+        stamps = [
+            int(t["timestamp_ms"]) for t in (snapshot.trades or [])
+            if isinstance(t, dict) and isinstance(t.get("timestamp_ms"), (int, float))
+        ]
+        latest = max(stamps) if stamps else None
+        age_ms = int(snapshot.timestamp_ms) - latest if latest is not None else None
+        snapshot.source_status["latest_trade_age_seconds"] = (
+            round(age_ms / 1000.0, 3) if age_ms is not None else None
+        )
+        if age_ms is None or age_ms > max_age_ms or age_ms < -future_tolerance_ms:
+            snapshot.source_status["trades"] = "stale" if stamps else "stream_pending"
+        else:
+            snapshot.source_status["trades"] = "ok"
+        return snapshot.source_status["trades"] == "ok"
+
     @staticmethod
     def _return_3h(snapshot):
         bars=sorted([x for x in snapshot.candles if x.get("resolution")=="5m" and
@@ -39,8 +58,16 @@ class Orchestrator:
         snapshots=self.market_engine.collect(enrich=enrich)
         if enrich:self._last_rest_enrichment=now
         self.stream.start([s.symbol for s in snapshots])
+        # The first scan otherwise evaluates before the asynchronous socket has
+        # delivered its initial trade/book snapshots.
+        if not self._stream_startup_waited:
+            deadline = time.monotonic() + 10.0
+            while self.stream.status != "connected" and time.monotonic() < deadline:
+                time.sleep(0.25)
+            self._stream_startup_waited = True
         for snapshot in snapshots:
             self.stream.apply(snapshot)
+            self._mark_trade_freshness(snapshot)
             for resolution,limit in (("30s",2400),("1m",1800),("5m",200),("15m",100)):
                 prior=self.history.load_candles(snapshot.symbol,resolution,snapshot.timestamp_ms,limit)
                 merged={c["time"]:c for c in prior}
