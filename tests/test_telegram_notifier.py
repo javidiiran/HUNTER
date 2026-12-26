@@ -48,9 +48,9 @@ def test_telegram_message_has_direction_score_and_tehran_timestamp():
     url, payload = client.calls[0]
     assert url.endswith("/sendMessage")
     assert payload["chat_id"] == "chat"
-    assert "PUMP / BUY" in payload["text"]
+    assert "پامپ / خرید" in payload["text"]
     assert "72.5/100" in payload["text"]
-    assert "Time (Tehran):" in payload["text"]
+    assert "زمان تهران:" in payload["text"]
 
 
 def test_anomaly_message_is_sent_with_real_line_breaks_and_market_evidence():
@@ -75,7 +75,7 @@ def test_anomaly_message_is_sent_with_real_line_breaks_and_market_evidence():
     assert notifier.send_anomaly(event, 1_000_000) is True
     _, payload = client.calls[0]
     message = payload["text"]
-    assert "ABNORMAL MARKET BEHAVIOR" in message
+    assert "هشدار رفتار غیرعادی بازار" in message
     assert "PF_TEST" in message
     assert "2.8" in message
     assert "0.63" in message
@@ -122,9 +122,9 @@ def test_strong_signal_message_includes_family_scores_and_indicator_readings():
         "family_scores": {"activity": 0.8, "order_flow": 0.9, "price_path": 0.7},
         "indicator_readings": {"relative_volume": 3.2, "taker_notional_imbalance": 0.65},
     }, 1_000_000)
-    assert "Activity score: 0.8" in message
-    assert "relative_volume" in message
-    assert "PUMP / BUY" in message
+    assert "امتیاز فعالیت بازار: 0.8" in message
+    assert "حجم نسبی: 3.2" in message
+    assert "پامپ / خرید" in message
 
 
 
@@ -135,3 +135,26 @@ def test_telegram_menu_contains_exactly_the_two_requested_buttons():
     keyboard = client.calls[-1][1]["reply_markup"]["keyboard"]
     labels = [item["text"] for row in keyboard for item in row]
     assert labels == ["هشدارهای ثبت شده", "۱۰ ارز برتر"]
+
+
+
+def test_signal_report_includes_six_timeframe_rating_and_macd_in_persian():
+    message = TelegramNotifier.format_message({
+        "symbol": "PF_TEST", "direction": "down", "ranking_score": 80,
+        "technical_snapshot": {
+            "status": "ok",
+            "timeframes": {
+                "5m": {"rating": "BULLISH", "macd_direction": "BEARISH"},
+                "15m": {"rating": "BEARISH", "macd_direction": "BEARISH"},
+                "30m": {"rating": "NEUTRAL", "macd_direction": "NEUTRAL"},
+                "1h": {"rating": None, "macd_direction": None},
+                "4h": {"rating": "BULLISH", "macd_direction": "BULLISH"},
+                "1d": {"rating": "BEARISH", "macd_direction": "BEARISH"},
+            },
+        },
+    }, 1_000_000)
+    assert "رتبه‌بندی تکنیکال ALL" in message
+    assert "مکدی" in message
+    assert "۵د:" in message and "۱۵د:" in message and "۳۰د:" in message
+    assert "۱س:" in message and "۴س:" in message and "روز:" in message
+    assert "🟢" in message and "🔴" in message and "🟡" in message and "⚪" in message
