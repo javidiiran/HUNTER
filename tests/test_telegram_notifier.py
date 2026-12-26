@@ -158,3 +158,21 @@ def test_signal_report_includes_six_timeframe_rating_and_macd_in_persian():
     assert "۵د:" in message and "۱۵د:" in message and "۳۰د:" in message
     assert "۱س:" in message and "۴س:" in message and "روز:" in message
     assert "🟢" in message and "🔴" in message and "🟡" in message and "⚪" in message
+
+
+
+def test_signal_and_manual_report_both_keep_keyboard_attached():
+    client = _Client()
+    notifier = TelegramNotifier("token", "chat", client=client)
+
+    assert notifier.send({"symbol": "PF_TEST", "direction": "up"}, 1_000_000)
+    signal_payload = client.calls[-1][1]
+    assert [item["text"] for row in signal_payload["reply_markup"]["keyboard"] for item in row] == [
+        "هشدارهای ثبت شده", "۱۰ ارز برتر"
+    ]
+
+    assert notifier.send_report("<b>گزارش دستی</b>")
+    report_payload = client.calls[-1][1]
+    assert [item["text"] for row in report_payload["reply_markup"]["keyboard"] for item in row] == [
+        "هشدارهای ثبت شده", "۱۰ ارز برتر"
+    ]
