@@ -26,6 +26,9 @@ class Orchestrator:
         if not self.notifier.enabled:print("telegram_status=disabled_missing_TELEGRAM_BOT_TOKEN_or_TELEGRAM_CHAT_ID",flush=True)
         self._last_rest_enrichment=0.0
         self._stream_startup_waited=False
+        self._latest_hot=[]
+        self._telegram_update_offset=None
+        self._telegram_menu_sent=False
     @staticmethod
     def _mark_trade_freshness(snapshot, max_age_ms=120000, future_tolerance_ms=5000):
         """Do not let an old buffered trade stream qualify a live alert."""
@@ -51,6 +54,62 @@ class Orchestrator:
         if len(bars)<37:return None
         start=float(bars[-37]["close"]);end=float(bars[-1]["close"])
         return end/start-1 if start>0 else None
+
+    def _handle_telegram_updates(self, timestamp_ms):
+        if not self.notifier.enabled or not hasattr(self.notifier, "get_updates"):
+            return
+        try:
+            if not self._telegram_menu_sent:
+                self.notifier.send_menu()
+                self._telegram_menu_sent = True
+            updates = self.notifier.get_updates(self._telegram_update_offset)
+            for update in updates:
+                self._telegram_update_offset = int(update.get("update_id", 0)) + 1
+                message = update.get("message") or {}
+                chat = message.get("chat") or {}
+                if str(chat.get("id")) != str(getattr(self.settings, "telegram_chat_id", "")):
+                    continue
+                command = str(message.get("text", "")).strip()
+                if command in ("آخرین هشدارها", "/alerts"):
+                    alerts = self.history.latest_alerts(10)
+                    lines = ["<b>آخرین هشدارهای ثبت‌شده</b>"]
+                    if not alerts:
+                        lines.append("هنوز هشداری ثبت نشده است.")
+                    for item in alerts:
+                        lines.append("{} | {} | <code>{}</code> | {}".format(
+                            item.get("time_tehran", ""), item.get("kind", "alert"),
+                            item.get("symbol", ""), item.get("direction", "")))
+                    self.notifier.send_report("\n".join(lines))
+                elif command in ("۱۰ ارز داغ", "ده ارز داغ", "/hot"):
+                    self.notifier.send_report(self._format_hot_report(self._latest_hot, timestamp_ms))
+                elif command in ("وضعیت کاشف", "/status"):
+                    self.notifier.send_report(
+                        "<b>وضعیت کاشف</b>\nتعداد ارزهای داغ در آخرین چرخه: {}\n"
+                        "سیگنال قوی فقط پس از عبور از فیلترهای نهایی ارسال می‌شود.".format(len(self._latest_hot)))
+        except Exception as exc:
+            print({"telegram_report_error": "{}:{}".format(type(exc).__name__, exc)}, flush=True)
+
+    @staticmethod
+    def _format_hot_report(items, timestamp_ms):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        stamp = datetime.fromtimestamp(timestamp_ms / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
+        lines = ["<b>۱۰ ارز داغِ در حال رصد</b> | زمان تهران: {}".format(stamp),
+                 "<i>این فهرست سیگنال نهایی نیست؛ ارزها هنوز در مرحله رصد هستند.</i>"]
+        for direction in ("up", "down"):
+            group = [x for x in items if x.get("direction") == direction][:10]
+            if group:
+                lines.append("\n<b>{}</b>".format("PUMP / BUY" if direction == "up" else "DUMP / SELL"))
+            for item in group:
+                readings = item.get("indicator_readings", {})
+                lines.append("{}. <code>{}</code> | امتیاز رصد {}/100 | حرکت {}% | RVOL {} | جریان تیکر {}".format(
+                    item.get("directional_watch_rank", "-"), item.get("symbol", ""),
+                    item.get("monitoring_score", "-"), item.get("current_move_pct", "-"),
+                    readings.get("relative_volume", "-"), readings.get("taker_notional_imbalance", "-")))
+        if len(lines) == 2:
+            lines.append("در این چرخه موردی با شواهد کافی برای فهرست داغ وجود ندارد.")
+        return "\n".join(lines)
+
     def run_once(self):
         prune_history=getattr(self.history,"prune_expired",None)
         if callable(prune_history):prune_history()
@@ -126,6 +185,7 @@ class Orchestrator:
                 "reasons":event.reasons},flush=True)
         # One global market ranking across all scanned Kraken Futures contracts.
         ranked=self.risk.rank_candidates(events)
+        self._latest_hot=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
         rejection_counts=Counter()
         quality_counts=Counter()
         activity_status_counts=Counter()
@@ -164,6 +224,9 @@ class Orchestrator:
                 try:
                     self.notifier.send_anomaly(event,ranking_timestamp)
                     self.history.record_alert_sent(event.symbol,anomaly_key,ranking_timestamp)
+                    from datetime import datetime
+                    from zoneinfo import ZoneInfo
+                    self.history.save_alert_record({"timestamp_ms": ranking_timestamp, "time_tehran": datetime.fromtimestamp(ranking_timestamp / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%m-%d %H:%M:%S"), "kind": "هشدار غیرعادی", "symbol": event.symbol, "direction": event.direction})
                     print({"telegram_anomaly_alert":"sent","symbol":event.symbol,
                            "event_class":event.event_class},flush=True)
                 except Exception as exc:
@@ -179,6 +242,9 @@ class Orchestrator:
                 try:
                     self.notifier.send(candidate,ranking_timestamp)
                     self.history.record_alert_sent(symbol,direction,ranking_timestamp)
+                    from datetime import datetime
+                    from zoneinfo import ZoneInfo
+                    self.history.save_alert_record({"timestamp_ms": ranking_timestamp, "time_tehran": datetime.fromtimestamp(ranking_timestamp / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%m-%d %H:%M:%S"), "kind": "سیگنال قوی", "symbol": symbol, "direction": direction, "score": candidate.get("ranking_score")})
                     print({"telegram_alert":"sent","symbol":symbol,"direction":direction},flush=True)
                 except Exception as exc:
                     print({"telegram_alert":"error","symbol":symbol,"direction":direction,
@@ -186,6 +252,7 @@ class Orchestrator:
         else:
             pass
         local_trading_date=self.history.save_ranking(ranking_timestamp,ranked,timezone_name="Asia/Tehran")
+        self._handle_telegram_updates(ranking_timestamp)
         daily_leaders=self.history.daily_leaders(local_trading_date)
         for event in events:
             event.evidence["market_wide_top_ten_by_direction"] = ranked
