@@ -120,7 +120,7 @@ class TelegramNotifier:
             return False
         response = self.client.post(
             f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
-            json={"chat_id": self.chat_id, "text": text,
+            json={"chat_id": self.chat_id, "text": text, "parse_mode": "HTML",
                   "disable_web_page_preview": True},
         )
         response.raise_for_status()
