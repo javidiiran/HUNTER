@@ -99,8 +99,7 @@ class TelegramNotifier:
             return False
         keyboard = {
             "keyboard": [
-                [{"text": "آخرین هشدارها"}, {"text": "۱۰ ارز داغ"}],
-                [{"text": "وضعیت کاشف"}, {"text": "گزارش عملکرد سیگنال‌ها"}],
+                [{"text": "هشدارهای ثبت شده"}, {"text": "۱۰ ارز برتر"}],
             ],
             "resize_keyboard": True,
             "is_persistent": True,
