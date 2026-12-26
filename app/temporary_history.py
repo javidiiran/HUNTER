@@ -15,14 +15,12 @@ from app.memory_history import MemoryHistoryStore
 
 class TemporaryHistoryStore(MemoryHistoryStore):
     def __init__(self, db_path=None, retention_seconds=None, alert_retention_seconds=21600):
-        super().__init__()
+        super().__init__(snapshot_limit=1000)
         self.retention_ms = max(60, int(
             retention_seconds if retention_seconds is not None
-            else os.getenv("HISTORY_RETENTION_SECONDS", "3600")
+            else os.getenv("HISTORY_RETENTION_SECONDS", "46800")
         )) * 1000
-        self.alert_retention_ms = max(
-            self.retention_ms, int(alert_retention_seconds) * 1000
-        )
+        self.alert_retention_ms = max(60, int(alert_retention_seconds)) * 1000
         self.db_path = db_path or os.getenv(
             "HISTORY_DB_PATH", "/tmp/xaut-direction/history.sqlite3"
         )
