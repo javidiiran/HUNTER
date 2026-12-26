@@ -76,6 +76,20 @@ class TelegramNotifier:
         indicators = candidate.get("indicator_readings") or {}
         indicator_lines = [f"{PERSIAN_KEYS.get(key, key)}: {_fmt(value)}"
                            for key, value in indicators.items()]
+        capability = candidate.get("move_capacity_profile") or {}
+        directional_capacity = (capability.get("directions") or {}).get(direction, {})
+        capacity_score = candidate.get("move_capacity_score")
+        capacity_lines = []
+        if isinstance(capacity_score, (int, float)) and directional_capacity:
+            p90 = directional_capacity.get("p90_excursion")
+            hit_rate = directional_capacity.get("target_hit_rate")
+            capacity_lines.append(
+                f"ظرفیت تاریخی حرکت ۱۲ساعته: {float(capacity_score) * 100:.1f}/۱۰۰"
+            )
+            if isinstance(p90, (int, float)):
+                capacity_lines.append(f"صدک ۹۰ حرکت مساعد تاریخی: {float(p90) * 100:.2f}٪")
+            if isinstance(hit_rate, (int, float)):
+                capacity_lines.append(f"نرخ تاریخی لمس هدف ۱۰٪: {float(hit_rate) * 100:.2f}٪")
         lines = [
             f"<b>{direction_label}</b>",
             f"ارز: <code>{escape(str(candidate.get('symbol', '')))}</code>",
@@ -88,6 +102,7 @@ class TelegramNotifier:
             f"امتیاز فعالیت بازار: {_fmt(family.get('activity'))}",
             f"امتیاز جریان سفارش: {_fmt(family.get('order_flow'))}",
             f"امتیاز مسیر قیمت: {_fmt(family.get('price_path'))}",
+            *capacity_lines,
             f"وضعیت بیت‌کوین: {BTC_BASIS_LABELS.get((candidate.get('bitcoin_context') or {}).get('basis'), 'اطلاعات کافی در دسترس نیست')}",
             *indicator_lines,
             *TelegramNotifier._technical_lines(candidate),

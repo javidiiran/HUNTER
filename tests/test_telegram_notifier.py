@@ -176,3 +176,17 @@ def test_signal_and_manual_report_both_keep_keyboard_attached():
     assert [item["text"] for row in report_payload["reply_markup"]["keyboard"] for item in row] == [
         "هشدارهای ثبت شده", "۱۰ ارز برتر"
     ]
+
+
+
+def test_signal_message_displays_directional_historical_move_capacity():
+    message = TelegramNotifier.format_message({
+        "symbol": "PF_TEST", "direction": "up", "ranking_score": 82,
+        "move_capacity_score": 0.85,
+        "move_capacity_profile": {
+            "directions": {"up": {"p90_excursion": 0.14, "target_hit_rate": 0.12}}
+        },
+    }, 1_000_000)
+    assert "ظرفیت تاریخی حرکت ۱۲ساعته: 85.0/۱۰۰" in message
+    assert "صدک ۹۰ حرکت مساعد تاریخی: 14.00٪" in message
+    assert "نرخ تاریخی لمس هدف ۱۰٪: 12.00٪" in message
