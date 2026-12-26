@@ -34,3 +34,39 @@ def test_vpin_bucket_volume_stays_fixed_across_incremental_scan_cycles():
     two = engine.evaluate(MarketSnapshot("PF_STABLE", 2000, trades=second))
     assert two.values["vpin_bucket_volume"] == 10
     assert two.values["vpin_buckets"] == 10
+
+
+
+def test_taker_flow_uses_only_the_latest_60_seconds():
+    engine = OrderFlowEngine()
+    trades = [
+        {"timestamp_ms": 59999, "trade_id": "old", "side": "buy", "qty": 100, "price": 100},
+        {"timestamp_ms": 60000, "trade_id": "edge", "side": "buy", "qty": 1, "price": 100},
+        {"timestamp_ms": 120000, "trade_id": "new", "side": "sell", "qty": 2, "price": 100},
+    ]
+    result = engine.evaluate(MarketSnapshot("PF_WINDOW", 120000, trades=trades))
+    assert result.values["flow_window_seconds"] == 60
+    assert result.values["buy_notional"] == 100
+    assert result.values["sell_notional"] == 200
+    assert result.values["notional_imbalance"] == -1 / 3
+
+
+def test_flat_own_flow_baseline_can_still_detect_a_real_deviation():
+    engine = OrderFlowEngine()
+    for i in range(20):
+        ts = (i + 1) * 60000
+        trades = [
+            {"timestamp_ms": ts - 1000, "trade_id": f"b{i}", "side": "buy", "qty": 1, "price": 100},
+            {"timestamp_ms": ts - 500, "trade_id": f"s{i}", "side": "sell", "qty": 1, "price": 100},
+        ]
+        engine.evaluate(MarketSnapshot("PF_BASELINE", ts, trades=trades))
+    ts = 21 * 60000
+    spike = [
+        {"timestamp_ms": ts - 1000, "trade_id": "spike1", "side": "buy", "qty": 10, "price": 100},
+        {"timestamp_ms": ts - 500, "trade_id": "spike2", "side": "sell", "qty": 1, "price": 100},
+    ]
+    result = engine.evaluate(MarketSnapshot("PF_BASELINE", ts, trades=spike))
+    assert result.values["cvd_imbalance_robust_z"] is not None
+    assert result.values["cvd_imbalance_robust_z"] > 0
+    assert result.values["buy_sell_ratio_robust_z"] is not None
+    assert result.values["buy_sell_ratio_robust_z"] > 0
