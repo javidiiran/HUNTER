@@ -12,6 +12,7 @@ from app.engine5_gradual_move import GradualMoveEngine
 from app.engine6_risk import RiskClassificationEngine
 from app.btc_context import build_btc_context
 from app.telegram_notifier import TelegramNotifier
+from app.technical_ratings import fetch_technical_snapshot
 class Orchestrator:
     def __init__(self,settings,client=None,history=None,stream=None):
         self.settings=settings;self.client=client or KrakenFuturesClient(settings.base_url)
@@ -59,13 +60,6 @@ class Orchestrator:
         if not self.notifier.enabled or not hasattr(self.notifier, "get_updates"):
             return
         try:
-            if not self._telegram_menu_sent:
-                # Deliver the keyboard before polling updates. A polling error
-                # (for example, an existing webhook) must not prevent the menu
-                # from being displayed in Telegram.
-                self.notifier.send_menu()
-                self._telegram_menu_sent = True
-                print({"telegram_menu":"sent"}, flush=True)
             updates = self.notifier.get_updates(self._telegram_update_offset)
             for update in updates:
                 self._telegram_update_offset = int(update.get("update_id", 0)) + 1
@@ -92,6 +86,14 @@ class Orchestrator:
                         "سیگنال قوی فقط پس از عبور از فیلترهای نهایی ارسال می‌شود.".format(len(self._latest_hot)))
         except Exception as exc:
             print({"telegram_report_error": "{}:{}".format(type(exc).__name__, exc)}, flush=True)
+        # Keep the persistent keyboard after all signal and requested report messages.
+        if not self._telegram_menu_sent:
+            try:
+                self.notifier.send_menu()
+                self._telegram_menu_sent = True
+                print({"telegram_menu": "sent_after_reports"}, flush=True)
+            except Exception as exc:
+                print({"telegram_menu_error": "{}:{}".format(type(exc).__name__, exc)}, flush=True)
 
     @staticmethod
     def _format_hot_report(items, timestamp_ms):
@@ -257,6 +259,12 @@ class Orchestrator:
                 if not self.history.alert_due(symbol,direction,ranking_timestamp,cooldown_ms):
                     continue
                 try:
+                    try:
+                        candidate["technical_snapshot"] = fetch_technical_snapshot(symbol)
+                    except Exception as technical_exc:
+                        print({"technical_snapshot_error": symbol,
+                               "error": f"{type(technical_exc).__name__}:{technical_exc}"}, flush=True)
+                        candidate["technical_snapshot"] = {}
                     self.notifier.send(candidate,ranking_timestamp)
                     self.history.record_alert_sent(symbol,direction,ranking_timestamp)
                     from datetime import datetime
