@@ -1,0 +1,41 @@
+name: BTC-TRX Historical Capability Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/move_capability.py"
+      - "app/engine1_market_data.py"
+      - "app/kraken_client.py"
+      - "scripts/audit_move_capability.py"
+      - ".github/workflows/btc-trx-capability-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Run 30-day BTC and TRX historical audit
+        run: python -m scripts.audit_move_capability
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-trx-move-capability-audit
+          path: move-capability-btc-trx.json
+          if-no-files-found: error
+          retention-days: 30
