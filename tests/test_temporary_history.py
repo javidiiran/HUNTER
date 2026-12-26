@@ -56,3 +56,11 @@ def test_temporary_history_prunes_expired_rows_and_bounds_database(tmp_path):
     ).fetchone()
     assert counts == (0, 0)
     store.close()
+
+
+def test_default_history_covers_full_twelve_hour_path_horizon(tmp_path):
+    store = TemporaryHistoryStore(db_path=tmp_path / "default.sqlite3")
+    assert store.retention_ms == 13 * 60 * 60 * 1000
+    assert store.alert_retention_ms == 6 * 60 * 60 * 1000
+    assert store.snapshot_limit >= 780
+    store.close()
