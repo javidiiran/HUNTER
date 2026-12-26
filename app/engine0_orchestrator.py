@@ -109,13 +109,14 @@ class Orchestrator:
                 deviation = item.get("own_baseline_deviation", {})
                 lines.append(
                     "{}. <code>{}</code> | ناهنجاری {}/100 | حجم {}x | تعداد معاملات {}x | "
-                    "Robust-Z {} | معاملات درشت {} | جریان تیکر {} | CVD-Z {} | B/S-Z {} | VPIN-Z {} | حرکت قیمت {}%".format(
+                    "Robust-Z {} | میانه اندازه معامله {}x | سهم معاملات درشت {} | جریان تیکر {} | CVD-Z {} | B/S-Z {} | VPIN-Z {} | حرکت قیمت {}%".format(
                         item.get("directional_watch_rank", "-"), item.get("symbol", ""),
                         item.get("abnormality_score", "-"),
                         deviation.get("strongest_relative_activity", "-"),
                         readings.get("relative_trade_count_1m", "-"),
                         deviation.get("strongest_robust_z", "-"),
                         deviation.get("median_recent_trade_notional_vs_own_baseline", "-"),
+                        readings.get("rush_trade_notional_share_1m", "-"),
                         readings.get("taker_notional_imbalance", "-"),
                         readings.get("cvd_imbalance_robust_z", "-"),
                         readings.get("buy_sell_ratio_robust_z", "-"),
