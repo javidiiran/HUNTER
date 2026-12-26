@@ -73,7 +73,7 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 self._candles[key] = __import__("collections").deque(maxlen=limit)
             self._candles[key].append(json.loads(payload))
         for (payload,) in self._db.execute(
-            "SELECT payload FROM alert_records ORDER BY timestamp_ms DESC LIMIT 50"
+            "SELECT payload FROM (SELECT timestamp_ms, payload FROM alert_records ORDER BY timestamp_ms DESC LIMIT 50) ORDER BY timestamp_ms ASC"
         ):
             self._recent_alerts.append(json.loads(payload))
         alert_cutoff = int(time.time() * 1000) - self.alert_retention_ms
