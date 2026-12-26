@@ -14,6 +14,8 @@ MIN_HISTORY_BARS = 168
 MIN_WINDOWS = 40
 MIN_P90_EXCURSION = TARGET_MOVE
 MIN_TARGET_HIT_RATE = 0.05
+MIN_CLOSE_MOVE = 0.05
+MIN_CLOSE_HIT_RATE = 0.05
 
 
 def _percentile(values, fraction):
@@ -56,6 +58,7 @@ def build_move_capability_profile(candles):
         }
 
     up_excursions, down_excursions = [], []
+    up_close_excursions, down_close_excursions = [], []
     for index in range(0, len(bars) - HORIZON_BARS, WINDOW_STEP_BARS):
         start = bars[index]
         future = bars[index + 1:index + HORIZON_BARS + 1]
@@ -70,6 +73,9 @@ def build_move_capability_profile(candles):
             continue
         up_excursions.append(max(0.0, max(row["high"] for row in future) / entry - 1.0))
         down_excursions.append(max(0.0, 1.0 - min(row["low"] for row in future) / entry))
+        # Close-based excursions reduce false capability from isolated long wicks.
+        up_close_excursions.append(max(0.0, max(row["close"] for row in future) / entry - 1.0))
+        down_close_excursions.append(max(0.0, 1.0 - min(row["close"] for row in future) / entry))
 
     if min(len(up_excursions), len(down_excursions)) < MIN_WINDOWS:
         return {
@@ -85,12 +91,20 @@ def build_move_capability_profile(candles):
         p90 = _percentile(excursions, 0.90)
         target_hits = sum(value >= TARGET_MOVE for value in excursions)
         hit_rate = target_hits / len(excursions)
-        # A coin is directionally suitable only when large 12h excursions are
-        # repeated, not merely because one exceptional candle inflated its p90.
-        eligible = p90 >= MIN_P90_EXCURSION and hit_rate >= MIN_TARGET_HIT_RATE
+        close_excursions = up_close_excursions if label == "up" else down_close_excursions
+        close_target_hits = sum(value >= MIN_CLOSE_MOVE for value in close_excursions)
+        close_hit_rate = close_target_hits / len(close_excursions)
+        # A coin must show repeatable intrawindow extremes AND meaningful closes;
+        # this filters contracts whose apparent volatility is mostly wick/reversal.
+        eligible = (
+            p90 >= MIN_P90_EXCURSION
+            and hit_rate >= MIN_TARGET_HIT_RATE
+            and close_hit_rate >= MIN_CLOSE_HIT_RATE
+        )
         raw_score = (
-            0.55 * _clamp(p90 / TARGET_MOVE)
-            + 0.45 * _clamp(hit_rate / 0.10)
+            0.45 * _clamp(p90 / TARGET_MOVE)
+            + 0.30 * _clamp(hit_rate / 0.10)
+            + 0.25 * _clamp(close_hit_rate / 0.10)
         )
         # Ineligible profiles are capped below the production selection gate.
         # This avoids turning a single rare outlier into "pump capability".
@@ -102,13 +116,18 @@ def build_move_capability_profile(candles):
                 [] if eligible else
                 (["p90_below_10pct_in_12h"] if p90 < MIN_P90_EXCURSION else [])
                 + (["12h_target_hit_rate_below_5pct"] if hit_rate < MIN_TARGET_HIT_RATE else [])
+                + (["12h_close_move_hit_rate_below_5pct"] if close_hit_rate < MIN_CLOSE_HIT_RATE else [])
             ),
             "p75_excursion": round(p75, 5),
             "p90_excursion": round(p90, 5),
             "target_hits": target_hits,
             "target_hit_rate": round(hit_rate, 5),
+            "close_target_move_fraction": MIN_CLOSE_MOVE,
+            "close_target_hits": close_target_hits,
+            "close_target_hit_rate": round(close_hit_rate, 5),
             "valid_windows": len(excursions),
             "minimum_target_hit_rate": MIN_TARGET_HIT_RATE,
+            "minimum_close_target_hit_rate": MIN_CLOSE_HIT_RATE,
             "target_move_fraction": TARGET_MOVE,
             "horizon_hours": HORIZON_BARS,
         }
