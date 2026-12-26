@@ -303,3 +303,21 @@ def test_high_historical_move_capacity_is_a_rank_modifier_not_a_probability():
     assert candidate is not None
     assert candidate["move_capacity_score"] == 0.90
     assert candidate["score_type"] == "heuristic_evidence_rank_not_probability"
+
+
+def test_l2_liquidity_family_rewards_directional_book_imbalance_and_ask_pulling():
+    bullish = {
+        "order_book_imbalance": 0.60,
+        "ask_depth_change_fraction": -0.20,
+        "sell_pressure_absorption_proxy": 0.80,
+    }
+    bearish = {
+        "order_book_imbalance": -0.60,
+        "bid_depth_change_fraction": -0.20,
+        "buy_pressure_absorption_proxy": 0.80,
+    }
+    up = RiskClassificationEngine._liquidity_family(bullish, 1)
+    down = RiskClassificationEngine._liquidity_family(bearish, -1)
+    assert up > 0.80
+    assert down > 0.80
+    assert RiskClassificationEngine._liquidity_family({}, 1) is None
