@@ -1,4 +1,4 @@
-"""Engine 0: resilient lifecycle, RAM-only rolling history and evidence handoff."""
+"""Engine 0: resilient lifecycle, temporary rolling history and evidence handoff."""
 import time
 from collections import Counter
 from app.kraken_client import KrakenFuturesClient
@@ -52,7 +52,8 @@ class Orchestrator:
         start=float(bars[-37]["close"]);end=float(bars[-1]["close"])
         return end/start-1 if start>0 else None
     def run_once(self):
-        self.history.prune_expired()
+        prune_history=getattr(self.history,"prune_expired",None)
+        if callable(prune_history):prune_history()
         now=time.monotonic()
         refresh=max(60,int(getattr(self.settings,"watchlist_refresh_seconds",300)))
         enrich=now-self._last_rest_enrichment>=refresh
