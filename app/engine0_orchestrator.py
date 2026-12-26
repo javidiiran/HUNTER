@@ -111,7 +111,7 @@ class Orchestrator:
                 deviation = item.get("own_baseline_deviation", {})
                 lines.append(
                     "{}. <code>{}</code> | ناهنجاری {}/100 | حجم {}x | تعداد معاملات {}x | "
-                    "Robust-Z {} | سهم معاملات درشت {} | جریان تیکر {} | حرکت قیمت {}%".format(
+                    "Robust-Z {} | معاملات درشت {} | جریان تیکر {} | CVD-Z {} | B/S-Z {} | VPIN-Z {} | حرکت قیمت {}%".format(
                         item.get("directional_watch_rank", "-"), item.get("symbol", ""),
                         item.get("abnormality_score", "-"),
                         deviation.get("strongest_relative_activity", "-"),
@@ -119,6 +119,9 @@ class Orchestrator:
                         deviation.get("strongest_robust_z", "-"),
                         readings.get("rush_trade_notional_share_1m", "-"),
                         readings.get("taker_notional_imbalance", "-"),
+                        readings.get("cvd_imbalance_robust_z", "-"),
+                        readings.get("buy_sell_ratio_robust_z", "-"),
+                        readings.get("vpin_robust_z", "-"),
                         item.get("current_move_pct", "-")))
         if len(lines) == 2:
             lines.append("در این چرخه موردی با شواهد کافی برای فهرست داغ وجود ندارد.")
