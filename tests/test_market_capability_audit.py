@@ -17,3 +17,25 @@ def test_market_audit_accepts_partial_coverage_at_ninety_percent():
     assert market_coverage_acceptable(192, 184)
     assert not market_coverage_acceptable(192, 172)
     assert not market_coverage_acceptable(0, 0)
+
+
+
+def test_training_ranking_key_ignores_holdout_metrics():
+    from scripts.audit_market_move_capability import training_ranking_key
+
+    stronger_train = {
+        "train_capacity_score": 0.8,
+        "train_p90_excursion_pct": 18.0,
+        "train_target_hit_rate_pct": 12.0,
+        "holdout_target_hit_rate_pct": 1.0,
+    }
+    weaker_train = {
+        "train_capacity_score": 0.7,
+        "train_p90_excursion_pct": 15.0,
+        "train_target_hit_rate_pct": 10.0,
+        "holdout_target_hit_rate_pct": 99.0,
+    }
+    assert training_ranking_key(stronger_train) > training_ranking_key(weaker_train)
+
+    changed_holdout = {**stronger_train, "holdout_target_hit_rate_pct": 100.0}
+    assert training_ranking_key(changed_holdout) == training_ranking_key(stronger_train)
