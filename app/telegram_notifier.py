@@ -53,6 +53,40 @@ class TelegramNotifier:
             raise RuntimeError(f"Telegram rejected alert: {payload}")
         return True
 
+    def send_anomaly(self, event, timestamp_ms):
+        if not self.enabled:
+            return False
+        activity = (event.evidence.get("activity") or {}).get("values", {})
+        flow = (event.evidence.get("order_flow") or {}).get("values", {})
+        local_time = datetime.fromtimestamp(
+            int(timestamp_ms) / 1000, tz=ZoneInfo("Asia/Tehran")
+        ).strftime("%Y-%m-%d %H:%M:%S")
+        direction = event.direction if event.direction in ("up", "down") else "undetermined"
+        direction_label = {"up": "UP", "down": "DOWN", "undetermined": "UNCONFIRMED"}[direction]
+        lines = [
+            "<b>ABNORMAL MARKET BEHAVIOR</b>",
+            f"Symbol: <code>{escape(str(event.symbol))}</code>",
+            f"Event: <b>{escape(str(event.event_class))}</b>",
+            f"Direction: <b>{direction_label}</b>",
+            f"Relative volume (1m): {activity.get('relative_volume', 'n/a')}",
+            f"Relative trades (1m): {activity.get('relative_trade_count', 'n/a')}",
+            f"Relative volume (30s): {activity.get('relative_volume_30s', 'n/a')}",
+            f"Taker imbalance: {flow.get('notional_imbalance', 'n/a')}",
+            f"Reason: {escape(', '.join(str(x) for x in event.reasons))}",
+            f"Time (Tehran): {local_time}",
+            "<i>Early anomaly warning; not a confirmed signal or trade execution.</i>",
+        ]
+        response = self.client.post(
+            f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
+            json={"chat_id": self.chat_id, "text": "\\n".join(lines),
+                  "parse_mode": "HTML", "disable_web_page_preview": True},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("ok") is not True:
+            raise RuntimeError(f"Telegram rejected anomaly alert: {payload}")
+        return True
+
     def close(self):
         if self.client:
             self.client.close()
