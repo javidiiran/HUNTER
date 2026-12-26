@@ -53,8 +53,10 @@ class OrderFlowEngine:
             if value is None or len(prior)<20:
                 return None
             center=median(prior); mad=median([abs(x-center) for x in prior])
-            scale=1.4826*mad
-            return (float(value)-center)/scale if scale>1e-12 else (0.0 if abs(float(value)-center)<=1e-12 else None)
+            # A flat but valid baseline still needs a finite noise floor; otherwise
+            # the first real deviation would be reported as unavailable forever.
+            scale=max(1.4826*mad, 0.05)
+            return (float(value)-center)/scale
         cvd_imbalance=value_imbalance
         log_ratio=__import__("math").log(max(1e-6,min(1e6,buy_sell_ratio))) if buy_sell_ratio is not None else None
         cvd_imbalance_robust_z=robust_z(cvd_imbalance,flow_state["cvd_imbalance"])
