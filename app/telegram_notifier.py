@@ -1,9 +1,23 @@
-"""Optional Telegram alert delivery for qualified scanner candidates."""
+"""Persian Telegram reporting for qualified scanner candidates."""
 from datetime import datetime
 from html import escape
 from zoneinfo import ZoneInfo
 
 import httpx
+
+TIMEFRAMES = (("5m", "۵د"), ("15m", "۱۵د"), ("30m", "۳۰د"), ("1h", "۱س"), ("4h", "۴س"), ("1d", "روز"))
+DOTS = {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡", None: "⚪"}
+PERSIAN_KEYS = {
+    "relative_volume": "حجم نسبی", "relative_trade_count": "تعداد معاملات نسبی",
+    "taker_notional_imbalance": "عدم‌تعادل ارزش معاملات تیکر",
+    "cvd_delta": "تغییر جریان تجمعی معاملات", "buy_notional": "ارزش خرید",
+    "sell_notional": "ارزش فروش", "vpin_robust_z": "انحراف VPIN",
+    "open_interest_change": "تغییر موقعیت‌های باز",
+}
+
+
+def _fmt(value):
+    return "ناموجود" if value is None else str(value)
 
 
 class TelegramNotifier:
@@ -14,45 +28,64 @@ class TelegramNotifier:
         self.client = client or httpx.Client(timeout=12.0)
 
     @staticmethod
+    def _technical_lines(candidate):
+        technical = candidate.get("technical_snapshot") or {}
+        frames = technical.get("timeframes") or {}
+        rating = "  ".join(f"{label}:{DOTS.get((frames.get(tf) or {}).get('rating'), '⚪')}"
+                           for tf, label in TIMEFRAMES)
+        macd = "  ".join(f"{label}:{DOTS.get((frames.get(tf) or {}).get('macd_direction'), '⚪')}"
+                         for tf, label in TIMEFRAMES)
+        return [
+            f"رتبه‌بندی تکنیکال ALL [۵د، ۱۵د، ۳۰د، ۱س، ۴س، روز]: {rating}",
+            f"مکدی [۵د، ۱۵د، ۳۰د، ۱س، ۴س، روز]: {macd}",
+            "منبع داده تکنیکال: تریدینگ‌ویو" if technical.get("status") == "ok"
+            else "اطلاعات تکنیکال این ارز در حال حاضر در دسترس نیست.",
+        ]
+
+    @staticmethod
     def format_message(candidate, timestamp_ms):
         direction = candidate.get("direction", "unknown")
-        direction_label = ("🟢🟢 PUMP / BUY" if direction == "up" else "🔴🔴 DUMP / SELL")
+        direction_label = "🟢🟢 پامپ / خرید" if direction == "up" else "🔴🔴 دامپ / فروش"
         local_time = datetime.fromtimestamp(
             int(timestamp_ms) / 1000, tz=ZoneInfo("Asia/Tehran")
         ).strftime("%Y-%m-%d %H:%M:%S")
         score = candidate.get("ranking_score")
         move = candidate.get("initial_move_pct")
         rank = candidate.get("directional_market_rank")
-        horizon = candidate.get("best_observed_path_horizon") or "n/a"
+        horizon = candidate.get("best_observed_path_horizon") or "نامشخص"
+        confirmations = candidate.get("independent_confirmation_families")
+        family = candidate.get("family_scores") or {}
+        indicators = candidate.get("indicator_readings") or {}
+        indicator_lines = [f"{PERSIAN_KEYS.get(key, key)}: {_fmt(value)}"
+                           for key, value in indicators.items()]
         lines = [
-            f"<b>{direction_label} candidate</b>",
-            f"Symbol: <code>{escape(str(candidate.get('symbol', '')))}</code>",
-            f"Evidence rank: <b>{score if score is not None else 'n/a'}/100</b>",
-            f"Initial move: {move if move is not None else 'n/a'}%",
-            f"Market rank: {rank if rank is not None else 'n/a'}",
-            f"Observed path: {escape(str(horizon))}",
-            f"Stage: {escape(str(candidate.get('candidate_stage', 'n/a')))}",
-            f"Independent confirmations: {candidate.get('independent_confirmation_families', 'n/a')}",
-            f"Activity score: {candidate.get('family_scores', {}).get('activity', 'n/a')}",
-            f"Order-flow score: {candidate.get('family_scores', {}).get('order_flow', 'n/a')}",
-            f"Price-path score: {candidate.get('family_scores', {}).get('price_path', 'n/a')}",
-            f"BTC context: {escape(str(candidate.get('bitcoin_context', {}).get('basis', 'n/a')))}",
-            f"Indicators: {escape(str(candidate.get('indicator_readings', {})))}",
-            f"Time (Tehran): {local_time}",
-            "<i>Heuristic research alert, not a calibrated probability or trade execution.</i>",
+            f"<b>{direction_label}</b>",
+            f"ارز: <code>{escape(str(candidate.get('symbol', '')))}</code>",
+            f"امتیاز شواهد: <b>{_fmt(score)}/۱۰۰</b>",
+            f"حرکت اولیه: {_fmt(move)}٪",
+            f"رتبه در جهت حرکت: {_fmt(rank)}",
+            f"بازه مسیر مشاهده‌شده: {escape(str(horizon))}",
+            f"مرحله حرکت: {escape(str(candidate.get('candidate_stage', 'نامشخص')))}",
+            f"تعداد خانواده‌های مستقل تأییدکننده: {_fmt(confirmations)}",
+            f"امتیاز فعالیت بازار: {_fmt(family.get('activity'))}",
+            f"امتیاز جریان سفارش: {_fmt(family.get('order_flow'))}",
+            f"امتیاز مسیر قیمت: {_fmt(family.get('price_path'))}",
+            f"وضعیت بیت‌کوین: {escape(str((candidate.get('bitcoin_context') or {}).get('basis', 'نامشخص')))}",
+            *indicator_lines,
+            *TelegramNotifier._technical_lines(candidate),
+            f"زمان تهران: {local_time}",
+            "<i>این هشدار بر پایه شواهد آماری است؛ احتمال کالیبره‌شده یا دستور اجرای معامله نیست.</i>",
         ]
         return "\n".join(lines)
 
     def send(self, candidate, timestamp_ms):
         if not self.enabled:
             return False
-        url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
-        response = self.client.post(url, json={
-            "chat_id": self.chat_id,
-            "text": self.format_message(candidate, timestamp_ms),
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        })
+        response = self.client.post(
+            f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
+            json={"chat_id": self.chat_id, "text": self.format_message(candidate, timestamp_ms),
+                  "parse_mode": "HTML", "disable_web_page_preview": True},
+        )
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict) or payload.get("ok") is not True:
@@ -68,19 +101,23 @@ class TelegramNotifier:
             int(timestamp_ms) / 1000, tz=ZoneInfo("Asia/Tehran")
         ).strftime("%Y-%m-%d %H:%M:%S")
         direction = event.direction if event.direction in ("up", "down") else "undetermined"
-        direction_label = {"up": "UP", "down": "DOWN", "undetermined": "UNCONFIRMED"}[direction]
+        direction_label = {"up": "صعودی", "down": "نزولی", "undetermined": "تأییدنشده"}[direction]
+        event_labels = {
+            "suspected_pump_dump": "احتمال پامپ یا دامپ", "suspected_abrupt_move": "حرکت ناگهانی مشکوک",
+            "early_anomaly": "ناهنجاری اولیه", "exhaustion_watch": "احتمال خستگی حرکت",
+        }
         lines = [
-            "<b>ABNORMAL MARKET BEHAVIOR</b>",
-            f"Symbol: <code>{escape(str(event.symbol))}</code>",
-            f"Event: <b>{escape(str(event.event_class))}</b>",
-            f"Direction: <b>{direction_label}</b>",
-            f"Relative volume (1m): {activity.get('relative_volume', 'n/a')}",
-            f"Relative trades (1m): {activity.get('relative_trade_count', 'n/a')}",
-            f"Relative volume (30s): {activity.get('relative_volume_30s', 'n/a')}",
-            f"Taker imbalance: {flow.get('notional_imbalance', 'n/a')}",
-            f"Reason: {escape(', '.join(str(x) for x in event.reasons))}",
-            f"Time (Tehran): {local_time}",
-            "<i>Early anomaly warning; not a confirmed signal or trade execution.</i>",
+            "<b>هشدار رفتار غیرعادی بازار</b>",
+            f"ارز: <code>{escape(str(event.symbol))}</code>",
+            f"نوع رویداد: <b>{event_labels.get(event.event_class, 'رویداد تحت بررسی')}</b>",
+            f"جهت: <b>{direction_label}</b>",
+            f"حجم نسبی (۱ دقیقه): {_fmt(activity.get('relative_volume'))}",
+            f"تعداد معاملات نسبی (۱ دقیقه): {_fmt(activity.get('relative_trade_count'))}",
+            f"حجم نسبی (۳۰ ثانیه): {_fmt(activity.get('relative_volume_30s'))}",
+            f"عدم‌تعادل ارزش معاملات تیکر: {_fmt(flow.get('notional_imbalance'))}",
+            f"دلایل: {escape('، '.join(str(x) for x in event.reasons))}",
+            f"زمان تهران: {local_time}",
+            "<i>این هشدار اولیه است و به‌تنهایی سیگنال قطعی یا دستور معامله نیست.</i>",
         ]
         response = self.client.post(
             f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
@@ -93,16 +130,12 @@ class TelegramNotifier:
             raise RuntimeError(f"Telegram rejected anomaly alert: {payload}")
         return True
 
-
     def send_menu(self):
         if not self.enabled:
             return False
         keyboard = {
-            "keyboard": [
-                [{"text": "هشدارهای ثبت شده"}, {"text": "۱۰ ارز برتر"}],
-            ],
-            "resize_keyboard": True,
-            "is_persistent": True,
+            "keyboard": [[{"text": "هشدارهای ثبت شده"}, {"text": "۱۰ ارز برتر"}]],
+            "resize_keyboard": True, "is_persistent": True,
         }
         response = self.client.post(
             f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
@@ -136,8 +169,7 @@ class TelegramNotifier:
         if offset is not None:
             params["offset"] = int(offset)
         response = self.client.get(
-            f"https://api.telegram.org/bot{self.bot_token}/getUpdates",
-            params=params,
+            f"https://api.telegram.org/bot{self.bot_token}/getUpdates", params=params,
         )
         response.raise_for_status()
         payload = response.json()
