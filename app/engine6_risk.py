@@ -560,7 +560,7 @@ class RiskClassificationEngine:
 
 
     @classmethod
-    def _own_baseline_anomaly(cls, values):
+    def _own_baseline_anomaly(cls, values, flow_values=None, direction=1):
         """Score abnormal participation against this contract's own rolling baseline."""
         ratios = [values.get(k) for k in (
             "relative_volume", "relative_trade_count", "relative_volume_30s",
@@ -597,9 +597,25 @@ class RiskClassificationEngine:
         size_score = (cls._clamp(log2(max(1.0, large_trade_ratio)) / 3.0)
                       if large_trade_ratio is not None else None)
 
-        # These are distinct evidence dimensions; use available dimensions only.
-        components = [(ratio_score, 0.40), (z_score, 0.35),
-                      (rush_score, 0.15), (size_score, 0.10)]
+        flow_values = flow_values or {}
+        # CVD and buy/sell ratio are correlated views of the same taker stream:
+        # combine them as one family, never as two independent votes.
+        flow_z = [flow_values.get("cvd_imbalance_robust_z"),
+                  flow_values.get("buy_sell_ratio_robust_z")]
+        aligned_flow_z = [float(x) * int(direction) for x in flow_z
+                          if isinstance(x, (int, float))]
+        flow_score = (cls._clamp(max(0.0, sorted(aligned_flow_z)[len(aligned_flow_z)//2]) / 6.0)
+                      if aligned_flow_z else None)
+        vpin_z = flow_values.get("vpin_robust_z")
+        vpin_score = (cls._clamp(abs(float(vpin_z)) / 6.0)
+                      if isinstance(vpin_z, (int, float)) else None)
+
+        # The strongest evidence is each coin's own-baseline deviation.
+        # Activity is one family; CVD/B-S one correlated flow family; VPIN is
+        # direction-neutral context. Missing measurements are never zero-filled.
+        components = [(ratio_score, 0.25), (z_score, 0.25),
+                      (rush_score, 0.10), (size_score, 0.10),
+                      (flow_score, 0.25), (vpin_score, 0.05)]
         available = [(v, w) for v, w in components if v is not None]
         if not available:
             return None, {"status": "own_baseline_unavailable"}
@@ -615,6 +631,13 @@ class RiskClassificationEngine:
             "robust_z_component": round(z_score, 4) if z_score is not None else None,
             "rush_component": round(rush_score, 4) if rush_score is not None else None,
             "large_trade_size_component": round(size_score, 4) if size_score is not None else None,
+            "directional_flow_robust_z": round(sorted(aligned_flow_z)[len(aligned_flow_z)//2], 3) if aligned_flow_z else None,
+            "directional_flow_component": round(flow_score, 4) if flow_score is not None else None,
+            "vpin_robust_z": vpin_z,
+            "vpin_context_component": round(vpin_score, 4) if vpin_score is not None else None,
+            "weights": {"activity_volume_ratio": 25, "activity_robust_z": 25,
+                        "rush_share": 10, "large_trade_size": 10,
+                        "correlated_taker_flow_family": 25, "vpin_context": 5},
         }
 
     def rank_hot_watchlist(self, events, qualified, limit_per_direction=10):
@@ -629,11 +652,6 @@ class RiskClassificationEngine:
             rv = (evidence.get("risk") or {}).get("values", {})
             if rv.get("data_quality_gate") == "blocked":
                 continue
-            anomaly_score, anomaly_details = self._own_baseline_anomaly(av)
-            # Do not call ordinary activity "hot": require measurable deviation
-            # from the instrument's own normal behavior.
-            if anomaly_score is None or anomaly_score < 25.0:
-                continue
             btc = rv.get("btc_context", {})
             if not isinstance(btc, dict):
                 btc = {}
@@ -645,6 +663,11 @@ class RiskClassificationEngine:
             for direction, label, flow, path in (
                 (1, "up", up_flow, path_up), (-1, "down", down_flow, path_down)
             ):
+                anomaly_score, anomaly_details = self._own_baseline_anomaly(av, fv, direction)
+                # A watchlist entry needs real own-baseline deviation; missing
+                # flow history remains missing and is not imputed as confirmation.
+                if anomaly_score is None or anomaly_score < 25.0:
+                    continue
                 if (event.symbol, label) in qualified_keys:
                     continue
                 allowed, regime_reason = self._market_regime_allows(btc, direction)
@@ -690,6 +713,9 @@ class RiskClassificationEngine:
                         "taker_notional_imbalance": fv.get("notional_imbalance"),
                         "cvd_delta": fv.get("cvd_delta"),
                         "vpin_robust_z": fv.get("vpin_robust_z"),
+                        "cvd_imbalance_robust_z": fv.get("cvd_imbalance_robust_z"),
+                        "buy_sell_ratio_robust_z": fv.get("buy_sell_ratio_robust_z"),
+                        "buy_sell_notional_ratio": fv.get("buy_sell_notional_ratio"),
                     },
                     "stage": "monitoring_not_yet_qualified",
                 })
