@@ -1,4 +1,4 @@
-name: Kraken Market-Wide Historical Capability Audit
+name: Kraken Market-Wide 90-Day Walk-Forward Audit
 
 on:
   workflow_dispatch:
@@ -18,9 +18,10 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
-      AUDIT_DAYS: "30"
+      AUDIT_DAYS: "90"
+      AUDIT_TRAIN_DAYS: "60"
       AUDIT_WORKERS: "6"
       AUDIT_OUTPUT_DIR: "market-capability-audit"
     steps:
@@ -37,13 +38,13 @@ jobs:
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
       - name: Validate audit modules
         run: python -m compileall -q app research scripts
-      - name: Run 30-day market-wide historical audit
+      - name: Run 90-day chronological walk-forward audit
         run: python -m scripts.audit_market_move_capability
-      - name: Upload historical audit report
+      - name: Upload 90-day walk-forward report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kraken-market-wide-capability-audit
+          name: kraken-market-wide-90d-walkforward
           path: market-capability-audit/
           if-no-files-found: warn
           retention-days: 30
