@@ -99,18 +99,26 @@ class Orchestrator:
         from datetime import datetime
         from zoneinfo import ZoneInfo
         stamp = datetime.fromtimestamp(timestamp_ms / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d %H:%M:%S")
-        lines = ["<b>۱۰ ارز داغِ در حال رصد</b> | زمان تهران: {}".format(stamp),
-                 "<i>این فهرست سیگنال نهایی نیست؛ ارزها هنوز در مرحله رصد هستند.</i>"]
+        lines = ["<b>۱۰ ارز با بیشترین رفتار غیرعادی</b> | زمان تهران: {}".format(stamp),
+                 "<i>مبنای رتبه: انحراف حجم، تعداد معاملات، معاملات درشت و جریان بازار از خط پایه خود همان ارز؛ این‌ها هنوز سیگنال نهایی نیستند.</i>"]
         for direction in ("up", "down"):
             group = [x for x in items if x.get("direction") == direction][:10]
             if group:
                 lines.append("\n<b>{}</b>".format("PUMP / BUY" if direction == "up" else "DUMP / SELL"))
             for item in group:
                 readings = item.get("indicator_readings", {})
-                lines.append("{}. <code>{}</code> | امتیاز رصد {}/100 | حرکت {}% | RVOL {} | جریان تیکر {}".format(
-                    item.get("directional_watch_rank", "-"), item.get("symbol", ""),
-                    item.get("monitoring_score", "-"), item.get("current_move_pct", "-"),
-                    readings.get("relative_volume", "-"), readings.get("taker_notional_imbalance", "-")))
+                deviation = item.get("own_baseline_deviation", {})
+                lines.append(
+                    "{}. <code>{}</code> | ناهنجاری {}/100 | حجم {}x | تعداد معاملات {}x | "
+                    "Robust-Z {} | سهم معاملات درشت {} | جریان تیکر {} | حرکت قیمت {}%".format(
+                        item.get("directional_watch_rank", "-"), item.get("symbol", ""),
+                        item.get("abnormality_score", "-"),
+                        deviation.get("strongest_relative_activity", "-"),
+                        readings.get("relative_trade_count_1m", "-"),
+                        deviation.get("strongest_robust_z", "-"),
+                        readings.get("rush_trade_notional_share_1m", "-"),
+                        readings.get("taker_notional_imbalance", "-"),
+                        item.get("current_move_pct", "-")))
         if len(lines) == 2:
             lines.append("در این چرخه موردی با شواهد کافی برای فهرست داغ وجود ندارد.")
         return "\n".join(lines)
