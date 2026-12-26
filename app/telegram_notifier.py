@@ -38,6 +38,14 @@ class TelegramNotifier:
         self.client = client or httpx.Client(timeout=12.0)
 
     @staticmethod
+    def _report_keyboard():
+        return {
+            "keyboard": [[{"text": "هشدارهای ثبت شده"}, {"text": "۱۰ ارز برتر"}]],
+            "resize_keyboard": True,
+            "is_persistent": True,
+        }
+
+    @staticmethod
     def _technical_lines(candidate):
         technical = candidate.get("technical_snapshot") or {}
         frames = technical.get("timeframes") or {}
@@ -94,7 +102,7 @@ class TelegramNotifier:
         response = self.client.post(
             f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
             json={"chat_id": self.chat_id, "text": self.format_message(candidate, timestamp_ms),
-                  "parse_mode": "HTML", "disable_web_page_preview": True},
+                  "parse_mode": "HTML", "disable_web_page_preview": True,\n                  "reply_markup": self._report_keyboard()},
         )
         response.raise_for_status()
         payload = response.json()
@@ -132,7 +140,7 @@ class TelegramNotifier:
         response = self.client.post(
             f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
             json={"chat_id": self.chat_id, "text": "\n".join(lines),
-                  "parse_mode": "HTML", "disable_web_page_preview": True},
+                  "parse_mode": "HTML", "disable_web_page_preview": True,\n                  "reply_markup": self._report_keyboard()},
         )
         response.raise_for_status()
         payload = response.json()
