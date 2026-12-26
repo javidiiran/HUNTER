@@ -282,7 +282,9 @@ def test_low_historical_pump_capacity_blocks_final_candidate_without_symbol_blac
     event = _event("PF_LTC_LIKE", 0.003, 1, activity_ratio=3.0, flow=0.65, retrace=0.0)
     event.evidence["risk"]["values"]["move_capability_profile"] = {
         "status": "available",
-        "directions": {"up": {"capacity_score": 0.20}, "down": {"capacity_score": 0.80}},
+        "directions": {"up": {"capacity_score": 0.49, "capacity_eligible": False,
+                              "capacity_rejection_reasons": ["12h_target_hit_rate_below_5pct"]},
+                       "down": {"capacity_score": 0.80, "capacity_eligible": True}},
     }
     assert engine._continuation_candidate(event) is None
     assert any(item["reason"] == "historical_directional_move_capacity_low"
