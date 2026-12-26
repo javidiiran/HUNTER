@@ -32,6 +32,11 @@ class TelegramNotifier:
             f"Market rank: {rank if rank is not None else 'n/a'}",
             f"Observed path: {escape(str(horizon))}",
             f"Stage: {escape(str(candidate.get('candidate_stage', 'n/a')))}",
+            f"Independent confirmations: {candidate.get('independent_confirmation_families', 'n/a')}",
+            f"Activity score: {candidate.get('family_scores', {}).get('activity', 'n/a')}",
+            f"Order-flow score: {candidate.get('family_scores', {}).get('order_flow', 'n/a')}",
+            f"Price-path score: {candidate.get('family_scores', {}).get('price_path', 'n/a')}",
+            f"BTC context: {escape(str(candidate.get('bitcoin_context', {}).get('basis', 'n/a')))}",
             f"Time (Tehran): {local_time}",
             "<i>Heuristic research alert, not a calibrated probability or trade execution.</i>",
         ]
@@ -86,6 +91,59 @@ class TelegramNotifier:
         if not isinstance(payload, dict) or payload.get("ok") is not True:
             raise RuntimeError(f"Telegram rejected anomaly alert: {payload}")
         return True
+
+
+    def send_menu(self):
+        if not self.enabled:
+            return False
+        keyboard = {
+            "keyboard": [
+                [{"text": "آخرین هشدارها"}, {"text": "۱۰ ارز داغ"}],
+                [{"text": "وضعیت کاشف"}],
+            ],
+            "resize_keyboard": True,
+            "is_persistent": True,
+        }
+        response = self.client.post(
+            f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
+            json={"chat_id": self.chat_id, "text": "گزارش‌های اسکنر XAUT Direction",
+                  "reply_markup": keyboard},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("ok") is not True:
+            raise RuntimeError(f"Telegram menu rejected: {payload}")
+        return True
+
+    def send_report(self, text):
+        if not self.enabled:
+            return False
+        response = self.client.post(
+            f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
+            json={"chat_id": self.chat_id, "text": text,
+                  "disable_web_page_preview": True},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("ok") is not True:
+            raise RuntimeError(f"Telegram report rejected: {payload}")
+        return True
+
+    def get_updates(self, offset=None):
+        if not self.enabled:
+            return []
+        params = {"timeout": 0, "allowed_updates": ["message"]}
+        if offset is not None:
+            params["offset"] = int(offset)
+        response = self.client.get(
+            f"https://api.telegram.org/bot{self.bot_token}/getUpdates",
+            params=params,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("ok") is not True:
+            raise RuntimeError(f"Telegram updates rejected: {payload}")
+        return payload.get("result", [])
 
     def close(self):
         if self.client:
