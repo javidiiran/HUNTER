@@ -5,6 +5,7 @@ from research.discover_daily_movers import (
     HOUR_MS,
     discover_daily_cohorts,
     find_early_window,
+    diagnose_early_window_failure,
     write_gzip_csv,
     tehran_day_bounds,
 )
@@ -86,3 +87,40 @@ def test_universe_hourly_archive_is_compressed_and_reusable(tmp_path):
     assert content.startswith("symbol,time,open,high,low,close,volume")
     assert "PF_TESTUSD" in content
     assert "100" in content
+
+
+
+def test_missing_early_window_reports_fetch_failure_separately_from_empty_history():
+    day = "2026-12-10"
+    start, end = tehran_day_bounds(day)
+    case = {
+        "symbol": "PF_SOXSUSD", "event_direction": "up",
+        "daily_open": 100.0, "day_start_ms": start, "day_end_ms": end,
+    }
+
+    failed = diagnose_early_window_failure(
+        case, [], {"PF_SOXSUSD": "HTTP 503 from Kraken charts"}
+    )
+    assert failed["window_failure_code"] == "targeted_5m_fetch_failed"
+    assert "503" in failed["window_failure_detail"]
+
+    empty = diagnose_early_window_failure(case, [])
+    assert empty["window_failure_code"] == "empty_5m_history"
+    assert empty["day_5m_candle_count"] == 0
+
+
+def test_missing_early_window_reports_incomplete_day_coverage():
+    day = "2026-12-10"
+    start, end = tehran_day_bounds(day)
+    case = {
+        "symbol": "PF_SOXSUSD", "event_direction": "up",
+        "daily_open": 100.0, "day_start_ms": start, "day_end_ms": end,
+    }
+    candles = [
+        {"time": start + i * 300_000, "open": 100, "high": 100.1,
+         "low": 99.9, "close": 100, "volume": 1}
+        for i in range(100)
+    ]
+    result = diagnose_early_window_failure(case, candles)
+    assert result["window_failure_code"] == "incomplete_5m_day"
+    assert result["day_5m_candle_count"] == 100
