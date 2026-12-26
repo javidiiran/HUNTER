@@ -8,6 +8,7 @@ class OrderFlowEngine:
         self.bucket_count=max(10,int(bucket_count)); self.dedupe_limit=max(1000,int(dedupe_limit))
         self._cvd={}; self._seen={}; self._seen_order={}; self._vpin_state={}
         self._vpin_history={}; self._flow_baselines={}
+        self._book_baselines={}; self._price_baselines={}
 
     def evaluate(self,snapshot):
         trades=sorted(snapshot.trades or [],key=lambda x:x.get("timestamp_ms",0))
@@ -125,6 +126,47 @@ class OrderFlowEngine:
             and snapshot.timestamp_ms - 60000 <= int(u["timestamp_ms"]) <= snapshot.timestamp_ms + 5000
         ]
         ofi=sum(float(u.get("bid_delta",0))-float(u.get("ask_delta",0)) for u in valid_updates) if valid_updates else None
+
+        # L2 liquidity features are derived only from checksum-valid live book depth.
+        # Depth changes are short-window proxies, not proof of spoofing or intent.
+        bid_depth = snapshot.bid_depth if isinstance(snapshot.bid_depth, (int, float)) and snapshot.bid_depth > 0 else None
+        ask_depth = snapshot.ask_depth if isinstance(snapshot.ask_depth, (int, float)) and snapshot.ask_depth > 0 else None
+        depth_total = (float(bid_depth) + float(ask_depth)) if bid_depth is not None and ask_depth is not None else 0.0
+        book_imbalance = ((float(bid_depth) - float(ask_depth)) / depth_total
+                          if depth_total > 0 else None)
+        book_state = self._book_baselines.get(snapshot.symbol)
+        bid_depth_change = ask_depth_change = None
+        if book_state and bid_depth is not None and ask_depth is not None:
+            old_bid, old_ask = book_state["bid_depth"], book_state["ask_depth"]
+            if old_bid > 0 and old_ask > 0:
+                bid_depth_change = (float(bid_depth) - old_bid) / old_bid
+                ask_depth_change = (float(ask_depth) - old_ask) / old_ask
+        if bid_depth is not None and ask_depth is not None:
+            self._book_baselines[snapshot.symbol] = {
+                "bid_depth": float(bid_depth), "ask_depth": float(ask_depth),
+                "timestamp_ms": int(snapshot.timestamp_ms)
+            }
+
+        previous_price = self._price_baselines.get(snapshot.symbol)
+        price_change = None
+        if (previous_price and isinstance(snapshot.price, (int, float))
+                and snapshot.price > 0 and previous_price["price"] > 0):
+            price_change = float(snapshot.price) / previous_price["price"] - 1.0
+        if isinstance(snapshot.price, (int, float)) and snapshot.price > 0:
+            self._price_baselines[snapshot.symbol] = {
+                "price": float(snapshot.price), "timestamp_ms": int(snapshot.timestamp_ms)
+            }
+
+        sell_pressure_absorption = None
+        buy_pressure_absorption = None
+        if total > 0 and price_change is not None:
+            sell_share = sell / total
+            buy_share = buy / total
+            if sell_share >= 0.60 and price_change >= -0.001:
+                sell_pressure_absorption = min(1.0, sell_share * (1.0 + max(0.0, price_change) / 0.003))
+            if buy_share >= 0.60 and price_change <= 0.001:
+                buy_pressure_absorption = min(1.0, buy_share * (1.0 + max(0.0, -price_change) / 0.003))
+
         return EngineResult("order_flow",snapshot.symbol,snapshot.timestamp_ms,"ready" if valid else "awaiting_trade_stream",
             {"aggressive_buy_qty":buy if valid else None,"aggressive_sell_qty":sell if valid else None,
              "buy_notional":buy_value if valid else None,"sell_notional":sell_value if valid else None,
