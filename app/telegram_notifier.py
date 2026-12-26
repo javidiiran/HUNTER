@@ -14,6 +14,16 @@ PERSIAN_KEYS = {
     "sell_notional": "ارزش فروش", "vpin_robust_z": "انحراف VPIN",
     "open_interest_change": "تغییر موقعیت‌های باز",
 }
+STAGE_LABELS = {
+    "correction_recovery_continuation": "ادامه حرکت پس از اصلاح و بازیابی",
+    "pre_move_pressure": "فشار پیش از حرکت اصلی",
+    "developing_move": "حرکت در حال شکل‌گیری",
+}
+BTC_BASIS_LABELS = {
+    "rolling_beta_correlation_and_btc_1h_return": "بتا و همبستگی متحرک همراه با بازده یک‌ساعته بیت‌کوین",
+    "btc_multi_horizon_trend_fallback": "روند بیت‌کوین در چند بازه زمانی",
+}
+HORIZON_LABELS = {"3h": "۳ ساعت", "6h": "۶ ساعت", "12h": "۱۲ ساعت"}
 
 
 def _fmt(value):
@@ -52,7 +62,7 @@ class TelegramNotifier:
         score = candidate.get("ranking_score")
         move = candidate.get("initial_move_pct")
         rank = candidate.get("directional_market_rank")
-        horizon = candidate.get("best_observed_path_horizon") or "نامشخص"
+        horizon = HORIZON_LABELS.get(candidate.get("best_observed_path_horizon"), "نامشخص")
         confirmations = candidate.get("independent_confirmation_families")
         family = candidate.get("family_scores") or {}
         indicators = candidate.get("indicator_readings") or {}
@@ -65,12 +75,12 @@ class TelegramNotifier:
             f"حرکت اولیه: {_fmt(move)}٪",
             f"رتبه در جهت حرکت: {_fmt(rank)}",
             f"بازه مسیر مشاهده‌شده: {escape(str(horizon))}",
-            f"مرحله حرکت: {escape(str(candidate.get('candidate_stage', 'نامشخص')))}",
+            f"مرحله حرکت: {STAGE_LABELS.get(candidate.get('candidate_stage'), 'نامشخص')}",
             f"تعداد خانواده‌های مستقل تأییدکننده: {_fmt(confirmations)}",
             f"امتیاز فعالیت بازار: {_fmt(family.get('activity'))}",
             f"امتیاز جریان سفارش: {_fmt(family.get('order_flow'))}",
             f"امتیاز مسیر قیمت: {_fmt(family.get('price_path'))}",
-            f"وضعیت بیت‌کوین: {escape(str((candidate.get('bitcoin_context') or {}).get('basis', 'نامشخص')))}",
+            f"وضعیت بیت‌کوین: {BTC_BASIS_LABELS.get((candidate.get('bitcoin_context') or {}).get('basis'), 'اطلاعات کافی در دسترس نیست')}",
             *indicator_lines,
             *TelegramNotifier._technical_lines(candidate),
             f"زمان تهران: {local_time}",
