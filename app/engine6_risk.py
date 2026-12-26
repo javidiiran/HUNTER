@@ -436,9 +436,12 @@ class RiskClassificationEngine:
                         "direction": label, "reason": "historical_move_capability_missing_direction"
                     })
                     continue
-                if float(capability_score) < 0.35:
+                if float(capability_score) < 0.55:
                     rejection_diagnostics.append({
                         "direction": label, "reason": "historical_directional_move_capacity_low",
+                        "minimum_required_capacity_score": 0.55,
+                        "capacity_eligible": directional_profile.get("capacity_eligible"),
+                        "capacity_rejection_reasons": directional_profile.get("capacity_rejection_reasons", []),
                         "move_capacity_score": round(float(capability_score), 4),
                         "historical_p90_excursion": directional_profile.get("p90_excursion"),
                         "historical_target_hit_rate": directional_profile.get("target_hit_rate"),
