@@ -20,6 +20,8 @@ def test_move_capability_is_direction_specific_and_uses_12h_excursions():
     assert profile["status"] == "available"
     assert profile["directions"]["up"]["capacity_score"] > profile["directions"]["down"]["capacity_score"]
     assert profile["directions"]["up"]["p90_excursion"] >= 0.10
+    assert profile["directions"]["up"]["capacity_eligible"] is True
+    assert profile["directions"]["up"]["target_hit_rate"] >= 0.05
 
 
 def test_move_capability_rejects_insufficient_history_without_fabricating_scores():
