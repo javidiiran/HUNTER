@@ -42,8 +42,8 @@ Python 3.11+: `pip install -r requirements.txt`; `python -m app`; tests: `pytest
 1. Copy `.env.example` to `.env` on a Linux host with Docker Compose installed.
 2. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in that private `.env` file to enable Telegram alerts. Never commit the real values.
 3. Start with `docker compose up -d --build`.
-4. Inspect live diagnostics with `docker compose logs -f scanner`; stop with `docker compose down`. Market history and alert cooldowns remain in RAM only and are discarded when the process restarts.
-5. The container restarts automatically after process or host restarts. Telegram alerts are deduplicated per symbol/direction in RAM (default six hours); a restart resets this cooldown.
+4. Inspect live diagnostics with `docker compose logs -f scanner`; stop with `docker compose down`. The rolling history is checkpointed to a temporary SQLite file and automatically pruned.
+5. The container restarts automatically after process or host restarts. Telegram alerts are deduplicated per symbol/direction for six hours using the temporary history store.
 
 Without Telegram credentials the scanner still evaluates candidates in memory, and logs that alert delivery is disabled. A successful CI test run does not mean a host has been deployed or Telegram credentials have been configured.
 
