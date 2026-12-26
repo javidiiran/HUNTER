@@ -7,7 +7,7 @@ class OrderFlowEngine:
     def __init__(self,bucket_count=50,dedupe_limit=20000):
         self.bucket_count=max(10,int(bucket_count)); self.dedupe_limit=max(1000,int(dedupe_limit))
         self._cvd={}; self._seen={}; self._seen_order={}; self._vpin_state={}
-        self._vpin_history={}
+        self._vpin_history={}; self._flow_baselines={}
 
     def evaluate(self,snapshot):
         trades=sorted(snapshot.trades or [],key=lambda x:x.get("timestamp_ms",0))
@@ -15,19 +15,25 @@ class OrderFlowEngine:
         valid=[]; total_trade_qty=0.0; new_cvd_delta=0.0; new_count=0; new_valid=[]
         seen=self._seen.setdefault(snapshot.symbol,set())
         order=self._seen_order.setdefault(snapshot.symbol,deque())
+        cutoff_ms = int(snapshot.timestamp_ms) - 60000
         for t in trades:
             try:
                 qty=float(t["qty"]); price=float(t["price"]); side=str(t["side"]).lower()
                 kind=str(t.get("type","fill")).lower()
+                trade_ts=int(t.get("timestamp_ms", t.get("time", 0)))
             except (KeyError,TypeError,ValueError): continue
             if qty<=0 or price<=0 or side not in ("buy","sell"): continue
-            value=qty*price; valid.append((qty,side)); total_trade_qty+=qty
-            if side=="buy":
-                buy+=qty; buy_value+=value
-                if kind=="liquidation": liq_buy+=value
-            else:
-                sell+=qty; sell_value+=value
-                if kind=="liquidation": liq_sell+=value
+            value=qty*price
+            # Current flow is a true rolling 60-second window, not the entire
+            # 5,000-trade socket buffer. Old unseen trades still seed VPIN/CVD once.
+            if cutoff_ms <= trade_ts <= int(snapshot.timestamp_ms) + 5000:
+                valid.append((qty,side)); total_trade_qty+=qty
+                if side=="buy":
+                    buy+=qty; buy_value+=value
+                    if kind=="liquidation": liq_buy+=value
+                else:
+                    sell+=qty; sell_value+=value
+                    if kind=="liquidation": liq_sell+=value
             ident=t.get("trade_id")
             key=(str(ident) if ident is not None else f'{t.get("timestamp_ms")}:{price}:{qty}:{side}')
             if key not in seen:
@@ -38,6 +44,23 @@ class OrderFlowEngine:
         total=buy+sell; notional=buy_value+sell_value
         imbalance=(buy-sell)/total if total else None
         value_imbalance=(buy_value-sell_value)/notional if notional else None
+        buy_sell_ratio=(buy_value / sell_value) if sell_value > 0 else (None if buy_value <= 0 else 10.0)
+        flow_state=self._flow_baselines.setdefault(snapshot.symbol, {
+            "cvd_imbalance": deque(maxlen=240), "log_buy_sell_ratio": deque(maxlen=240)
+        })
+        def robust_z(value, history):
+            prior=list(history)
+            if value is None or len(prior)<20:
+                return None
+            center=median(prior); mad=median([abs(x-center) for x in prior])
+            scale=1.4826*mad
+            return (float(value)-center)/scale if scale>1e-12 else (0.0 if abs(float(value)-center)<=1e-12 else None)
+        cvd_imbalance=value_imbalance
+        log_ratio=__import__("math").log(max(1e-6,min(1e6,buy_sell_ratio))) if buy_sell_ratio is not None else None
+        cvd_imbalance_robust_z=robust_z(cvd_imbalance,flow_state["cvd_imbalance"])
+        buy_sell_ratio_robust_z=robust_z(log_ratio,flow_state["log_buy_sell_ratio"])
+        if cvd_imbalance is not None: flow_state["cvd_imbalance"].append(float(cvd_imbalance))
+        if log_ratio is not None: flow_state["log_buy_sell_ratio"].append(float(log_ratio))
         cvd_delta=new_cvd_delta if new_count else None
         if cvd_delta is not None: self._cvd[snapshot.symbol]=self._cvd.get(snapshot.symbol,0.0)+cvd_delta
         cvd=self._cvd.get(snapshot.symbol)
@@ -104,6 +127,11 @@ class OrderFlowEngine:
             {"aggressive_buy_qty":buy if valid else None,"aggressive_sell_qty":sell if valid else None,
              "buy_notional":buy_value if valid else None,"sell_notional":sell_value if valid else None,
              "trade_imbalance":imbalance,"notional_imbalance":value_imbalance,
+             "buy_sell_notional_ratio":buy_sell_ratio,
+             "cvd_imbalance_robust_z":cvd_imbalance_robust_z,
+             "buy_sell_ratio_robust_z":buy_sell_ratio_robust_z,
+             "flow_baseline_samples":len(flow_state["cvd_imbalance"]),
+             "flow_window_seconds":60,
              "cvd_delta":cvd_delta,"cvd_session":cvd,"new_cvd_trades":new_count,
              "vpin":vpin,"vpin_robust_z":vpin_robust_z,"vpin_change_5scans":vpin_change_5scans,
              "vpin_history_samples":len(prior_vpin),"vpin_buckets":len(buckets),
