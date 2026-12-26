@@ -84,7 +84,7 @@ class Orchestrator:
                             item.get("time_tehran", ""), item.get("kind", "alert"),
                             item.get("symbol", ""), item.get("direction", "")))
                     self.notifier.send_report("\n".join(lines))
-                elif command in ("۱۰ ارز داغ", "ده ارز داغ", "/hot"):
+                elif command in ("۱۰ ارز برتر", "۱۰ ارز داغ", "ده ارز داغ", "/hot"):
                     self.notifier.send_report(self._format_hot_report(self._latest_hot, timestamp_ms))
                 elif command in ("وضعیت کاشف", "/status"):
                     self.notifier.send_report(
