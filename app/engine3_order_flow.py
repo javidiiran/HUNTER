@@ -93,7 +93,12 @@ class OrderFlowEngine:
                 vpin_change_5scans = vpin - prior_vpin[-5]
         if vpin is not None:
             vpin_history.append(vpin)
-        valid_updates=[u for u in snapshot.book_updates if u.get("checksum_valid") is True]
+        valid_updates=[
+            u for u in snapshot.book_updates
+            if u.get("checksum_valid") is True
+            and isinstance(u.get("timestamp_ms"), (int, float))
+            and snapshot.timestamp_ms - 60000 <= int(u["timestamp_ms"]) <= snapshot.timestamp_ms + 5000
+        ]
         ofi=sum(float(u.get("bid_delta",0))-float(u.get("ask_delta",0)) for u in valid_updates) if valid_updates else None
         return EngineResult("order_flow",snapshot.symbol,snapshot.timestamp_ms,"ready" if valid else "awaiting_trade_stream",
             {"aggressive_buy_qty":buy if valid else None,"aggressive_sell_qty":sell if valid else None,
