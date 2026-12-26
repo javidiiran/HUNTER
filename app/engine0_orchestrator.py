@@ -188,6 +188,13 @@ class Orchestrator:
             results=[activity_result,flow_result,
                 self.derivatives.evaluate(snapshot,prior),self.gradual.evaluate(snapshot),self.risk.evaluate(snapshot)]
             event=self.risk.classify(snapshot,results)
+            preliminary = event.evidence.get("continuation_candidate") or {}
+            if preliminary.get("eligible"):
+                profile = self.market_engine.move_capability_profile(
+                    snapshot.symbol, now_ms=snapshot.timestamp_ms
+                )
+                results[-1].values["move_capability_profile"] = profile
+                event = self.risk.classify(snapshot,results)
             self.history.save(snapshot);self.history.save_event(event);events.append(event)
             print({"symbol":event.symbol,"direction":event.direction,"class":event.event_class,
                 "activity":event.activity_score,"flow":event.flow_score,"risk":event.risk_score,

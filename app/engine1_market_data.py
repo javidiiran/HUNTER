@@ -3,12 +3,41 @@ from __future__ import annotations
 import time
 from datetime import datetime
 from app.models import MarketSnapshot
+from app.move_capability import build_move_capability_profile
 
 class MarketDataEngine:
     def __init__(self,client,enrichment_limit=40,candle_resolutions=("1m","5m","15m"),candle_count=200,min_quote_volume_usd=0.0):
         self.client=client; self.enrichment_limit=max(0,int(enrichment_limit))
         self.candle_resolutions=tuple(candle_resolutions); self.candle_count=max(1,int(candle_count))
         self.min_quote_volume_usd=float(min_quote_volume_usd)
+        self._move_capability_cache = {}
+
+    def move_capability_profile(self, symbol, now_ms=None):
+        """Fetch a bounded 30-day 1h profile only for preliminary candidates; cache for six hours."""
+        now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+        cached = self._move_capability_cache.get(str(symbol))
+        if cached and now_ms - cached["cached_at_ms"] < cached["ttl_ms"]:
+            return dict(cached["profile"])
+        try:
+            since_seconds = max(0, now_ms // 1000 - 30 * 24 * 60 * 60)
+            payload = self.client.candles(
+                str(symbol), resolution="1h", since=since_seconds,
+                until=now_ms // 1000, count=720
+            )
+            rows = self._candles(payload)
+            closed = [row for row in rows if row["time"] + 3_600_000 <= now_ms]
+            profile = build_move_capability_profile(closed)
+        except Exception as exc:
+            profile = {
+                "status": "unavailable", "symbol": str(symbol),
+                "reason": f"historical_candles_error:{type(exc).__name__}",
+                "history_bars": 0, "history_days": 0.0, "directions": {}
+            }
+        ttl_ms = 6 * 60 * 60 * 1000 if profile.get("status") == "available" else 10 * 60 * 1000
+        self._move_capability_cache[str(symbol)] = {
+            "cached_at_ms": now_ms, "ttl_ms": ttl_ms, "profile": dict(profile)
+        }
+        return dict(profile)
 
     @staticmethod
     def _items(payload,key):

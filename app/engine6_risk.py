@@ -417,6 +417,33 @@ class RiskClassificationEngine:
                     "initial_move_pct": round(initial_move * 100.0, 3),
                     "worst_counter_move_pct": round(worst_counter_move * 100.0, 3)})
                 continue
+            # The historical capability profile is attached after a preliminary pass.
+            # Missing/short history is not treated as zero; it blocks final selection.
+            capability_profile = rv.get("move_capability_profile")
+            capability_score = None
+            if capability_profile is not None:
+                if capability_profile.get("status") != "available":
+                    rejection_diagnostics.append({
+                        "direction": label, "reason": "historical_move_capability_unavailable",
+                        "profile_status": capability_profile.get("status"),
+                        "history_bars": capability_profile.get("history_bars"),
+                    })
+                    continue
+                directional_profile = (capability_profile.get("directions") or {}).get(label)
+                capability_score = directional_profile.get("capacity_score") if isinstance(directional_profile, dict) else None
+                if not isinstance(capability_score, (int, float)):
+                    rejection_diagnostics.append({
+                        "direction": label, "reason": "historical_move_capability_missing_direction"
+                    })
+                    continue
+                if float(capability_score) < 0.35:
+                    rejection_diagnostics.append({
+                        "direction": label, "reason": "historical_directional_move_capacity_low",
+                        "move_capacity_score": round(float(capability_score), 4),
+                        "historical_p90_excursion": directional_profile.get("p90_excursion"),
+                        "historical_target_hit_rate": directional_profile.get("target_hit_rate"),
+                    })
+                    continue
             # Keep the two essential, distinct early-warning families mandatory:
             # unusual participation and directionally aligned taker/book flow.
             # Derivatives may be unavailable on a live feed and are not forced
@@ -462,6 +489,8 @@ class RiskClassificationEngine:
             # High-priority recovery continuation, but never a substitute for anomaly/flow gates.
             if recovery_result is not None:
                 final_score = min(100.0, final_score + 8.0 * float(recovery_score))
+            if capability_score is not None:
+                final_score *= 0.70 + 0.30 * self._clamp(capability_score)
             if final_score < max(self.min_candidate_score, 60.0):
                 rejection_diagnostics.append({"direction": label, "reason": "evidence_rank_below_60",
                     "ranking_score": round(final_score, 2)})
@@ -479,6 +508,8 @@ class RiskClassificationEngine:
                 "entry_window_max_initial_move_pct": None,
                 "worst_counter_move_pct": round(worst_counter_move * 100.0, 3),
                 "score_type": "heuristic_evidence_rank_not_probability",
+                "move_capacity_score": round(float(capability_score), 4) if capability_score is not None else None,
+                "move_capacity_profile": capability_profile,
                 "best_observed_path_horizon": horizon,
                 "observed_path_return": path.get("net_return"),
                 "path_persistence": path.get("signed_persistence"),

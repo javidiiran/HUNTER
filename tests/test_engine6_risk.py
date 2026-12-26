@@ -274,3 +274,30 @@ def test_direction_aligned_flow_changes_own_baseline_score_not_price_move():
     aligned_score, _ = RiskClassificationEngine._own_baseline_anomaly(values, aligned, 1)
     opposed_score, _ = RiskClassificationEngine._own_baseline_anomaly(values, opposed, 1)
     assert aligned_score > opposed_score
+
+
+
+def test_low_historical_pump_capacity_blocks_final_candidate_without_symbol_blacklist():
+    engine = RiskClassificationEngine()
+    event = _event("PF_LTC_LIKE", 0.003, 1, activity_ratio=3.0, flow=0.65, retrace=0.0)
+    event.evidence["risk"]["values"]["move_capability_profile"] = {
+        "status": "available",
+        "directions": {"up": {"capacity_score": 0.20}, "down": {"capacity_score": 0.80}},
+    }
+    assert engine._continuation_candidate(event) is None
+    assert any(item["reason"] == "historical_directional_move_capacity_low"
+               for item in event.evidence["candidate_rejection_diagnostics"])
+
+
+def test_high_historical_move_capacity_is_a_rank_modifier_not_a_probability():
+    engine = RiskClassificationEngine()
+    event = _event("PF_HIGH_CAPACITY", 0.003, 1, activity_ratio=3.0, flow=0.65, retrace=0.0)
+    event.evidence["risk"]["values"]["move_capability_profile"] = {
+        "status": "available",
+        "directions": {"up": {"capacity_score": 0.90, "p90_excursion": 0.14,
+                               "target_hit_rate": 0.12}},
+    }
+    candidate = engine._continuation_candidate(event)
+    assert candidate is not None
+    assert candidate["move_capacity_score"] == 0.90
+    assert candidate["score_type"] == "heuristic_evidence_rank_not_probability"

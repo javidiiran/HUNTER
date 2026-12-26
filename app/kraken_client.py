@@ -37,7 +37,7 @@ class KrakenFuturesClient:
     def orderbook(self, symbol):
         return self.get(f"{self.REST_BASE}/orderbook", {"symbol": symbol})
 
-    def candles(self, symbol, resolution="1m", tick_type="trade", since=None, until=None):
+    def candles(self, symbol, resolution="1m", tick_type="trade", since=None, until=None, count=None):
         allowed = {"1m", "5m", "15m", "30m", "1h", "4h", "12h", "1d", "1w"}
         if resolution not in allowed:
             raise ValueError(f"Unsupported Kraken candle resolution: {resolution}")
@@ -46,6 +46,8 @@ class KrakenFuturesClient:
             params["from"] = int(since)
         if until is not None:
             params["to"] = int(until)
+        if count is not None:
+            params["count"] = max(0, int(count))
         url = f"{self.base_url}{self.CHARTS_BASE}/{tick_type}/{symbol}/{resolution}"
         return self._get(url, params or None)
 

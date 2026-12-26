@@ -1,0 +1,35 @@
+from app.move_capability import build_move_capability_profile
+
+
+def _hourly_rows(count=720, pump=False, dump=False):
+    rows = []
+    price = 100.0
+    for i in range(count):
+        high, low = price * 1.002, price * 0.998
+        if pump and i % 72 == 24:
+            high = price * 1.13
+        if dump and i % 72 == 24:
+            low = price * 0.87
+        rows.append({"time": i * 3_600_000, "open": price, "high": high,
+                     "low": low, "close": price, "volume": 1000.0})
+    return rows
+
+
+def test_move_capability_is_direction_specific_and_uses_12h_excursions():
+    profile = build_move_capability_profile(_hourly_rows(pump=True))
+    assert profile["status"] == "available"
+    assert profile["directions"]["up"]["capacity_score"] > profile["directions"]["down"]["capacity_score"]
+    assert profile["directions"]["up"]["p90_excursion"] >= 0.10
+
+
+def test_move_capability_rejects_insufficient_history_without_fabricating_scores():
+    profile = build_move_capability_profile(_hourly_rows(count=100))
+    assert profile["status"] == "insufficient_history"
+    assert profile["directions"] == {}
+
+
+def test_move_capability_requires_contiguous_hourly_windows():
+    rows = _hourly_rows()
+    del rows[100:120]
+    profile = build_move_capability_profile(rows)
+    assert profile["status"] == "insufficient_contiguous_history"
