@@ -559,8 +559,66 @@ class RiskClassificationEngine:
         return result
 
 
+    @classmethod
+    def _own_baseline_anomaly(cls, values):
+        """Score abnormal participation against this contract's own rolling baseline."""
+        ratios = [values.get(k) for k in (
+            "relative_volume", "relative_trade_count", "relative_volume_30s",
+            "relative_trade_count_30s", "relative_volume_30s_7h",
+            "relative_trade_count_30s_7h")]
+        ratios = [float(x) for x in ratios if isinstance(x, (int, float)) and x > 0]
+        strongest_ratio = max(ratios) if ratios else None
+        ratio_score = (cls._clamp(log2(max(1.0, strongest_ratio)) / 3.0)
+                       if strongest_ratio is not None else None)
+
+        robust = [values.get(k) for k in (
+            "volume_robust_z", "trade_count_robust_z",
+            "volume_robust_z_30s", "trade_count_robust_z_30s",
+            "volume_robust_z_30s_7h", "trade_count_robust_z_30s_7h")]
+        robust = [float(x) for x in robust if isinstance(x, (int, float))]
+        strongest_z = max(robust) if robust else None
+        z_score = cls._clamp(max(0.0, strongest_z) / 8.0) if strongest_z is not None else None
+
+        rush_parts = []
+        rush_count = values.get("rush_trade_share_1m")
+        rush_notional = values.get("rush_trade_notional_share_1m")
+        if isinstance(rush_count, (int, float)):
+            rush_parts.append(cls._clamp(float(rush_count) / 0.30))
+        if isinstance(rush_notional, (int, float)):
+            rush_parts.append(cls._clamp(float(rush_notional) / 0.50))
+        rush_score = max(rush_parts) if rush_parts else None
+
+        large_trade_ratio = None
+        recent_size = values.get("median_recent_trade_notional")
+        baseline_size = values.get("median_trade_notional")
+        if (isinstance(recent_size, (int, float)) and recent_size > 0
+                and isinstance(baseline_size, (int, float)) and baseline_size > 0):
+            large_trade_ratio = float(recent_size) / float(baseline_size)
+        size_score = (cls._clamp(log2(max(1.0, large_trade_ratio)) / 3.0)
+                      if large_trade_ratio is not None else None)
+
+        # These are distinct evidence dimensions; use available dimensions only.
+        components = [(ratio_score, 0.40), (z_score, 0.35),
+                      (rush_score, 0.15), (size_score, 0.10)]
+        available = [(v, w) for v, w in components if v is not None]
+        if not available:
+            return None, {"status": "own_baseline_unavailable"}
+        score = 100.0 * sum(v * w for v, w in available) / sum(w for _, w in available)
+        return round(score, 2), {
+            "status": "available",
+            "strongest_relative_activity": round(strongest_ratio, 3) if strongest_ratio is not None else None,
+            "strongest_robust_z": round(strongest_z, 3) if strongest_z is not None else None,
+            "rush_trade_share_1m": rush_count,
+            "rush_trade_notional_share_1m": rush_notional,
+            "median_recent_trade_notional_vs_own_baseline": round(large_trade_ratio, 3) if large_trade_ratio is not None else None,
+            "ratio_component": round(ratio_score, 4) if ratio_score is not None else None,
+            "robust_z_component": round(z_score, 4) if z_score is not None else None,
+            "rush_component": round(rush_score, 4) if rush_score is not None else None,
+            "large_trade_size_component": round(size_score, 4) if size_score is not None else None,
+        }
+
     def rank_hot_watchlist(self, events, qualified, limit_per_direction=10):
-        """Rank active, directionally developing contracts not yet qualified as signals."""
+        """Rank the strongest abnormal deviations from each contract's own normal behavior."""
         qualified_keys = {(x.get("symbol"), x.get("direction")) for x in qualified}
         pools = {"up": [], "down": []}
         for event in events:
@@ -571,50 +629,74 @@ class RiskClassificationEngine:
             rv = (evidence.get("risk") or {}).get("values", {})
             if rv.get("data_quality_gate") == "blocked":
                 continue
+            anomaly_score, anomaly_details = self._own_baseline_anomaly(av)
+            # Do not call ordinary activity "hot": require measurable deviation
+            # from the instrument's own normal behavior.
+            if anomaly_score is None or anomaly_score < 25.0:
+                continue
             btc = rv.get("btc_context", {})
+            if not isinstance(btc, dict):
+                btc = {}
             paths = mv.get("path_metrics", {})
-            for direction, label in ((1, "up"), (-1, "down")):
+            up_flow = self._flow_family(fv, 1)
+            down_flow = self._flow_family(fv, -1)
+            path_up = self._path_family(paths, 1)
+            path_down = self._path_family(paths, -1)
+            for direction, label, flow, path in (
+                (1, "up", up_flow, path_up), (-1, "down", down_flow, path_down)
+            ):
                 if (event.symbol, label) in qualified_keys:
                     continue
                 allowed, regime_reason = self._market_regime_allows(btc, direction)
                 if not allowed:
                     continue
-                path = self._path_family(paths, direction)
-                if path is None:
+                # Direction comes from aligned taker flow or a persistent price path.
+                flow_confirms = flow is not None and flow >= 0.55
+                path_confirms = path is not None
+                if not (flow_confirms or path_confirms):
                     continue
-                path_score, horizon, path_values = path
+                path_score, horizon, path_values = path if path is not None else (None, None, {})
                 net = path_values.get("net_return")
-                if not isinstance(net, (int, float)) or net * direction <= 0:
-                    continue
-                activity = self._activity_family(av, btc)
-                flow = self._flow_family(fv, direction)
-                if not ((activity is not None and activity >= 0.15) or
-                        (flow is not None and flow >= 0.30)):
-                    continue
-                parts = [(activity, 0.40), (flow, 0.40), (path_score, 0.20)]
+                flow_component = flow if flow is not None else None
+                path_component = path_score if path_score is not None else None
+                parts = [(anomaly_score / 100.0, 0.75),
+                         (flow_component, 0.15), (path_component, 0.10)]
                 parts = [(v, w) for v, w in parts if v is not None]
-                score = 100.0 * sum(v*w for v,w in parts) / sum(w for _,w in parts)
+                score = 100.0 * sum(v * w for v, w in parts) / sum(w for _, w in parts)
                 pools[label].append({
                     "symbol": event.symbol, "direction": label,
                     "monitoring_score": round(score, 2),
-                    "current_move_pct": round(net * 100.0, 3),
-                    "path_horizon": horizon, "market_regime_gate": regime_reason,
-                    "activity_score": round(activity, 4) if activity is not None else None,
+                    "abnormality_score": anomaly_score,
+                    "current_move_pct": round(float(net) * 100.0, 3) if isinstance(net, (int, float)) else 0.0,
+                    "path_horizon": horizon,
+                    "market_regime_gate": regime_reason,
                     "directional_flow_score": round(flow, 4) if flow is not None else None,
+                    "price_path_score": round(path_score, 4) if path_score is not None else None,
+                    "own_baseline_deviation": anomaly_details,
                     "event_class": event.event_class,
                     "indicator_readings": {
-                        "relative_volume": av.get("relative_volume"),
-                        "relative_trade_count": av.get("relative_trade_count"),
+                        "relative_volume_1m": av.get("relative_volume"),
+                        "relative_trade_count_1m": av.get("relative_trade_count"),
+                        "relative_volume_30s": av.get("relative_volume_30s"),
+                        "relative_trade_count_30s": av.get("relative_trade_count_30s"),
+                        "volume_robust_z_1m": av.get("volume_robust_z"),
+                        "trade_count_robust_z_1m": av.get("trade_count_robust_z"),
+                        "volume_robust_z_30s": av.get("volume_robust_z_30s"),
+                        "trade_count_robust_z_30s": av.get("trade_count_robust_z_30s"),
+                        "rush_trade_share_1m": av.get("rush_trade_share_1m"),
+                        "rush_trade_notional_share_1m": av.get("rush_trade_notional_share_1m"),
+                        "median_recent_trade_notional": av.get("median_recent_trade_notional"),
+                        "median_trade_notional_own_baseline": av.get("median_trade_notional"),
                         "taker_notional_imbalance": fv.get("notional_imbalance"),
                         "cvd_delta": fv.get("cvd_delta"),
                         "vpin_robust_z": fv.get("vpin_robust_z"),
-                        "open_interest_change": (evidence.get("derivatives") or {}).get("values", {}).get("open_interest_change_fraction"),
                     },
                     "stage": "monitoring_not_yet_qualified",
                 })
         result = []
         for label in ("up", "down"):
-            group = sorted(pools[label], key=lambda x: x["monitoring_score"], reverse=True)
+            group = sorted(pools[label], key=lambda x: (
+                x["abnormality_score"], x["monitoring_score"]), reverse=True)
             for rank, item in enumerate(group[:max(0, int(limit_per_direction))], 1):
                 item["directional_watch_rank"] = rank
                 result.append(item)
