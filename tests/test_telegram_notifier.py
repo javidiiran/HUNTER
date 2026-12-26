@@ -47,3 +47,55 @@ def test_telegram_message_has_direction_score_and_tehran_timestamp():
     assert "PUMP / BUY" in payload["text"]
     assert "72.5/100" in payload["text"]
     assert "Time (Tehran):" in payload["text"]
+
+
+def test_anomaly_message_is_sent_with_real_line_breaks_and_market_evidence():
+    from types import SimpleNamespace
+
+    client = _Client()
+    notifier = TelegramNotifier("token", "chat", client=client)
+    event = SimpleNamespace(
+        symbol="PF_TEST",
+        event_class="early_anomaly",
+        direction="up",
+        reasons=["relative volume elevated", "taker flow positive"],
+        evidence={
+            "activity": {"values": {
+                "relative_volume": 2.8,
+                "relative_trade_count": 2.2,
+                "relative_volume_30s": 3.1,
+            }},
+            "order_flow": {"values": {"notional_imbalance": 0.63}},
+        },
+    )
+    assert notifier.send_anomaly(event, 1_000_000) is True
+    _, payload = client.calls[0]
+    message = payload["text"]
+    assert "ABNORMAL MARKET BEHAVIOR" in message
+    assert "PF_TEST" in message
+    assert "2.8" in message
+    assert "0.63" in message
+    assert "\\\\n" not in message
+    assert "\\n" in message
+
+
+def test_anomaly_message_rejects_telegram_api_failure():
+    from types import SimpleNamespace
+
+    class _Rejected(_Response):
+        def json(self):
+            return {"ok": False, "description": "chat not found"}
+
+    class _RejectedClient(_Client):
+        def post(self, url, json):
+            self.calls.append((url, json))
+            return _Rejected()
+
+    notifier = TelegramNotifier("token", "chat", client=_RejectedClient())
+    event = SimpleNamespace(
+        symbol="PF_TEST", event_class="early_anomaly", direction="down",
+        reasons=[], evidence={},
+    )
+    import pytest
+    with pytest.raises(RuntimeError, match="Telegram rejected anomaly alert"):
+        notifier.send_anomaly(event, 1_000_000)
