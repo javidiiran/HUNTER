@@ -74,7 +74,7 @@ class Orchestrator:
                 if str(chat.get("id")) != str(getattr(self.settings, "telegram_chat_id", "")):
                     continue
                 command = str(message.get("text", "")).strip()
-                if command in ("آخرین هشدارها", "/alerts"):
+                if command in ("هشدارهای ثبت شده", "آخرین هشدارها", "/alerts"):
                     alerts = self.history.latest_alerts(10)
                     lines = ["<b>آخرین هشدارهای ثبت‌شده</b>"]
                     if not alerts:
@@ -90,8 +90,6 @@ class Orchestrator:
                     self.notifier.send_report(
                         "<b>وضعیت کاشف</b>\nتعداد ارزهای داغ در آخرین چرخه: {}\n"
                         "سیگنال قوی فقط پس از عبور از فیلترهای نهایی ارسال می‌شود.".format(len(self._latest_hot)))
-                elif command in ("گزارش عملکرد سیگنال‌ها", "/performance", "گزارش سود"):
-                    self.notifier.send_report(self._format_performance_report(timestamp_ms))
         except Exception as exc:
             print({"telegram_report_error": "{}:{}".format(type(exc).__name__, exc)}, flush=True)
 
