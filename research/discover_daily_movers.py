@@ -306,6 +306,80 @@ def find_early_window(case, candles):
     }
 
 
+def diagnose_early_window_failure(case, candles, fetch_failures=None):
+    """Explain why a discovered hourly mover lacks a usable 5m early window."""
+    fetch_failures = fetch_failures or {}
+    symbol = str(case.get("symbol", ""))
+    if symbol in fetch_failures:
+        return {
+            "window_failure_code": "targeted_5m_fetch_failed",
+            "window_failure_detail": str(fetch_failures[symbol]),
+            "day_5m_candle_count": 0,
+            "day_5m_first_candle_ms": None,
+            "day_5m_last_candle_ms": None,
+        }
+
+    day_start = int(case["day_start_ms"])
+    day_end = int(case["day_end_ms"])
+    day_rows = sorted(
+        (row for row in candles
+         if day_start <= int(row.get("time", -1)) < day_end),
+        key=lambda row: int(row["time"]),
+    )
+    first_ms = int(day_rows[0]["time"]) if day_rows else None
+    last_ms = int(day_rows[-1]["time"]) if day_rows else None
+    common = {
+        "day_5m_candle_count": len(day_rows),
+        "day_5m_first_candle_ms": first_ms,
+        "day_5m_last_candle_ms": last_ms,
+    }
+    if not day_rows:
+        return {
+            **common,
+            "window_failure_code": "empty_5m_history",
+            "window_failure_detail": "No 5m candles were returned for the Tehran event day.",
+        }
+    if len(day_rows) < 275:
+        return {
+            **common,
+            "window_failure_code": "incomplete_5m_day",
+            "window_failure_detail": (
+                f"Only {len(day_rows)} of the required 275 minimum 5m candles "
+                "were available for the Tehran event day."
+            ),
+        }
+
+    sign = 1 if case["event_direction"] == "up" else -1
+    day_open = float(case["daily_open"])
+    start = next(
+        (bar for bar in day_rows
+         if sign * ((float(bar["high"] if sign > 0 else bar["low"]) / day_open) - 1) * 100 >= 0.5),
+        None,
+    )
+    if start is None:
+        return {
+            **common,
+            "window_failure_code": "no_0_5pct_start",
+            "window_failure_detail": "The 5m day is sufficiently covered but no 0.5% directional start was found.",
+        }
+    anchor = float(start["open"])
+    reached_3pct = any(
+        int(bar["time"]) >= int(start["time"])
+        and sign * ((float(bar["high"] if sign > 0 else bar["low"]) / anchor) - 1) * 100 >= 3.0
+        for bar in day_rows
+    )
+    return {
+        **common,
+        "window_failure_code": "no_3pct_followthrough",
+        "window_failure_detail": (
+            "The 5m day is sufficiently covered and a 0.5% start exists, "
+            "but no 3% continuation from that start was found."
+            if not reached_3pct else
+            "A 3% continuation exists but find_early_window returned no window; inspect candle ordering/values."
+        ),
+    }
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     days = int(os.getenv("RESEARCH_DAYS", "30"))
@@ -411,8 +485,11 @@ def main():
         )
         if window is None:
             missing.append(event_id)
+            diagnostic = diagnose_early_window_failure(
+                case, five_minute.get(case["symbol"], []), failures_5m
+            )
             enriched_cases.append({
-                **case, "event_id": event_id, "sample_type": "case",
+                **case, **diagnostic, "event_id": event_id, "sample_type": "case",
                 "window_status": "missing_5m_history",
             })
             continue
@@ -503,7 +580,20 @@ def main():
         "coverage": {
             "hourly_universe_failures": len(failures),
             "targeted_5m_failures": len(failures_5m),
+            "targeted_5m_failures_by_symbol": failures_5m,
             "cases_missing_early_window": len(missing),
+            "cases_missing_early_window_details": [
+                {
+                    "event_id": x["event_id"], "symbol": x["symbol"],
+                    "direction": x["event_direction"],
+                    "failure_code": x.get("window_failure_code"),
+                    "failure_detail": x.get("window_failure_detail"),
+                    "day_5m_candle_count": x.get("day_5m_candle_count"),
+                    "first_candle_ms": x.get("day_5m_first_candle_ms"),
+                    "last_candle_ms": x.get("day_5m_last_candle_ms"),
+                }
+                for x in enriched_cases if x.get("window_status") != "complete"
+            ],
             "unmatched_controls": len(unmatched),
             "case_count": len(enriched_cases),
             "matched_control_count": len(enriched_controls),
