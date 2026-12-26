@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import time
+from collections import deque
 from pathlib import Path
 
 from app.memory_history import MemoryHistoryStore
@@ -40,6 +41,11 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 PRIMARY KEY(symbol, resolution, candle_time)
             );
             CREATE INDEX IF NOT EXISTS idx_candles_time ON candles(candle_time);
+            CREATE TABLE IF NOT EXISTS alert_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp_ms INTEGER NOT NULL,
+                payload TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_alert_records_time ON alert_records(timestamp_ms);
             CREATE TABLE IF NOT EXISTS alerts (
                 symbol TEXT NOT NULL, direction TEXT NOT NULL, timestamp_ms INTEGER NOT NULL,
                 PRIMARY KEY(symbol, direction)
@@ -66,6 +72,10 @@ class TemporaryHistoryStore(MemoryHistoryStore):
             if key not in self._candles:
                 self._candles[key] = __import__("collections").deque(maxlen=limit)
             self._candles[key].append(json.loads(payload))
+        for (payload,) in self._db.execute(
+            "SELECT payload FROM alert_records ORDER BY timestamp_ms DESC LIMIT 50"
+        ):
+            self._recent_alerts.append(json.loads(payload))
         alert_cutoff = int(time.time() * 1000) - self.alert_retention_ms
         self._alerts.update({
             (symbol, direction): int(stamp)
@@ -114,6 +124,18 @@ class TemporaryHistoryStore(MemoryHistoryStore):
         )
         self._db.commit()
 
+    def save_alert_record(self, record):
+        super().save_alert_record(record)
+        self._db.execute(
+            "INSERT INTO alert_records(timestamp_ms, payload) VALUES (?, ?)",
+            (int(record.get("timestamp_ms", 0)), json.dumps(record, separators=(",", ":")))
+        )
+        self._db.execute(
+            "DELETE FROM alert_records WHERE id NOT IN "
+            "(SELECT id FROM alert_records ORDER BY timestamp_ms DESC LIMIT 50)"
+        )
+        self._db.commit()
+
     def prune_expired(self, now_ms=None):
         now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
         cutoff = now_ms - self.retention_ms
@@ -121,6 +143,7 @@ class TemporaryHistoryStore(MemoryHistoryStore):
         self._db.execute("DELETE FROM snapshots WHERE timestamp_ms < ?", (cutoff,))
         self._db.execute("DELETE FROM candles WHERE candle_time < ?", (cutoff,))
         self._db.execute("DELETE FROM alerts WHERE timestamp_ms < ?", (alert_cutoff,))
+        self._db.execute("DELETE FROM alert_records WHERE timestamp_ms < ?", (alert_cutoff,))
         self._db.commit()
         for symbol, rows in list(self._snapshots.items()):
             self._snapshots[symbol] = type(rows)(
@@ -133,6 +156,10 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 (x for x in rows if int(x.get("time", 0)) >= cutoff),
                 maxlen=limit
             )
+        self._recent_alerts = deque(
+            (x for x in self._recent_alerts if int(x.get("timestamp_ms", 0)) >= alert_cutoff),
+            maxlen=50
+        )
         self._alerts = {
             key: stamp for key, stamp in self._alerts.items() if stamp >= alert_cutoff
         }
