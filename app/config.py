@@ -12,6 +12,7 @@ class Settings:
     telegram_bot_token:str=""
     telegram_chat_id:str=""
     telegram_alert_cooldown_seconds:int=21600
+    telegram_anomaly_cooldown_seconds:int=900
 
     @classmethod
     def from_env(cls):
@@ -23,4 +24,5 @@ class Settings:
             candle_count=int(os.getenv("CANDLE_COUNT","200")),
             telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN",""),
             telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID",""),
-            telegram_alert_cooldown_seconds=int(os.getenv("TELEGRAM_ALERT_COOLDOWN_SECONDS","21600")))
+            telegram_alert_cooldown_seconds=int(os.getenv("TELEGRAM_ALERT_COOLDOWN_SECONDS","21600")),
+            telegram_anomaly_cooldown_seconds=int(os.getenv("TELEGRAM_ANOMALY_COOLDOWN_SECONDS","900")))
