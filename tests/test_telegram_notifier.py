@@ -17,6 +17,10 @@ class _Client:
         self.calls.append((url, json))
         return _Response()
 
+    def get(self, url, params):
+        self.calls.append((url, params))
+        return _Response()
+
     def close(self):
         pass
 
@@ -99,3 +103,24 @@ def test_anomaly_message_rejects_telegram_api_failure():
     import pytest
     with pytest.raises(RuntimeError, match="Telegram rejected anomaly alert"):
         notifier.send_anomaly(event, 1_000_000)
+
+
+
+def test_telegram_report_keyboard_and_update_polling():
+    client = _Client()
+    notifier = TelegramNotifier("token", "chat", client=client)
+    assert notifier.send_menu() is True
+    assert "آخرین هشدارها" in str(client.calls[-1][1]["reply_markup"])
+    assert notifier.get_updates(123) == []
+    assert client.calls[-1][1]["offset"] == 123
+
+
+def test_strong_signal_message_includes_family_scores_and_indicator_readings():
+    message = TelegramNotifier.format_message({
+        "symbol": "PF_TEST", "direction": "up", "ranking_score": 81.2,
+        "family_scores": {"activity": 0.8, "order_flow": 0.9, "price_path": 0.7},
+        "indicator_readings": {"relative_volume": 3.2, "taker_notional_imbalance": 0.65},
+    }, 1_000_000)
+    assert "Activity score: 0.8" in message
+    assert "relative_volume" in message
+    assert "PUMP / BUY" in message
