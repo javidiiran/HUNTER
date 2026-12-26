@@ -60,6 +60,11 @@ class Orchestrator:
             return
         try:
             if not self._telegram_menu_sent:
+                # Drain stale button presses from a previous runner session before
+                # presenting the current menu, preventing replayed old commands.
+                stale = self.notifier.get_updates(None)
+                if stale:
+                    self._telegram_update_offset = max(int(x.get("update_id", 0)) for x in stale) + 1
                 self.notifier.send_menu()
                 self._telegram_menu_sent = True
             updates = self.notifier.get_updates(self._telegram_update_offset)
