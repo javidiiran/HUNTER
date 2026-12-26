@@ -32,7 +32,7 @@ Participation anomaly; high-frequency trade/price-jump context; order-flow toxic
 - Forward labels live in the offline backtest module, never in live feature calculations.
 - No predictive probabilities or production weights until chronological walk-forward validation.
 - Report precision, recall, F1, balanced accuracy, false-alert rate, coverage, lead-time distribution and adverse excursion.
-- Engine 1 currently enriches top quote-volume contracts with REST candles; the live trade/L2 stream subscribes to the complete explicitly tradeable Futures universe. Per-contract bar history is held in bounded RAM buffers only; no market history is written to disk.
+- Engine 1 currently enriches top quote-volume contracts with REST candles; the live trade/L2 stream subscribes to the complete explicitly tradeable Futures universe. Rolling history is held in bounded RAM buffers and checkpointed to a temporary SQLite database on the GitHub runner. Market snapshots/candles expire after one hour by default and are pruned every scan cycle; alert cooldown records are retained for six hours to prevent duplicate alerts after a process restart. The temporary database is not a permanent archive and is removed with the ephemeral runner.
 - After each fresh deployment or restart, contracts outside the REST-enrichment cohort need up to 3 hours of completed 5m stream history before path-based early-move evaluation is available; the 1m activity baseline also needs at least 20 completed bars. Until then, the scanner reports warm-up/rejection reasons instead of treating missing history as a zero move.
 
 ## Run
