@@ -110,7 +110,8 @@ def test_telegram_report_keyboard_and_update_polling():
     client = _Client()
     notifier = TelegramNotifier("token", "chat", client=client)
     assert notifier.send_menu() is True
-    assert "آخرین هشدارها" in str(client.calls[-1][1]["reply_markup"])
+    labels = [item["text"] for row in client.calls[-1][1]["reply_markup"]["keyboard"] for item in row]
+    assert labels == ["هشدارهای ثبت شده", "۱۰ ارز برتر"]
     assert notifier.get_updates(123) == []
     assert client.calls[-1][1]["offset"] == 123
 
