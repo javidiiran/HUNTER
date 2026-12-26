@@ -70,3 +70,33 @@ def test_flat_own_flow_baseline_can_still_detect_a_real_deviation():
     assert result.values["cvd_imbalance_robust_z"] > 0
     assert result.values["buy_sell_ratio_robust_z"] is not None
     assert result.values["buy_sell_ratio_robust_z"] > 0
+
+
+def test_checksum_backed_book_depth_and_absorption_proxies_are_reported():
+    engine = OrderFlowEngine()
+    first = MarketSnapshot(
+        "PF_LIQUIDITY", 60000, price=100.0,
+        bid_depth=120000.0, ask_depth=100000.0,
+        trades=[
+            {"timestamp_ms": 59000, "trade_id": "s1", "side": "sell",
+             "qty": 8, "price": 100.0, "type": "fill"},
+            {"timestamp_ms": 59500, "trade_id": "s2", "side": "sell",
+             "qty": 7, "price": 100.0, "type": "fill"},
+        ],
+    )
+    engine.evaluate(first)
+    second = MarketSnapshot(
+        "PF_LIQUIDITY", 120000, price=100.05,
+        bid_depth=130000.0, ask_depth=80000.0,
+        trades=[
+            {"timestamp_ms": 119000, "trade_id": "s3", "side": "sell",
+             "qty": 8, "price": 100.05, "type": "fill"},
+            {"timestamp_ms": 119500, "trade_id": "s4", "side": "sell",
+             "qty": 7, "price": 100.05, "type": "fill"},
+        ],
+    )
+    result = engine.evaluate(second)
+    assert result.values["order_book_imbalance"] > 0
+    assert result.values["bid_depth_change_fraction"] > 0
+    assert result.values["ask_depth_change_fraction"] < 0
+    assert result.values["sell_pressure_absorption_proxy"] is not None
