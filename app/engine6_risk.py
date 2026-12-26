@@ -200,6 +200,31 @@ class RiskClassificationEngine:
         return sum(confirmations.values()), confirmations
 
     @classmethod
+    def _liquidity_family(cls, values, direction):
+        """Independent L2 liquidity context; missing book history stays unavailable."""
+        components = []
+        imbalance = values.get("order_book_imbalance")
+        if isinstance(imbalance, (int, float)):
+            components.append((cls._clamp(0.5 + 0.5 * float(direction) * float(imbalance)), 0.40))
+
+        # A declining opposing-side depth is a liquidity-pull proxy, not spoof detection.
+        pull = values.get("ask_depth_change_fraction" if direction > 0 else "bid_depth_change_fraction")
+        if isinstance(pull, (int, float)):
+            components.append((cls._clamp((-float(pull) + 0.05) / 0.25), 0.30))
+
+        absorption = values.get(
+            "sell_pressure_absorption_proxy" if direction > 0 else "buy_pressure_absorption_proxy"
+        )
+        if isinstance(absorption, (int, float)):
+            components.append((cls._clamp(float(absorption)), 0.30))
+
+        if not components:
+            return None
+        return sum(score * weight for score, weight in components) / sum(
+            weight for _, weight in components
+        )
+
+    @classmethod
     def _toxicity_context(cls, values):
         # VPIN is direction-neutral jump/toxicity context, never a long/short vote.
         z = values.get("vpin_robust_z")
@@ -379,16 +404,18 @@ class RiskClassificationEngine:
             activity_score = self._activity_family(av, btc_context)
             oi_score = self._derivatives_family(dv, direction)
             btc_score, btc_details = self._btc_family(btc_context, direction)
+            liquidity_score = self._liquidity_family(fv, direction)
             path_result = self._path_family(mv.get("path_metrics", {}), direction)
             path_score, horizon, path = path_result if path_result is not None else (None, None, {})
             families = {"price_path": path_score, "activity": activity_score,
-                        "order_flow": flow_score, "derivatives": oi_score,
+                        "order_flow": flow_score, "liquidity": liquidity_score,
+                        "derivatives": oi_score,
                         "toxicity_context": self._toxicity_context(fv),
                         "bitcoin_market_context": btc_score}
             available = {k: v for k, v in families.items() if v is not None}
             # BTC regime and VPIN are contextual modifiers, not independent
             # coin-specific confirmations. They must never manufacture eligibility.
-            confirmations = sum(1 for k in ("activity", "order_flow", "derivatives")
+            confirmations = sum(1 for k in ("activity", "order_flow", "liquidity", "derivatives")
                                 if available.get(k) is not None and available[k] >= 0.35)
             # Permit a developing move without an arbitrary fixed +5% cutoff.
             # Reject only a material counter-move; exhaustion is handled by the score penalty.
@@ -475,9 +502,9 @@ class RiskClassificationEngine:
                     "flow_confirmation_details": flow_confirmation_details,
                     "oi_score": oi_score})
                 continue
-            weights = {"price_path": 0.30, "activity": 0.23, "order_flow": 0.27,
-                       "derivatives": 0.08, "toxicity_context": 0.04,
-                       "bitcoin_market_context": 0.08}
+            weights = {"price_path": 0.27, "activity": 0.21, "order_flow": 0.24,
+                       "liquidity": 0.12, "derivatives": 0.08,
+                       "toxicity_context": 0.03, "bitcoin_market_context": 0.05}
             denominator = sum(weights[k] for k in available)
             raw_score = 100.0 * sum(weights[k] * v for k, v in available.items()) / denominator
             retrace = path.get("retracement_fraction")
@@ -520,6 +547,19 @@ class RiskClassificationEngine:
                 "retracement_fraction": retrace,
                 "exhaustion_penalty_fraction": round(exhaustion, 3),
                 "independent_confirmation_families": confirmations,
+                "evidence_family_scores": {
+                    "price_path": path_score, "activity": activity_score,
+                    "taker_order_flow": flow_score, "l2_liquidity": liquidity_score,
+                    "derivatives": oi_score, "toxicity_context": self._toxicity_context(fv),
+                    "bitcoin_market_context": btc_score,
+                },
+                "liquidity_context": {
+                    "order_book_imbalance": fv.get("order_book_imbalance"),
+                    "bid_depth_change_fraction": fv.get("bid_depth_change_fraction"),
+                    "ask_depth_change_fraction": fv.get("ask_depth_change_fraction"),
+                    "sell_pressure_absorption_proxy": fv.get("sell_pressure_absorption_proxy"),
+                    "buy_pressure_absorption_proxy": fv.get("buy_pressure_absorption_proxy"),
+                },
                 "extreme_participation_gate": anomaly_details,
                 "pre_main_move_only": initial_move <= 0.05,
                 "move_already_started": initial_move > 0.0,
