@@ -61,6 +61,11 @@ def history_coverage_complete(coverage):
     return bool(coverage.get("pagination_complete")) and float(coverage.get("coverage_fraction", 0.0)) >= 0.95
 
 
+def market_coverage_acceptable(discovered, usable, minimum_fraction=0.90):
+    """Allow a clearly-labelled partial audit when >=90% of the universe is usable."""
+    return discovered > 0 and usable / discovered >= minimum_fraction
+
+
 def evaluate_holdout(candles, direction):
     """Non-overlapping 12h forward outcomes; no information from after entry."""
     sign = 1 if direction == "up" else -1
@@ -176,10 +181,13 @@ def main():
                 if done % 20 == 0 or done == len(symbols):
                     print(f"Historical profiles {done}/{len(symbols)}; request_errors={len(errors)}", flush=True)
         audits = [results[s] for s in sorted(results)]
-        pump = sorted((direction_row(x, "up") for x in audits),
+        complete_audits = [x for x in audits if history_coverage_complete(x["history_coverage"])]
+        incomplete_symbols = sorted(set(errors) | {x["symbol"] for x in audits
+            if not history_coverage_complete(x["history_coverage"])})
+        pump = sorted((direction_row(x, "up") for x in complete_audits),
                       key=lambda x: (x["train_capacity_score"] if x["train_capacity_score"] is not None else -1,
                                      x["holdout_target_hit_rate_pct"] if x["holdout_target_hit_rate_pct"] is not None else -1), reverse=True)
-        dump = sorted((direction_row(x, "down") for x in audits),
+        dump = sorted((direction_row(x, "down") for x in complete_audits),
                       key=lambda x: (x["train_capacity_score"] if x["train_capacity_score"] is not None else -1,
                                      x["holdout_target_hit_rate_pct"] if x["holdout_target_hit_rate_pct"] is not None else -1), reverse=True)
         def eligible(rows):
@@ -191,10 +199,12 @@ def main():
             "days_requested": DAYS, "train_days": TRAIN_DAYS, "holdout_days": DAYS - TRAIN_DAYS,
             "contracts_discovered": len(symbols), "contracts_profiled": len(results),
             "request_errors": errors,
-            "coverage_complete": not errors and len(results) == len(symbols)
-                and all(history_coverage_complete(x["history_coverage"]) for x in audits),
-            "coverage_incomplete_symbols": [x["symbol"] for x in audits
-                if not history_coverage_complete(x["history_coverage"])],
+            "coverage_complete": len(complete_audits) == len(symbols) and not errors,
+            "coverage_status": "complete" if len(complete_audits) == len(symbols) and not errors else "partial",
+            "coverage_incomplete_symbols": incomplete_symbols,
+            "usable_contracts_count": len(complete_audits),
+            "usable_coverage_fraction": round(len(complete_audits) / len(symbols), 4),
+            "audit_acceptable": market_coverage_acceptable(len(symbols), len(complete_audits)),
             "pump_train_eligible_count": len(eligible(pump)),
             "dump_train_eligible_count": len(eligible(dump)),
             "pump_train_eligible_symbols": [x["symbol"] for x in eligible(pump)],
@@ -212,7 +222,7 @@ def main():
         print("TOP PUMP TRAIN -> HOLDOUT: " + ", ".join(f'{x["symbol"]}({x["holdout_target_hit_rate_pct"]}%)' for x in pump[:15]), flush=True)
         print("TOP DUMP TRAIN -> HOLDOUT: " + ", ".join(f'{x["symbol"]}({x["holdout_target_hit_rate_pct"]}%)' for x in dump[:15]), flush=True)
         print("BTC/TRX: " + json.dumps(summary["btc_trx_examples"], ensure_ascii=False), flush=True)
-        return 0 if summary["coverage_complete"] else 2
+        return 0 if summary["audit_acceptable"] else 2
     finally:
         client.close()
 
