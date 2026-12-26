@@ -548,6 +548,68 @@ class RiskClassificationEngine:
         result.evidence["continuation_candidate"] = candidate or {"eligible": False, "reason": "insufficient_directional_or_independent_confirmation"}
         return result
 
+
+    def rank_hot_watchlist(self, events, qualified, limit_per_direction=10):
+        """Rank active, directionally developing contracts not yet qualified as signals."""
+        qualified_keys = {(x.get("symbol"), x.get("direction")) for x in qualified}
+        pools = {"up": [], "down": []}
+        for event in events:
+            evidence = event.evidence
+            mv = (evidence.get("gradual_move") or {}).get("values", {})
+            av = (evidence.get("activity") or {}).get("values", {})
+            fv = (evidence.get("order_flow") or {}).get("values", {})
+            rv = (evidence.get("risk") or {}).get("values", {})
+            if rv.get("data_quality_gate") == "blocked":
+                continue
+            btc = rv.get("btc_context", {})
+            paths = mv.get("path_metrics", {})
+            for direction, label in ((1, "up"), (-1, "down")):
+                if (event.symbol, label) in qualified_keys:
+                    continue
+                allowed, regime_reason = self._market_regime_allows(btc, direction)
+                if not allowed:
+                    continue
+                path = self._path_family(paths, direction)
+                if path is None:
+                    continue
+                path_score, horizon, path_values = path
+                net = path_values.get("net_return")
+                if not isinstance(net, (int, float)) or net * direction <= 0:
+                    continue
+                activity = self._activity_family(av, btc)
+                flow = self._flow_family(fv, direction)
+                if not ((activity is not None and activity >= 0.15) or
+                        (flow is not None and flow >= 0.30)):
+                    continue
+                parts = [(activity, 0.40), (flow, 0.40), (path_score, 0.20)]
+                parts = [(v, w) for v, w in parts if v is not None]
+                score = 100.0 * sum(v*w for v,w in parts) / sum(w for _,w in parts)
+                pools[label].append({
+                    "symbol": event.symbol, "direction": label,
+                    "monitoring_score": round(score, 2),
+                    "current_move_pct": round(net * 100.0, 3),
+                    "path_horizon": horizon, "market_regime_gate": regime_reason,
+                    "activity_score": round(activity, 4) if activity is not None else None,
+                    "directional_flow_score": round(flow, 4) if flow is not None else None,
+                    "event_class": event.event_class,
+                    "indicator_readings": {
+                        "relative_volume": av.get("relative_volume"),
+                        "relative_trade_count": av.get("relative_trade_count"),
+                        "taker_notional_imbalance": fv.get("notional_imbalance"),
+                        "cvd_delta": fv.get("cvd_delta"),
+                        "vpin_robust_z": fv.get("vpin_robust_z"),
+                        "open_interest_change": (evidence.get("derivatives") or {}).get("values", {}).get("open_interest_change_fraction"),
+                    },
+                    "stage": "monitoring_not_yet_qualified",
+                })
+        result = []
+        for label in ("up", "down"):
+            group = sorted(pools[label], key=lambda x: x["monitoring_score"], reverse=True)
+            for rank, item in enumerate(group[:max(0, int(limit_per_direction))], 1):
+                item["directional_watch_rank"] = rank
+                result.append(item)
+        return result
+
     @staticmethod
     def rank_candidates(events):
         """Return every candidate that passes the evidence gates; rank without a count cap."""
