@@ -9,9 +9,11 @@ from math import ceil
 HOUR_MS = 60 * 60 * 1000
 TARGET_MOVE = 0.10
 HORIZON_BARS = 12
-WINDOW_STEP_BARS = 6
+WINDOW_STEP_BARS = 12  # non-overlapping 12h windows reduce duplicated evidence
 MIN_HISTORY_BARS = 168
-MIN_WINDOWS = 24
+MIN_WINDOWS = 40
+MIN_P90_EXCURSION = TARGET_MOVE
+MIN_TARGET_HIT_RATE = 0.05
 
 
 def _percentile(values, fraction):
@@ -81,14 +83,32 @@ def build_move_capability_profile(candles):
     for label, excursions in (("up", up_excursions), ("down", down_excursions)):
         p75 = _percentile(excursions, 0.75)
         p90 = _percentile(excursions, 0.90)
-        hit_rate = sum(value >= TARGET_MOVE for value in excursions) / len(excursions)
-        score = 0.70 * _clamp(p90 / TARGET_MOVE) + 0.30 * _clamp(hit_rate / 0.10)
+        target_hits = sum(value >= TARGET_MOVE for value in excursions)
+        hit_rate = target_hits / len(excursions)
+        # A coin is directionally suitable only when large 12h excursions are
+        # repeated, not merely because one exceptional candle inflated its p90.
+        eligible = p90 >= MIN_P90_EXCURSION and hit_rate >= MIN_TARGET_HIT_RATE
+        raw_score = (
+            0.55 * _clamp(p90 / TARGET_MOVE)
+            + 0.45 * _clamp(hit_rate / 0.10)
+        )
+        # Ineligible profiles are capped below the production selection gate.
+        # This avoids turning a single rare outlier into "pump capability".
+        score = raw_score if eligible else min(raw_score, 0.49)
         directions[label] = {
             "capacity_score": round(score, 4),
+            "capacity_eligible": eligible,
+            "capacity_rejection_reasons": (
+                [] if eligible else
+                (["p90_below_10pct_in_12h"] if p90 < MIN_P90_EXCURSION else [])
+                + (["12h_target_hit_rate_below_5pct"] if hit_rate < MIN_TARGET_HIT_RATE else [])
+            ),
             "p75_excursion": round(p75, 5),
             "p90_excursion": round(p90, 5),
+            "target_hits": target_hits,
             "target_hit_rate": round(hit_rate, 5),
             "valid_windows": len(excursions),
+            "minimum_target_hit_rate": MIN_TARGET_HIT_RATE,
             "target_move_fraction": TARGET_MOVE,
             "horizon_hours": HORIZON_BARS,
         }
