@@ -115,7 +115,7 @@ class Orchestrator:
                         deviation.get("strongest_relative_activity", "-"),
                         readings.get("relative_trade_count_1m", "-"),
                         deviation.get("strongest_robust_z", "-"),
-                        readings.get("rush_trade_notional_share_1m", "-"),
+                        deviation.get("median_recent_trade_notional_vs_own_baseline", "-"),
                         readings.get("taker_notional_imbalance", "-"),
                         readings.get("cvd_imbalance_robust_z", "-"),
                         readings.get("buy_sell_ratio_robust_z", "-"),
