@@ -75,8 +75,8 @@ def test_anomaly_message_is_sent_with_real_line_breaks_and_market_evidence():
     assert "PF_TEST" in message
     assert "2.8" in message
     assert "0.63" in message
-    assert "\\\\n" not in message
-    assert "\\n" in message
+    assert "\\n" not in message
+    assert "\n" in message
 
 
 def test_anomaly_message_rejects_telegram_api_failure():
