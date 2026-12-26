@@ -132,6 +132,15 @@ def fetch_profile(client, symbol, now_s):
     }
 
 
+def training_ranking_key(row):
+    """Rank using training data only; holdout metrics must never affect selection."""
+    return (
+        row["train_capacity_score"] if row["train_capacity_score"] is not None else -1,
+        row["train_p90_excursion_pct"] if row["train_p90_excursion_pct"] is not None else -1,
+        row["train_target_hit_rate_pct"] if row["train_target_hit_rate_pct"] is not None else -1,
+    )
+
+
 def direction_row(item, direction):
     profile = item.get("train_profile") or {}
     train = (profile.get("directions") or {}).get(direction) or {}
@@ -185,11 +194,9 @@ def main():
         incomplete_symbols = sorted(set(errors) | {x["symbol"] for x in audits
             if not history_coverage_complete(x["history_coverage"])})
         pump = sorted((direction_row(x, "up") for x in complete_audits),
-                      key=lambda x: (x["train_capacity_score"] if x["train_capacity_score"] is not None else -1,
-                                     x["holdout_target_hit_rate_pct"] if x["holdout_target_hit_rate_pct"] is not None else -1), reverse=True)
+                      key=training_ranking_key, reverse=True)
         dump = sorted((direction_row(x, "down") for x in complete_audits),
-                      key=lambda x: (x["train_capacity_score"] if x["train_capacity_score"] is not None else -1,
-                                     x["holdout_target_hit_rate_pct"] if x["holdout_target_hit_rate_pct"] is not None else -1), reverse=True)
+                      key=training_ranking_key, reverse=True)
         def eligible(rows):
             return [x for x in rows if x["train_capacity_eligible"] is True]
         summary = {
