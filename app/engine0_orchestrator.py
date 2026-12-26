@@ -90,6 +90,8 @@ class Orchestrator:
                     self.notifier.send_report(
                         "<b>وضعیت کاشف</b>\nتعداد ارزهای داغ در آخرین چرخه: {}\n"
                         "سیگنال قوی فقط پس از عبور از فیلترهای نهایی ارسال می‌شود.".format(len(self._latest_hot)))
+                elif command in ("گزارش عملکرد سیگنال‌ها", "/performance", "گزارش سود"):
+                    self.notifier.send_report(self._format_performance_report(timestamp_ms))
         except Exception as exc:
             print({"telegram_report_error": "{}:{}".format(type(exc).__name__, exc)}, flush=True)
 
@@ -120,6 +122,43 @@ class Orchestrator:
                         item.get("current_move_pct", "-")))
         if len(lines) == 2:
             lines.append("در این چرخه موردی با شواهد کافی برای فهرست داغ وجود ندارد.")
+        return "\n".join(lines)
+
+    def _format_performance_report(self, now_ms):
+        """Mark signal follow-through from its recorded alert price; never claim executed P&L."""
+        from statistics import mean
+        alerts = [x for x in self.history.latest_alerts(50) if x.get("kind") == "سیگنال قوی"]
+        rows = []
+        for alert in alerts:
+            entry = alert.get("entry_price")
+            stamp = int(alert.get("timestamp_ms", 0))
+            symbol = alert.get("symbol")
+            direction = alert.get("direction")
+            if not isinstance(entry, (int, float)) or entry <= 0 or direction not in ("up", "down"):
+                continue
+            history = self.history.recent(symbol, int(now_ms) + 1, limit=500)
+            later = [x for x in history if int(x.get("timestamp_ms", 0)) >= stamp]
+            if not later:
+                continue
+            latest = max(later, key=lambda x: int(x.get("timestamp_ms", 0)))
+            price = latest.get("price")
+            if not isinstance(price, (int, float)) or price <= 0:
+                continue
+            move = (float(price) / float(entry) - 1.0) * (1 if direction == "up" else -1) * 100.0
+            rows.append({**alert, "move_pct": move, "last_price": price})
+        lines = ["<b>گزارش عملکرد سیگنال‌های کاشف</b>",
+                 "<i>بازده فرضی از قیمت ثبت‌شده هنگام هشدار تا آخرین قیمت موجود؛ بدون اجرای معامله، کارمزد و فاندینگ.</i>"]
+        if not rows:
+            lines.append("هنوز داده قیمت کافی پس از سیگنال‌ها برای محاسبه عملکرد وجود ندارد.")
+            return "\n".join(lines)
+        wins = sum(1 for x in rows if x["move_pct"] > 0)
+        lines.append("تعداد سیگنال‌های قابل ارزیابی: {} | موفق در جهت سیگنال: {} ({:.1f}%)".format(
+            len(rows), wins, 100.0 * wins / len(rows)))
+        lines.append("میانگین حرکت هم‌جهت: {:+.2f}%".format(mean(x["move_pct"] for x in rows)))
+        for item in rows[:15]:
+            marker = "🟢🟢" if item.get("direction") == "up" else "🔴🔴"
+            lines.append("{} <code>{}</code> | حرکت هم‌جهت {:+.2f}% | قیمت فعلی {}".format(
+                marker, item.get("symbol", ""), item["move_pct"], item["last_price"]))
         return "\n".join(lines)
 
     def run_once(self):
@@ -198,6 +237,7 @@ class Orchestrator:
         # One global market ranking across all scanned Kraken Futures contracts.
         ranked=self.risk.rank_candidates(events)
         self._latest_hot=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
+        snapshot_by_symbol = {s.symbol: s for s in snapshots}
         rejection_counts=Counter()
         quality_counts=Counter()
         activity_status_counts=Counter()
@@ -256,7 +296,7 @@ class Orchestrator:
                     self.history.record_alert_sent(symbol,direction,ranking_timestamp)
                     from datetime import datetime
                     from zoneinfo import ZoneInfo
-                    self.history.save_alert_record({"timestamp_ms": ranking_timestamp, "time_tehran": datetime.fromtimestamp(ranking_timestamp / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%m-%d %H:%M:%S"), "kind": "سیگنال قوی", "symbol": symbol, "direction": direction, "score": candidate.get("ranking_score")})
+                    self.history.save_alert_record({"timestamp_ms": ranking_timestamp, "time_tehran": datetime.fromtimestamp(ranking_timestamp / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%m-%d %H:%M:%S"), "kind": "سیگنال قوی", "symbol": symbol, "direction": direction, "score": candidate.get("ranking_score"), "entry_price": getattr(snapshot_by_symbol.get(symbol), "price", None)})
                     print({"telegram_alert":"sent","symbol":symbol,"direction":direction},flush=True)
                 except Exception as exc:
                     print({"telegram_alert":"error","symbol":symbol,"direction":direction,
