@@ -224,3 +224,23 @@ def test_hot_watchlist_keeps_unqualified_directional_candidates_top_ten_per_side
     assert all(x["stage"] == "monitoring_not_yet_qualified" for x in hot)
     assert all(x["symbol"] != "PF_HOT_13" for x in up)
     assert up[0]["monitoring_score"] >= up[-1]["monitoring_score"]
+
+
+
+def test_hot_watchlist_ranks_own_baseline_abnormality_ahead_of_larger_price_move():
+    engine = RiskClassificationEngine()
+    ordinary_burst = _event("PF_ORDINARY", 0.06, 1, activity_ratio=2.5, flow=0.65)
+    exceptional_burst = _event("PF_EXCEPTIONAL", 0.001, 1, activity_ratio=8.0, flow=0.65)
+    hot = engine.rank_hot_watchlist([ordinary_burst, exceptional_burst], [], limit_per_direction=10)
+    up = [x for x in hot if x["direction"] == "up"]
+    assert up[0]["symbol"] == "PF_EXCEPTIONAL"
+    assert up[0]["abnormality_score"] > up[1]["abnormality_score"]
+    assert up[0]["own_baseline_deviation"]["strongest_relative_activity"] == 8.0
+
+
+def test_hot_watchlist_does_not_rank_large_price_move_without_own_baseline_anomaly():
+    engine = RiskClassificationEngine()
+    normal_activity = _event("PF_NORMAL", 0.08, 1, activity_ratio=1.0, flow=0.65)
+    normal_activity.evidence["activity"]["values"]["volume_robust_z_30s"] = 0.0
+    hot = engine.rank_hot_watchlist([normal_activity], [], limit_per_direction=10)
+    assert hot == []
