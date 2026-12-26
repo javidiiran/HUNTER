@@ -144,6 +144,29 @@ class Orchestrator:
             "candidate_rejection_counts":dict(rejection_counts)}},flush=True)
         ranking_timestamp=events[0].timestamp_ms if events else int(time.time()*1000)
         if self.notifier.enabled:
+            # Engine 1's early abnormal-behavior warning is separate from the
+            # stricter Engine 6 discovery alert, with its own short cooldown.
+            anomaly_cooldown_ms=max(0,int(getattr(self.settings,"telegram_anomaly_cooldown_seconds",900)))*1000
+            anomaly_classes={"suspected_pump_dump","suspected_abrupt_move","early_anomaly","exhaustion_watch"}
+            for event in events:
+                if event.event_class not in anomaly_classes:
+                    continue
+                activity_values=(event.evidence.get("activity") or {}).get("values",{})
+                if not any(isinstance(activity_values.get(k),(int,float)) and activity_values[k] >= threshold
+                           for k,threshold in (("relative_volume",2.0),("relative_trade_count",2.0),
+                                               ("relative_volume_30s",2.0),("relative_trade_count_30s",2.0))):
+                    continue
+                anomaly_key=f"anomaly:{event.event_class}"
+                if not self.history.alert_due(event.symbol,anomaly_key,ranking_timestamp,anomaly_cooldown_ms):
+                    continue
+                try:
+                    self.notifier.send_anomaly(event,ranking_timestamp)
+                    self.history.record_alert_sent(event.symbol,anomaly_key,ranking_timestamp)
+                    print({"telegram_anomaly_alert":"sent","symbol":event.symbol,
+                           "event_class":event.event_class},flush=True)
+                except Exception as exc:
+                    print({"telegram_anomaly_alert":"error","symbol":event.symbol,
+                           "error":f"{type(exc).__name__}:{exc}"},flush=True)
             cooldown_ms=max(0,int(getattr(self.settings,"telegram_alert_cooldown_seconds",21600)))*1000
             for candidate in ranked:
                 symbol=candidate.get("symbol");direction=candidate.get("direction")
