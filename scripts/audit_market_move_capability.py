@@ -56,6 +56,11 @@ def fetch_hourly_history(client, symbol, start_s, end_s):
     }
 
 
+def history_coverage_complete(coverage):
+    """Require both a finished pagination cursor and at least 95% hourly coverage."""
+    return bool(coverage.get("pagination_complete")) and float(coverage.get("coverage_fraction", 0.0)) >= 0.95
+
+
 def evaluate_holdout(candles, direction):
     """Non-overlapping 12h forward outcomes; no information from after entry."""
     sign = 1 if direction == "up" else -1
@@ -187,9 +192,9 @@ def main():
             "contracts_discovered": len(symbols), "contracts_profiled": len(results),
             "request_errors": errors,
             "coverage_complete": not errors and len(results) == len(symbols)
-                and all(x["history_coverage"]["pagination_complete"] for x in audits),
+                and all(history_coverage_complete(x["history_coverage"]) for x in audits),
             "coverage_incomplete_symbols": [x["symbol"] for x in audits
-                if not x["history_coverage"]["pagination_complete"] or x["history_coverage"]["coverage_fraction"] < 0.95],
+                if not history_coverage_complete(x["history_coverage"])],
             "pump_train_eligible_count": len(eligible(pump)),
             "dump_train_eligible_count": len(eligible(dump)),
             "pump_train_eligible_symbols": [x["symbol"] for x in eligible(pump)],
