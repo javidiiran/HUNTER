@@ -3,7 +3,7 @@ import time
 from collections import Counter
 from app.kraken_client import KrakenFuturesClient
 from app.kraken_stream import KrakenMarketStream
-from app.memory_history import MemoryHistoryStore
+from app.temporary_history import TemporaryHistoryStore
 from app.engine1_market_data import MarketDataEngine
 from app.engine2_activity import ActivityAnomalyEngine
 from app.engine3_order_flow import OrderFlowEngine
@@ -15,7 +15,7 @@ from app.telegram_notifier import TelegramNotifier
 class Orchestrator:
     def __init__(self,settings,client=None,history=None,stream=None):
         self.settings=settings;self.client=client or KrakenFuturesClient(settings.base_url)
-        self.history=history or MemoryHistoryStore()
+        self.history=history or TemporaryHistoryStore()
         self.stream=stream or KrakenMarketStream()
         self.market_engine=MarketDataEngine(self.client,enrichment_limit=settings.enrichment_limit,
             candle_count=settings.candle_count,min_quote_volume_usd=settings.min_quote_volume_usd)
@@ -52,6 +52,7 @@ class Orchestrator:
         start=float(bars[-37]["close"]);end=float(bars[-1]["close"])
         return end/start-1 if start>0 else None
     def run_once(self):
+        self.history.prune_expired()
         now=time.monotonic()
         refresh=max(60,int(getattr(self.settings,"watchlist_refresh_seconds",300)))
         enrich=now-self._last_rest_enrichment>=refresh
@@ -205,3 +206,5 @@ class Orchestrator:
             time.sleep(max(0.0,interval-(time.monotonic()-started)))
     def close(self):
         self.stream.close();self.client.close();self.notifier.close()
+        close_history=getattr(self.history,"close",None)
+        if callable(close_history):close_history()
