@@ -205,3 +205,22 @@ def test_missing_price_path_history_is_not_treated_as_zero_move():
     assert engine._continuation_candidate(event) is None
     assert any(item["reason"] == "price_path_history_unavailable"
                for item in event.evidence["candidate_rejection_diagnostics"])
+
+
+
+def test_hot_watchlist_keeps_unqualified_directional_candidates_top_ten_per_side():
+    engine = RiskClassificationEngine()
+    events = []
+    for i in range(14):
+        events.append(_event(f"PF_HOT_{i}", 0.006 + i * 0.0001, 1, activity_ratio=3.0, flow=0.65))
+    for i in range(12):
+        events.append(_event(f"PF_COLD_{i}", -0.006 - i * 0.0001, -1, activity_ratio=3.0, flow=-0.65))
+    qualified = [{"symbol": "PF_HOT_13", "direction": "up"}]
+    hot = engine.rank_hot_watchlist(events, qualified, limit_per_direction=10)
+    up = [x for x in hot if x["direction"] == "up"]
+    down = [x for x in hot if x["direction"] == "down"]
+    assert len(up) == 10
+    assert len(down) == 10
+    assert all(x["stage"] == "monitoring_not_yet_qualified" for x in hot)
+    assert all(x["symbol"] != "PF_HOT_13" for x in up)
+    assert up[0]["monitoring_score"] >= up[-1]["monitoring_score"]
