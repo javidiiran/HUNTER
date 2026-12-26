@@ -49,7 +49,7 @@ def test_telegram_message_has_direction_score_and_tehran_timestamp():
     assert url.endswith("/sendMessage")
     assert payload["chat_id"] == "chat"
     assert "پامپ / خرید" in payload["text"]
-    assert "72.5/100" in payload["text"]
+    assert "72.5/۱۰۰" in payload["text"]
     assert "زمان تهران:" in payload["text"]
 
 
