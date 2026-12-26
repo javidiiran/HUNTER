@@ -29,7 +29,6 @@ def test_move_capability_rejects_insufficient_history_without_fabricating_scores
 
 
 def test_move_capability_requires_contiguous_hourly_windows():
-    rows = _hourly_rows()
-    del rows[100:120]
+    rows = [row for i, row in enumerate(_hourly_rows()) if i % 24 < 10]
     profile = build_move_capability_profile(rows)
     assert profile["status"] == "insufficient_contiguous_history"
