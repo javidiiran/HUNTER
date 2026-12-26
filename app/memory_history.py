@@ -16,6 +16,7 @@ class MemoryHistoryStore:
         self._alerts = {}
         self._rankings = {}
         self._daily_leaders = {}
+        self._recent_alerts = deque(maxlen=50)
 
     def save(self, snapshot):
         # DerivativesEngine only needs timestamped OI/funding reference points.
@@ -59,6 +60,12 @@ class MemoryHistoryStore:
     def save_event(self, event):
         # Events are emitted to the live log/Telegram path, not retained.
         return None
+
+    def save_alert_record(self, record):
+        self._recent_alerts.append(dict(record))
+
+    def latest_alerts(self, limit=10):
+        return [dict(x) for x in list(self._recent_alerts)[-max(0, int(limit)):]][::-1]
 
     def alert_due(self, symbol, direction, timestamp_ms, cooldown_ms):
         previous = self._alerts.get((str(symbol), str(direction)))
