@@ -124,3 +124,13 @@ def test_strong_signal_message_includes_family_scores_and_indicator_readings():
     assert "Activity score: 0.8" in message
     assert "relative_volume" in message
     assert "PUMP / BUY" in message
+
+
+
+def test_telegram_menu_includes_signal_performance_report_button():
+    client = _Client()
+    notifier = TelegramNotifier("token", "chat", client=client)
+    assert notifier.send_menu() is True
+    keyboard = client.calls[-1][1]["reply_markup"]["keyboard"]
+    labels = {item["text"] for row in keyboard for item in row}
+    assert "گزارش عملکرد سیگنال‌ها" in labels
