@@ -244,3 +244,33 @@ def test_hot_watchlist_does_not_rank_large_price_move_without_own_baseline_anoma
     normal_activity.evidence["activity"]["values"]["volume_robust_z_30s"] = 0.0
     hot = engine.rank_hot_watchlist([normal_activity], [], limit_per_direction=10)
     assert hot == []
+
+
+
+def test_pump_and_dump_own_baseline_weights_follow_distinct_archive_evidence():
+    values = {
+        "relative_volume": 3.0,
+        "relative_trade_count": 2.0,
+        "volume_robust_z_30s": 4.0,
+        "median_recent_trade_notional": 1800.0,
+        "median_trade_notional": 1000.0,
+    }
+    flow = {"cvd_imbalance_robust_z": 3.0, "buy_sell_ratio_robust_z": 2.0}
+    pump_score, pump = RiskClassificationEngine._own_baseline_anomaly(values, flow, 1)
+    dump_score, dump = RiskClassificationEngine._own_baseline_anomaly(values, flow, -1)
+    assert pump_score is not None and dump_score is not None
+    assert pump["weights"]["correlated_taker_flow_family"] == 40
+    assert dump["weights"]["correlated_taker_flow_family"] == 50
+    assert dump["weights"]["large_trade_size_vs_own_baseline"] == 25
+    assert pump["weights"]["large_trade_size_vs_own_baseline"] == 20
+    assert dump["direction"] == "dump"
+    assert pump["direction"] == "pump"
+
+
+def test_direction_aligned_flow_changes_own_baseline_score_not_price_move():
+    values = {"relative_volume": 2.5, "volume_robust_z_30s": 3.0}
+    aligned = {"cvd_imbalance_robust_z": 4.0, "buy_sell_ratio_robust_z": 3.0}
+    opposed = {"cvd_imbalance_robust_z": -4.0, "buy_sell_ratio_robust_z": -3.0}
+    aligned_score, _ = RiskClassificationEngine._own_baseline_anomaly(values, aligned, 1)
+    opposed_score, _ = RiskClassificationEngine._own_baseline_anomaly(values, opposed, 1)
+    assert aligned_score > opposed_score
