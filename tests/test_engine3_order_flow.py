@@ -148,3 +148,23 @@ def test_checksum_valid_old_incrementals_do_not_emit_ofi_when_current_book_is_in
     )
     result = OrderFlowEngine().evaluate(snapshot)
     assert result.values["ofi"] is None
+
+
+
+def test_l2_depth_baseline_resets_after_checksum_failure_and_resync():
+    engine = OrderFlowEngine()
+    engine.evaluate(MarketSnapshot(
+        "PF_RESYNC", 1000, price=100, bid_depth=100000, ask_depth=100000,
+        source_status={"orderbook": "stream_ok_checksum_valid", "stream_session_started_ms": 500},
+    ))
+    engine.evaluate(MarketSnapshot(
+        "PF_RESYNC", 2000, price=100, bid_depth=100000, ask_depth=100000,
+        source_status={"orderbook": "stream_pending_or_checksum_invalid", "stream_session_started_ms": 500},
+    ))
+    recovered = engine.evaluate(MarketSnapshot(
+        "PF_RESYNC", 3000, price=100, bid_depth=150000, ask_depth=50000,
+        source_status={"orderbook": "stream_ok_checksum_valid", "stream_session_started_ms": 500},
+    ))
+    assert recovered.values["order_book_imbalance"] > 0
+    assert recovered.values["bid_depth_change_fraction"] is None
+    assert recovered.values["ask_depth_change_fraction"] is None
