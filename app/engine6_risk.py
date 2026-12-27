@@ -19,6 +19,8 @@ class RiskClassificationEngine:
         depth = min(snapshot.bid_depth, snapshot.ask_depth) if snapshot.bid_depth is not None and snapshot.ask_depth is not None else None
         q = snapshot.source_status or {}
         flags = []
+        if not isinstance(snapshot.price, (int, float)) or snapshot.price <= 0:
+            flags.append("price_missing_or_invalid")
         if spread is None: flags.append("spread_missing")
         elif spread > self.max_spread_fraction: flags.append("spread_too_wide")
         if depth is None: flags.append("l2_depth_missing")
@@ -40,7 +42,8 @@ class RiskClassificationEngine:
                     + 25 * (not trade_subscription_ready)
                     + 20 * (q.get("stream_status") != "connected")
                     + 10 * low_volume)
-        hard_blocks = {"spread_too_wide", "thin_l2_depth", "trade_stream_not_ready", "stream_not_connected"}
+        hard_blocks = {"price_missing_or_invalid", "spread_too_wide", "thin_l2_depth",
+                       "trade_stream_not_ready", "stream_not_connected"}
         quality_flags=[flag for flag in flags if flag != "no_recent_trade_event"]
         gate = "blocked" if any(flag in hard_blocks for flag in flags) else "degraded" if quality_flags else "usable"
         return EngineResult("risk", snapshot.symbol, snapshot.timestamp_ms,
