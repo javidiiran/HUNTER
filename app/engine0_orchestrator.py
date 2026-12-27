@@ -32,6 +32,13 @@ class Orchestrator:
         self._telegram_update_offset=None
         self._telegram_menu_sent=False
     @staticmethod
+    def _should_log_symbol_diagnostic(event, has_research_candidate=False):
+        if event.symbol in ("PF_XAUTUSD", "PF_XBTUSD", "PI_XBTUSD"):
+            return True
+        continuation = (event.evidence or {}).get("continuation_candidate") or {}
+        return bool(has_research_candidate or continuation.get("eligible"))
+
+    @staticmethod
     def _select_btc_snapshot(snapshots):
         return next((s for s in snapshots if s.symbol == "PF_XBTUSD"), None) or next(
             (s for s in snapshots if s.symbol == "PI_XBTUSD"), None
@@ -379,22 +386,25 @@ class Orchestrator:
                 }
                 for side in ("pump", "dump")
             }
-            activity_evidence = event.evidence.get("activity") or {}
-            flow_evidence = event.evidence.get("order_flow") or {}
-            source = snapshot.source_status or {}
-            print({"symbol":event.symbol,"direction":event.direction,"class":event.event_class,
-                "activity":event.activity_score,"activity_status":activity_evidence.get("status"),
-                "flow":event.flow_score,"flow_status":flow_evidence.get("status"),
-                "trade_feed_status":source.get("trades"),
-                "latest_trade_age_seconds":source.get("latest_trade_age_seconds"),
-                "trade_subscription":source.get("trade_subscription"),
-                "book_subscription":source.get("book_subscription"),
-                "stream_symbol_status":source.get("stream_status"),
-                "orderbook_status":source.get("orderbook"),
-                "risk":event.risk_score,
-                "research_six_family_status":family_status,
-                "candidate":event.evidence.get("continuation_candidate"),
-                "reasons":event.reasons},flush=True)
+            research_candidates = event.evidence.get("research_threshold_candidates") or []
+            continuation = event.evidence.get("continuation_candidate") or {}
+            if self._should_log_symbol_diagnostic(event, bool(research_candidates)):
+                activity_evidence = event.evidence.get("activity") or {}
+                flow_evidence = event.evidence.get("order_flow") or {}
+                source = snapshot.source_status or {}
+                print({"symbol":event.symbol,"direction":event.direction,"class":event.event_class,
+                    "activity":event.activity_score,"activity_status":activity_evidence.get("status"),
+                    "flow":event.flow_score,"flow_status":flow_evidence.get("status"),
+                    "trade_feed_status":source.get("trades"),
+                    "latest_trade_age_seconds":source.get("latest_trade_age_seconds"),
+                    "trade_subscription":source.get("trade_subscription"),
+                    "book_subscription":source.get("book_subscription"),
+                    "stream_symbol_status":source.get("stream_status"),
+                    "orderbook_status":source.get("orderbook"),
+                    "risk":event.risk_score,
+                    "research_six_family_status":family_status,
+                    "candidate":continuation,
+                    "reasons":event.reasons},flush=True)
         # One global market ranking across all scanned Kraken Futures contracts.
         ranked=self.risk.rank_candidates(events, limit=10)
         monitoring=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
