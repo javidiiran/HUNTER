@@ -98,6 +98,38 @@ class TelegramNotifier:
         ]
 
     @staticmethod
+    def _engine_report_lines(candidate):
+        reports = candidate.get("engine_reports") or {}
+        data = reports.get("data_collection") or {}
+        discovery = reports.get("coin_discovery") or {}
+        if not reports:
+            return []
+        gate_labels = {
+            "usable": "قابل استفاده", "degraded": "ناقص", "blocked": "مسدود",
+            "unknown": "نامشخص",
+        }
+        discovery_labels = {
+            "qualified": "تأییدشده برای هشدار",
+            "monitoring": "انتخاب‌شده برای پایش؛ هنوز واجد هشدار نیست",
+            "rejected": "ردشده",
+            "unknown": "نامشخص",
+        }
+        reasons = discovery.get("rejection_reasons") or []
+        reason_text = "، ".join(str(x) for x in reasons[:3]) or discovery.get("reason") or "بدون علت رد ثبت‌شده"
+        return [
+            "<b>گزارش دو موتور برای همین ارز</b>",
+            "موتور اول — جمع‌آوری داده: کیفیت {} | فعالیت {} | جریان معاملات {} | مشتقات {} | مسیر قیمت {}".format(
+                gate_labels.get(data.get("data_quality_gate"), "نامشخص"),
+                _fmt(data.get("activity_status")), _fmt(data.get("flow_status")),
+                _fmt(data.get("derivatives_status")), _fmt(data.get("price_path_status"))),
+            "موتور دوم — کاشف: {} | امتیاز شواهد {} | تأیید مستقل {} | پوشش {}".format(
+                discovery_labels.get(discovery.get("status"), "نامشخص"),
+                _fmt(discovery.get("score")), _fmt(discovery.get("independent_confirmations")),
+                _fmt(discovery.get("evidence_coverage"))),
+            "وضعیت/علت موتور کاشف: {}".format(escape(str(reason_text))),
+        ]
+
+    @staticmethod
     def format_message(candidate, timestamp_ms):
         direction = candidate.get("direction", "unknown")
         direction_label = "🟢🟢 پامپ / خرید" if direction == "up" else "🔴🔴 دامپ / فروش"
@@ -140,6 +172,7 @@ class TelegramNotifier:
             f"امتیاز جریان سفارش: {_fmt(family.get('order_flow'))}",
             f"امتیاز مسیر قیمت: {_fmt(family.get('price_path'))}",
             *capacity_lines,
+            *TelegramNotifier._engine_report_lines(candidate),
             *TelegramNotifier._research_family_lines(candidate),
             f"وضعیت بیت‌کوین: {BTC_BASIS_LABELS.get((candidate.get('bitcoin_context') or {}).get('basis'), 'اطلاعات کافی در دسترس نیست')}",
             *indicator_lines,
