@@ -77,6 +77,7 @@ def test_checksum_backed_book_depth_and_absorption_proxies_are_reported():
     first = MarketSnapshot(
         "PF_LIQUIDITY", 60000, price=100.0,
         bid_depth=120000.0, ask_depth=100000.0,
+        source_status={"orderbook": "stream_ok_checksum_valid", "stream_session_started_ms": 1},
         trades=[
             {"timestamp_ms": 59000, "trade_id": "s1", "side": "sell",
              "qty": 8, "price": 100.0, "type": "fill"},
@@ -88,6 +89,7 @@ def test_checksum_backed_book_depth_and_absorption_proxies_are_reported():
     second = MarketSnapshot(
         "PF_LIQUIDITY", 120000, price=100.05,
         bid_depth=130000.0, ask_depth=80000.0,
+        source_status={"orderbook": "stream_ok_checksum_valid", "stream_session_started_ms": 1},
         trades=[
             {"timestamp_ms": 119000, "trade_id": "s3", "side": "sell",
              "qty": 8, "price": 100.05, "type": "fill"},
@@ -100,3 +102,35 @@ def test_checksum_backed_book_depth_and_absorption_proxies_are_reported():
     assert result.values["bid_depth_change_fraction"] > 0
     assert result.values["ask_depth_change_fraction"] < 0
     assert result.values["sell_pressure_absorption_proxy"] is not None
+
+
+
+def test_rest_bootstrap_depth_is_not_misrepresented_as_checksum_valid_l2():
+    snapshot = MarketSnapshot(
+        "PF_REST_BOOK", 60000, price=100.0,
+        bid_depth=120000.0, ask_depth=80000.0,
+        source_status={"orderbook": "stream_pending_or_checksum_invalid"},
+    )
+    result = OrderFlowEngine().evaluate(snapshot)
+    assert result.values["order_book_imbalance"] is None
+    assert result.values["bid_depth_change_fraction"] is None
+    assert result.values["ask_depth_change_fraction"] is None
+
+
+def test_l2_depth_baseline_is_reset_after_stream_reconnect():
+    engine = OrderFlowEngine()
+    first = MarketSnapshot(
+        "PF_RECONNECT", 2000, price=100.0,
+        bid_depth=120000.0, ask_depth=80000.0,
+        source_status={"orderbook": "stream_ok_checksum_valid", "stream_session_started_ms": 1000},
+    )
+    engine.evaluate(first)
+    second = MarketSnapshot(
+        "PF_RECONNECT", 4000, price=100.0,
+        bid_depth=80000.0, ask_depth=120000.0,
+        source_status={"orderbook": "stream_ok_checksum_valid", "stream_session_started_ms": 3000},
+    )
+    result = engine.evaluate(second)
+    assert result.values["order_book_imbalance"] < 0
+    assert result.values["bid_depth_change_fraction"] is None
+    assert result.values["ask_depth_change_fraction"] is None
