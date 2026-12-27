@@ -1,6 +1,7 @@
 """Engine 6: market-wide continuation ranking with transparent, non-probabilistic evidence."""
 from math import log2, tanh
 from app.models import EngineResult, ScanEvent
+from app.research_detector import ResearchPatternDetector
 
 
 class RiskClassificationEngine:
@@ -391,6 +392,7 @@ class RiskClassificationEngine:
             return None
         options = []
         rejection_diagnostics = []
+        research_patterns = ResearchPatternDetector().evaluate(av, fv)
         for direction, label in ((1, "up"), (-1, "down")):
             market_allowed, market_reason = self._market_regime_allows(btc_context, direction)
             if not market_allowed:
@@ -472,34 +474,22 @@ class RiskClassificationEngine:
                         "historical_target_hit_rate": directional_profile.get("target_hit_rate"),
                     })
                     continue
-            # Keep the two essential, distinct early-warning families mandatory:
-            # unusual participation and directionally aligned taker/book flow.
-            # Derivatives may be unavailable on a live feed and are not forced
-            # into the confirmation count; when present they remain corroborative.
-            if (not extreme_participation or activity_score is None or activity_score < 0.35
-                    or flow_score is None or flow_score < 0.70):
-                failed = []
-                if not extreme_participation: failed.append("extreme_participation_not_met")
-                if activity_score is None or activity_score < 0.40: failed.append("activity_score_below_0.35")
-                if flow_score is None or flow_score < 0.70: failed.append("directional_flow_below_0.70")
-                rejection_diagnostics.append({"direction": label, "reason": "core_confirmation_failed", "failed": failed})
+            # Eligibility is now controlled by explicit research-derived rules:
+            # (1) published one-sided 3-sigma abnormal participation and
+            # (2) direction-aligned taker-flow deviation of at least 3 robust sigmas.
+            # CVD and buy/sell ratio are one correlated family, never two votes.
+            pattern = research_patterns[label]
+            if not pattern["eligible"]:
+                rejection_diagnostics.append({
+                    "direction": label,
+                    "reason": "research_pattern_gate_failed",
+                    "research_pattern": pattern,
+                })
                 continue
-            # Require at least two distinct directional flow observations in addition
-            # to the separate activity-anomaly gate. OFI is accepted only when present;
-            # OrderFlowEngine emits it after checksum-valid L2 updates. VPIN is neutral.
             flow_confirmation_count, flow_confirmation_details = (
                 self._directional_flow_confirmations(fv, direction)
             )
-            # Activity and directional trade flow are separate core families.
-            # CVD, buy/sell notional and taker imbalance are one correlated family;
-            # checksum-valid OFI can add an independent second flow confirmation.
-            if confirmations < 2 or flow_confirmation_count < 1:
-                rejection_diagnostics.append({"direction": label, "reason": "independent_support_missing",
-                    "confirmation_families": confirmations,
-                    "directional_flow_confirmations": flow_confirmation_count,
-                    "flow_confirmation_details": flow_confirmation_details,
-                    "oi_score": oi_score})
-                continue
+            confirmations = pattern["independent_confirmations"]
             weights = {"price_path": 0.27, "activity": 0.21, "order_flow": 0.24,
                        "liquidity": 0.12, "derivatives": 0.08,
                        "toxicity_context": 0.03, "bitcoin_market_context": 0.05}
