@@ -2,12 +2,14 @@ name: XAUT Direction Live Scanner
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   schedule:
     - cron: "0 */6 * * *"
 
 concurrency:
   group: xaut-direction-live-scanner-main
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
