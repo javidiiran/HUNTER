@@ -302,8 +302,30 @@ class Orchestrator:
                 "candidate":event.evidence.get("continuation_candidate"),
                 "reasons":event.reasons},flush=True)
         # One global market ranking across all scanned Kraken Futures contracts.
-        ranked=self.risk.rank_candidates(events)
-        self._latest_hot=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
+        ranked=self.risk.rank_candidates(events, limit=10)
+        monitoring=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
+        # One visible ten-contract basket: qualified candidates lead; strongest
+        # not-yet-qualified anomalies fill any remaining slots. Only qualified
+        # members of this basket can reach the Telegram signal path below.
+        basket=[]
+        for candidate in ranked:
+            basket.append({
+                "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
+                "monitoring_score": candidate.get("ranking_score", 0.0),
+                "abnormality_score": candidate.get("ranking_score", 0.0),
+                "current_move_pct": candidate.get("initial_move_pct", 0.0),
+                "stage": "qualified_alert_candidate", "basket_qualified": True,
+                "basket_rank": candidate.get("basket_rank"),
+                "family_scores": candidate.get("family_scores", {}),
+            })
+        basket_symbols={x["symbol"] for x in basket}
+        for item in monitoring:
+            if item.get("symbol") not in basket_symbols:
+                basket.append(item)
+        basket.sort(key=lambda x: (
+            1 if x.get("basket_qualified") else 0,
+            float(x.get("monitoring_score") or 0.0)), reverse=True)
+        self._latest_hot=basket[:10]
         snapshot_by_symbol = {s.symbol: s for s in snapshots}
         ranking_timestamp = events[0].timestamp_ms if events else int(time.time() * 1000)
         rejection_counts=Counter()
@@ -327,6 +349,8 @@ class Orchestrator:
         if self.notifier.enabled:
             cooldown_ms=max(0,int(getattr(self.settings,"telegram_alert_cooldown_seconds",21600)))*1000
             for candidate in ranked:
+                if not candidate.get("eligible") or not candidate.get("basket_member"):
+                    continue
                 symbol=candidate.get("symbol");direction=candidate.get("direction")
                 if not symbol or direction not in ("up","down"):
                     continue
