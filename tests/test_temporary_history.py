@@ -2,6 +2,7 @@ import time
 
 from app.models import MarketSnapshot
 from app.temporary_history import TemporaryHistoryStore
+from app.engine3_order_flow import OrderFlowEngine
 
 
 def _snapshot(timestamp_ms):
@@ -78,3 +79,61 @@ def test_recent_alert_records_survive_restart_and_keep_newest_first(tmp_path):
     alerts = restored.latest_alerts(10)
     assert [x["symbol"] for x in alerts] == ["PF_NEW", "PF_OLD"]
     restored.close()
+
+
+
+def test_flow_baseline_survives_restart_and_restores_per_symbol_samples(tmp_path):
+    store = TemporaryHistoryStore(db_path=tmp_path / "history.sqlite3", retention_seconds=46800)
+    now_ms = int(time.time() * 1000)
+    for i in range(25):
+        store.save_flow_baseline("PF_TEST", now_ms + i, 0.10 + i / 1000, 1.2 + i / 100)
+    rows = store.load_flow_baseline("PF_TEST", 240)
+    assert len(rows) == 25
+    engine = OrderFlowEngine()
+    assert engine.restore_baseline("PF_TEST", rows) == 25
+    state = engine._flow_baselines["PF_TEST"]
+    assert len(state["cvd_imbalance"]) == 25
+    assert len(state["log_buy_sell_ratio"]) == 25
+    store.close()
+
+
+def test_research_threshold_outcomes_are_directional_and_horizon_specific(tmp_path):
+    import json
+    store = TemporaryHistoryStore(db_path=tmp_path / "history.sqlite3", retention_seconds=46800)
+    start = int(time.time() * 1000) - 13 * 60 * 60 * 1000
+    candidate = {"symbol": "PF_TEST", "direction": "up",
+        "threshold_policy": {"participation": "per_symbol_3sigma", "flow": "aligned_3_robust_sigma"},
+        "research_families": {"1_trade_flow": {"selected_aligned_z": 3.4}}}
+    assert store.record_research_threshold(candidate, start, 100.0)
+    assert not store.record_research_threshold(candidate, start + 60_000, 100.0)
+    for offset, price in ((0, 100.0), (60_000, 112.0), (3*3600000, 108.0),
+                          (6*3600000, 106.0), (12*3600000, 105.0)):
+        store._db.execute("INSERT OR REPLACE INTO snapshots VALUES (?, ?, ?)",
+            ("PF_TEST", start + offset, json.dumps({"timestamp_ms": start + offset, "price": price,
+             "open_interest": None, "funding_rate": None})))
+    store._db.commit()
+    matured = store.update_research_outcomes("PF_TEST", start + 12*3600000, 105.0)
+    assert {x["horizon"] for x in matured} == {"3h", "6h", "12h"}
+    assert all(x["target_10pct_hit"] for x in matured)
+    summary = store.threshold_outcome_summary()
+    assert len(summary) == 1 and summary[0]["direction"] == "up"
+    assert summary[0]["horizons"]["12h"]["matured"] == 1
+    store.close()
+
+
+def test_dump_mark_to_market_return_uses_inverse_price_ratio(tmp_path):
+    import json
+    store = TemporaryHistoryStore(db_path=tmp_path / "history.sqlite3", retention_seconds=46800)
+    start = int(time.time() * 1000) - 4 * 3600000
+    candidate = {"symbol": "PF_DUMP", "direction": "down",
+                 "threshold_policy": {"flow": "aligned_3_robust_sigma"}}
+    assert store.record_research_threshold(candidate, start, 100.0)
+    for offset, price in ((0, 100.0), (3*3600000, 90.0)):
+        store._db.execute("INSERT OR REPLACE INTO snapshots VALUES (?, ?, ?)",
+            ("PF_DUMP", start + offset, json.dumps({"timestamp_ms": start + offset, "price": price,
+             "open_interest": None, "funding_rate": None})))
+    store._db.commit()
+    matured = store.update_research_outcomes("PF_DUMP", start + 3*3600000, 90.0)
+    outcome = next(x for x in matured if x["horizon"] == "3h")
+    assert round(outcome["mark_to_market_return"], 6) == round(100/90 - 1, 6)
+    store.close()
