@@ -146,15 +146,13 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 for t, n, r in reversed(rows)]
 
     def record_research_threshold(self, candidate, timestamp_ms, entry_price):
-        symbol, direction = str(candidate.get("symbol") or ""), str(candidate.get("direction") or "")
-        if not symbol or direction not in ("up", "down") or not isinstance(entry_price, (int, float)) or entry_price <= 0:
-            return False
+        """Create one immutable forward-outcome record for one successfully sent signal."""
+        symbol = str(candidate.get("symbol") or "")
+        direction = str(candidate.get("direction") or "")
+        if (not symbol or direction not in ("up", "down")
+                or not isinstance(entry_price, (int, float)) or entry_price <= 0):
+            return None
         stamp = int(timestamp_ms)
-        duplicate = self._db.execute(
-            "SELECT 1 FROM research_thresholds WHERE symbol=? AND direction=? AND timestamp_ms>=? LIMIT 1",
-            (symbol, direction, stamp - 12 * 60 * 60 * 1000)).fetchone()
-        if duplicate:
-            return False
         import hashlib
         pattern = candidate.get("research_pattern_gate") or {}
         thresholds = candidate.get("threshold_policy") or pattern.get("threshold_policy") or {}
@@ -168,12 +166,16 @@ class TemporaryHistoryStore(MemoryHistoryStore):
             triggered_indicators.append("taker_flow_" + str(selected_flow))
         if not triggered_indicators:
             triggered_indicators = ["combined_core_thresholds"]
-        payload = {"research_families": candidate.get("research_families") or {},
-                   "indicator_readings": candidate.get("indicator_readings") or {},
-                   "ranking_score": candidate.get("ranking_score"),
-                   "triggered_indicators": triggered_indicators,
-                   "threshold_contract": thresholds}
-        ident = hashlib.sha256(f"{symbol}|{direction}|{stamp}|{fingerprint}".encode()).hexdigest()
+        payload = {
+            "research_families": candidate.get("research_families") or {},
+            "indicator_readings": candidate.get("indicator_readings") or {},
+            "ranking_score": candidate.get("ranking_score"),
+            "triggered_indicators": sorted(set(triggered_indicators)),
+            "threshold_contract": thresholds,
+        }
+        ident = hashlib.sha256(
+            f"{symbol}|{direction}|{stamp}|{fingerprint}".encode()
+        ).hexdigest()
         self._db.execute(
             "INSERT OR IGNORE INTO research_thresholds "
             "(id,symbol,direction,timestamp_ms,entry_price,threshold_fingerprint,thresholds,payload,outcomes) "
@@ -181,9 +183,10 @@ class TemporaryHistoryStore(MemoryHistoryStore):
             (ident, symbol, direction, stamp, float(entry_price), fingerprint, encoded,
              json.dumps(payload, separators=(",", ":"))))
         self._db.commit()
-        return self._db.execute("SELECT changes()").fetchone()[0] == 1
+        return ident
 
     def update_research_outcomes(self, symbol, now_ms, current_price):
+        """Measure each signal at +3h/+6h/+12h from the first price snapshot at/after target."""
         if not isinstance(current_price, (int, float)) or current_price <= 0:
             return []
         rows = self._db.execute(
@@ -206,10 +209,26 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                     "AND timestamp_ms<=? ORDER BY timestamp_ms LIMIT 1",
                     (str(symbol), target, target + 300000)).fetchone()
                 if not future:
+                    if int(now_ms) > target + 300000:
+                        outcomes[label] = {
+                            "status": "unavailable_no_snapshot_within_5m",
+                            "target_timestamp_ms": target,
+                        }
+                        matured.append({"symbol": str(symbol), "direction": direction,
+                                        "horizon": label, "status": outcomes[label]["status"]})
+                        changed = True
                     continue
                 future_payload = json.loads(future[1])
                 future_price = future_payload.get("price")
                 if not isinstance(future_price, (int, float)) or future_price <= 0:
+                    if int(now_ms) > target + 300000:
+                        outcomes[label] = {
+                            "status": "unavailable_invalid_future_price",
+                            "target_timestamp_ms": target,
+                        }
+                        matured.append({"symbol": str(symbol), "direction": direction,
+                                        "horizon": label, "status": outcomes[label]["status"]})
+                        changed = True
                     continue
                 outcome_ms = int(future[0])
                 path_rows = self._db.execute(
@@ -222,18 +241,30 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 low = min(path_prices) if path_prices else None
                 high = max(path_prices) if path_prices else None
                 if direction == "up":
-                    ret, mfe, mae = future_price / float(entry) - 1, (high / float(entry) - 1) if high else None, (low / float(entry) - 1) if low else None
+                    ret = float(future_price) / float(entry) - 1
+                    mfe = (high / float(entry) - 1) if high is not None else None
+                    mae = (low / float(entry) - 1) if low is not None else None
                 else:
-                    ret, mfe, mae = float(entry) / future_price - 1, (float(entry) / low - 1) if low else None, (float(entry) / high - 1) if high else None
-                outcomes[label] = {"outcome_timestamp_ms": outcome_ms, "mark_to_market_return": ret,
-                    "max_favorable_excursion": mfe, "max_adverse_excursion": mae,
+                    ret = float(entry) / float(future_price) - 1
+                    mfe = (float(entry) / low - 1) if low is not None else None
+                    mae = (float(entry) / high - 1) if high is not None else None
+                outcomes[label] = {
+                    "status": "measured",
+                    "outcome_timestamp_ms": outcome_ms,
+                    "outcome_price": float(future_price),
+                    "mark_to_market_return": ret,
+                    "max_favorable_excursion": mfe,
+                    "max_adverse_excursion": mae,
                     "target_10pct_hit": bool(mfe is not None and mfe >= 0.10),
-                    "return_type": "hypothetical_gross_mark_to_market_no_fees_or_execution"}
-                matured.append({"symbol": str(symbol), "direction": direction, "horizon": label, **outcomes[label]})
+                    "return_type": "hypothetical_gross_mark_to_market_no_fees_or_execution",
+                }
+                matured.append({"symbol": str(symbol), "direction": direction,
+                                "horizon": label, **outcomes[label]})
                 changed = True
             if changed:
-                self._db.execute("UPDATE research_thresholds SET outcomes=? WHERE id=?",
-                                 (json.dumps(outcomes, separators=(",", ":")), ident))
+                self._db.execute(
+                    "UPDATE research_thresholds SET outcomes=? WHERE id=?",
+                    (json.dumps(outcomes, separators=(",", ":")), ident))
         if matured:
             self._db.commit()
         return matured
@@ -250,10 +281,13 @@ class TemporaryHistoryStore(MemoryHistoryStore):
             outcomes = json.loads(raw_outcomes or "{}")
             for indicator in indicators:
                 key = (symbol, direction, fingerprint, indicator)
-                item = groups.setdefault(key, {"symbol": symbol, "direction": direction,
-                    "triggered_indicator": indicator, "threshold_fingerprint": fingerprint,
+                item = groups.setdefault(key, {
+                    "symbol": symbol, "direction": direction,
+                    "triggered_indicator": indicator,
+                    "threshold_fingerprint": fingerprint,
                     "thresholds": json.loads(thresholds), "trigger_count": 0,
-                    "horizons": {h: [] for h in ("3h", "6h", "12h")}})
+                    "horizons": {h: [] for h in ("3h", "6h", "12h")},
+                })
                 item["trigger_count"] += 1
                 for horizon in item["horizons"]:
                     if horizon in outcomes:
@@ -261,12 +295,31 @@ class TemporaryHistoryStore(MemoryHistoryStore):
         result = []
         for item in groups.values():
             for horizon, values in item["horizons"].items():
-                n = len(values)
-                item["horizons"][horizon] = {"matured": n,
-                    "average_mark_return": sum(x["mark_to_market_return"] for x in values) / n if n else None,
-                    "target_10pct_hit_rate": sum(bool(x["target_10pct_hit"]) for x in values) / n if n else None,
-                    "average_max_favorable_excursion": sum(x["max_favorable_excursion"] for x in values) / n if n else None,
-                    "average_max_adverse_excursion": sum(x["max_adverse_excursion"] for x in values) / n if n else None}
+                measured = [x for x in values if x.get("status") == "measured"]
+                matured_count = len(values)
+                measured_count = len(measured)
+                item["horizons"][horizon] = {
+                    "matured": matured_count,
+                    "measured": measured_count,
+                    "unavailable": matured_count - measured_count,
+                    "pending": item["trigger_count"] - matured_count,
+                    "average_mark_return": (
+                        sum(x["mark_to_market_return"] for x in measured) / measured_count
+                        if measured_count else None
+                    ),
+                    "target_10pct_hit_rate": (
+                        sum(bool(x["target_10pct_hit"]) for x in measured) / measured_count
+                        if measured_count else None
+                    ),
+                    "average_max_favorable_excursion": (
+                        sum(x["max_favorable_excursion"] for x in measured) / measured_count
+                        if measured_count else None
+                    ),
+                    "average_max_adverse_excursion": (
+                        sum(x["max_adverse_excursion"] for x in measured) / measured_count
+                        if measured_count else None
+                    ),
+                }
             result.append(item)
         return result
 
