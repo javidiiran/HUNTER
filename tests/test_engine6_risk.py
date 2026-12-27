@@ -426,7 +426,7 @@ def test_research_threshold_crossing_alert_does_not_wait_for_price_path_or_move_
 
 
 
-def test_rank_candidates_keeps_pump_and_dump_threshold_crossings_for_same_contract():
+def test_rank_candidates_keeps_only_stronger_direction_for_same_contract():
     event = ScanEvent(
         symbol="PF_BOTH", timestamp_ms=1000, direction="undetermined",
         event_class="monitoring", activity_score=None, flow_score=None,
@@ -437,6 +437,4 @@ def test_rank_candidates_keeps_pump_and_dump_threshold_crossings_for_same_contra
         ]},
     )
     candidates = RiskClassificationEngine.rank_candidates([event])
-    assert {(x["symbol"], x["direction"]) for x in candidates} == {
-        ("PF_BOTH", "up"), ("PF_BOTH", "down")
-    }
+    assert [(x["symbol"], x["direction"]) for x in candidates] == [("PF_BOTH", "up")]
