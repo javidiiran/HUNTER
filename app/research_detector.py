@@ -353,6 +353,11 @@ class ResearchPatternDetector:
                 flow_ok, flow_details, participation_ok, participation_details,
                 liquidity, volatility, price, market, direction
             )
+            if decision["eligible"]:
+                stage = "six_family_evidence_qualified"
+                missing = []
+            else:
+                missing.append("six_family_score_or_independent_confirmation_requirement_not_met")
             result[label] = {
                 "pattern_stage": stage,
                 "eligible": decision["eligible"],
