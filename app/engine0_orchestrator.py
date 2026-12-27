@@ -373,8 +373,19 @@ class Orchestrator:
                 }
                 for side in ("pump", "dump")
             }
+            activity_evidence = event.evidence.get("activity") or {}
+            flow_evidence = event.evidence.get("order_flow") or {}
+            source = snapshot.source_status or {}
             print({"symbol":event.symbol,"direction":event.direction,"class":event.event_class,
-                "activity":event.activity_score,"flow":event.flow_score,"risk":event.risk_score,
+                "activity":event.activity_score,"activity_status":activity_evidence.get("status"),
+                "flow":event.flow_score,"flow_status":flow_evidence.get("status"),
+                "trade_feed_status":source.get("trades"),
+                "latest_trade_age_seconds":source.get("latest_trade_age_seconds"),
+                "trade_subscription":source.get("trade_subscription"),
+                "book_subscription":source.get("book_subscription"),
+                "stream_symbol_status":source.get("stream_status"),
+                "orderbook_status":source.get("orderbook"),
+                "risk":event.risk_score,
                 "research_six_family_status":family_status,
                 "candidate":event.evidence.get("continuation_candidate"),
                 "reasons":event.reasons},flush=True)
@@ -432,12 +443,17 @@ class Orchestrator:
         snapshot_by_symbol = {s.symbol: s for s in snapshots}
         ranking_timestamp = events[0].timestamp_ms if events else int(time.time() * 1000)
         rejection_counts=Counter()
+        research_gate_rejection_counts=Counter()
         quality_counts=Counter()
         activity_status_counts=Counter()
         path_status_counts=Counter()
+        trade_feed_status_counts=Counter()
         for event in events:
             for item in event.evidence.get("candidate_rejection_diagnostics", []):
                 rejection_counts[item.get("reason", "unknown")] += 1
+                pattern = item.get("research_pattern") or {}
+                for reason in pattern.get("rejection_reasons", []):
+                    research_gate_rejection_counts[reason] += 1
             risk_values=(event.evidence.get("risk") or {}).get("values", {})
             quality_counts[risk_values.get("data_quality_gate", "unknown")] += 1
             activity_status=(event.evidence.get("activity") or {}).get("status", "unknown")
@@ -445,12 +461,28 @@ class Orchestrator:
             path_status=(event.evidence.get("gradual_move") or {}).get("status", "unknown")
             path_status_counts[path_status] += 1
         stream_symbol_status=Counter(s.source_status.get("stream_status","unknown") for s in snapshots)
+        trade_feed_status_counts=Counter(s.source_status.get("trades","unknown") for s in snapshots)
+        reference_symbols = {}
+        for snapshot in snapshots:
+            if snapshot.symbol in ("PF_XAUTUSD", "PF_XBTUSD", "PI_XBTUSD"):
+                source = snapshot.source_status or {}
+                reference_symbols[snapshot.symbol] = {
+                    "trade_feed_status": source.get("trades"),
+                    "latest_trade_age_seconds": source.get("latest_trade_age_seconds"),
+                    "trade_subscription": source.get("trade_subscription"),
+                    "book_subscription": source.get("book_subscription"),
+                    "stream_status": source.get("stream_status"),
+                    "orderbook_status": source.get("orderbook"),
+                }
         print({"scan_health":{"contracts_scanned":len(events),"qualified_candidates":len(ranked),
             "stream_symbol_status":dict(stream_symbol_status),
+            "trade_feed_status":dict(trade_feed_status_counts),
+            "reference_symbols":reference_symbols,
             "data_quality":dict(quality_counts),"activity_status":dict(activity_status_counts),
             "price_path_status":dict(path_status_counts),
             "stream_status":self.stream.status,"stream_last_error":self.stream.last_error,
-            "candidate_rejection_counts":dict(rejection_counts)}},flush=True)
+            "candidate_rejection_counts":dict(rejection_counts),
+            "research_gate_rejection_counts":dict(research_gate_rejection_counts)}},flush=True)
         if self.notifier.enabled:
             cooldown_ms=max(0,int(getattr(self.settings,"telegram_alert_cooldown_seconds",21600)))*1000
             for candidate in self._alert_candidates(ranked):
