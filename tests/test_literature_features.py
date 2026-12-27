@@ -1,0 +1,66 @@
+import math
+
+from app.literature_features import build_literature_features
+
+
+def _bars(n, last_volume=None, last_trades=None):
+    rows = []
+    for i in range(n):
+        volume = 10.0
+        trades = 5
+        if i == n - 1 and last_volume is not None:
+            volume = last_volume
+        if i == n - 1 and last_trades is not None:
+            trades = last_trades
+        rows.append({
+            "time": i * 30_000, "resolution": "30s",
+            "open": 100.0, "high": 101.0, "low": 99.0,
+            "close": 100.0 + i * 0.001, "volume": volume, "trades": trades,
+        })
+    return rows
+
+
+def test_paper_primary_window_requires_120_completed_30s_chunks():
+    out = build_literature_features(_bars(119), [], 119 * 30_000 + 30_000)
+    assert out["literature_1h_complete"] is False
+    out = build_literature_features(_bars(120), [], 120 * 30_000 + 30_000)
+    assert out["literature_1h_complete"] is True
+    assert out["literature_1h_avg_volume"] == 10.0
+    assert out["literature_1h_std_volume"] == 0.0
+
+
+def test_same_millisecond_executions_are_aggregated_as_one_rush_order():
+    bars = _bars(121)
+    trades = [
+        {"timestamp_ms": 120 * 30_000 + 100, "qty": 2.0},
+        {"timestamp_ms": 120 * 30_000 + 100, "qty": 3.0},
+        {"timestamp_ms": 120 * 30_000 + 101, "qty": 4.0},
+    ]
+    out = build_literature_features(bars, trades, 121 * 30_000)
+    assert out["literature_current_rush_count"] == 2
+    assert out["literature_current_rush_volume"] == 9.0
+
+
+def test_three_sigma_is_calculated_against_prior_chunks_only():
+    bars = _bars(121, last_volume=100.0, last_trades=50)
+    out = build_literature_features(bars, [], 121 * 30_000)
+    assert out["literature_1h_volume_z"] is None
+    # Flat historical variance is not silently assigned an arbitrary z-score.
+    assert out["literature_1h_volume_3sigma"] is False
+
+
+def test_feature_values_are_causal_when_future_bars_are_appended():
+    bars = _bars(130)
+    before = build_literature_features(bars[:125], [], 125 * 30_000)
+    after = build_literature_features(bars, [], 125 * 30_000)
+    for key in ("literature_1h_avg_volume", "literature_1h_std_volume",
+                "literature_1h_avg_trades", "literature_1h_avg_close"):
+        assert before.get(key) == after.get(key)
+
+
+def test_seven_hour_sensitivity_window_requires_840_chunks():
+    out = build_literature_features(_bars(840), [], 840 * 30_000)
+    assert out["literature_7h_complete"] is True
+    assert out["literature_7h_required_chunks"] == 840
+    assert math.isclose(out["literature_hour_sin"] ** 2 +
+                        out["literature_hour_cos"] ** 2, 1.0, abs_tol=1e-12)
