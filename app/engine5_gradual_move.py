@@ -31,7 +31,7 @@ class GradualMoveEngine:
         efficiency=abs(net)/total if total else 0.0
         signed=sum(1 if x*direction>0 else -1 if x*direction<0 else 0 for x in moves)/len(moves) if direction else 0
         largest=max((abs(x) for x in moves),default=0.0);largest_share=largest/total if total else 0.0
-        if direction>0:peak=max(closes);retrace=max(0.0,peak/closes[-1]-1)
+        if direction>0:peak=max(closes);retrace=max(0.0,1.0-closes[-1]/peak)
         elif direction<0:trough=min(closes);retrace=max(0.0,closes[-1]/trough-1)
         else:retrace=0.0
         return {"net_return":net,"path_efficiency":efficiency,"signed_persistence":signed,
