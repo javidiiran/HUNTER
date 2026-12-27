@@ -110,11 +110,17 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
          and int(x["time"]) + CHUNK_MS <= int(as_of_ms)),
         key=lambda x: int(x["time"]),
     )
-    # Ignore pre-session history after a reconnect: a feed outage must never be
-    # mistaken for a sequence of zero-volume market intervals.
+    # Keep pre-session observations, but only bridge into the new session when
+    # the last pre-session chunk ends exactly at its first full chunk. A real gap
+    # remains visible to the contiguous-window checks below.
+    first_full_chunk = None
+    resume_contiguous = False
     if session_started_ms is not None:
         first_full_chunk = ((int(session_started_ms) + CHUNK_MS - 1) // CHUNK_MS) * CHUNK_MS
-        rows = [x for x in rows if int(x["time"]) >= first_full_chunk]
+        pre_session = [x for x in rows if int(x["time"]) < first_full_chunk]
+        if pre_session:
+            last_pre_session = max(int(x["time"]) for x in pre_session)
+            resume_contiguous = last_pre_session + CHUNK_MS == first_full_chunk
     # Remove duplicate timestamps deterministically; the latest supplied row wins.
     unique = {int(x["time"]): x for x in rows}
     rows = [unique[k] for k in sorted(unique)]
@@ -153,6 +159,12 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
                 last_close = float(row.get("close", 0.0))
                 expanded.append(row)
             elif last_close is not None:
+                if first_full_chunk is not None and bucket < first_full_chunk:
+                    continue
+                if bucket == first_full_chunk and not resume_contiguous:
+                    # Do not carry a pre-disconnect close across an unknown gap.
+                    last_close = None
+                    continue
                 expanded.append({
                     "time": bucket, "resolution": "30s",
                     "open": last_close, "high": last_close, "low": last_close,
