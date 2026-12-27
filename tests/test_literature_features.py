@@ -117,6 +117,14 @@ def test_rush_trade_coverage_requires_the_entire_prior_hour_buffer():
     assert out["literature_1h_rush_volume_z"] is None
 
 
+def test_disconnected_feed_does_not_reuse_a_stale_last_30s_chunk():
+    bars = _bars(121, last_volume=100.0, last_trades=50)
+    out = build_literature_features(bars, [], 122 * 30_000, feed_continuous=False)
+    assert out["literature_status"] == "stale_current_chunk"
+    assert out["literature_1h_volume_z"] is None
+    assert out["literature_1h_volume_3sigma"] is False
+
+
 def test_disconnected_feed_does_not_turn_missing_chunks_into_zero_activity():
     bars = _bars(121, last_volume=100.0, last_trades=50)
     bars.pop(60)
