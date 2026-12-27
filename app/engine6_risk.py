@@ -459,13 +459,8 @@ class RiskClassificationEngine:
             # No hand-weighted composite or arbitrary score cutoff controls eligibility.
             # Rank qualified candidates by the strongest standardized anomaly; both
             # independent research families have already passed their own 3-sigma gates.
-            participation_z = [
-                abs(float(pattern["participation"].get(key)))
-                for key in ("volume_z", "trade_count_z", "rush_volume_z")
-                if isinstance(pattern["participation"].get(key), (int, float)) and not isinstance(pattern["participation"].get(key), bool)
-            ]
-            flow_z = pattern["directional_flow"].get("selected_aligned_z")
-            final_score = max(participation_z + ([float(flow_z)] if (isinstance(flow_z, (int, float)) and not isinstance(flow_z, bool)) else [0.0]))
+            decision_score = pattern.get("decision_score") or {}
+            final_score = float(decision_score.get("score", 0.0))
             retrace = path.get("retracement_fraction")
             flow = fv.get("notional_imbalance")
             opposing_flow = isinstance(flow, (int, float)) and float(flow) * direction < 0
@@ -485,7 +480,7 @@ class RiskClassificationEngine:
                 "initial_move_pct": round(initial_move * 100.0, 3),
                 "entry_window_max_initial_move_pct": None,
                 "worst_counter_move_pct": round(worst_counter_move * 100.0, 3),
-                "score_type": "max_standardized_anomaly_z_not_probability",
+                "score_type": "six_family_weighted_evidence_index_not_probability",
                 "move_capacity_score": round(float(capability_score), 4) if capability_score is not None else None,
                 "move_capacity_profile": capability_profile,
                 "best_observed_path_horizon": horizon,
@@ -516,8 +511,8 @@ class RiskClassificationEngine:
                 "price_path_available": bool(directional_returns),
                 "alert_trigger": "per_symbol_research_threshold_crossing",
                 "move_already_started": initial_move > 0.0,
-                "directional_confirmation_policy": "six_families_reported; participation_and_directional_taker_flow_are_core_gates; checksum_valid_OFI_and_aligned_price_path_are_independent_corroborations; compression_BTC_and_OI_funding_are_context",
-                "family_scores": {k: round(v, 4) if v is not None else None for k, v in families.items()},
+                "directional_confirmation_policy": "six_family_weighted_evidence_score; minimum_two_independent_coin_specific_families; BTC_is_context_only_and_cannot_create_eligibility",
+                "family_scores": decision_score.get("family_scores", {}),
                 "indicator_readings": {
                     "relative_volume": av.get("relative_volume"),
                     "relative_trade_count": av.get("relative_trade_count"),
