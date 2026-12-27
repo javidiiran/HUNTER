@@ -1,5 +1,5 @@
 """Engine 5: multi-horizon path persistence, efficiency and abrupt-move rejection."""
-from math import sqrt
+from math import sqrt, isfinite
 from app.models import EngineResult
 class GradualMoveEngine:
     TARGET_RETURN=0.10
@@ -8,8 +8,23 @@ class GradualMoveEngine:
         self.abrupt_bar_fraction=float(abrupt_bar_fraction);self.abrupt_min_bar_return=float(abrupt_min_bar_return)
     @staticmethod
     def _path(bars):
-        closes=[float(x["close"]) for x in bars if float(x.get("close",0))>0]
-        if len(closes)<3:return None
+        if len(bars) < 3:
+            return None
+        ordered = sorted(bars, key=lambda x: int(x.get("time", -1)))
+        if any(
+            int(b["time"]) - int(a["time"]) != 300000
+            for a, b in zip(ordered, ordered[1:])
+        ):
+            return None
+        closes = []
+        for row in ordered:
+            try:
+                value = float(row["close"])
+            except (KeyError, TypeError, ValueError):
+                return None
+            if not isfinite(value) or value <= 0:
+                return None
+            closes.append(value)
         moves=[closes[i]/closes[i-1]-1 for i in range(1,len(closes))]
         net=closes[-1]/closes[0]-1;total=sum(abs(x) for x in moves)
         direction=1 if net>0 else -1 if net<0 else 0
@@ -25,6 +40,10 @@ class GradualMoveEngine:
     def evaluate(self,snapshot):
         bars=sorted([x for x in snapshot.candles if x.get("resolution")=="5m"
             and x.get("time",0)+300000<=snapshot.timestamp_ms],key=lambda x:x.get("time",0))
+        expected_last_start = (int(snapshot.timestamp_ms) // 300000) * 300000 - 300000
+        bars = [x for x in bars if int(x.get("time", -1)) <= expected_last_start]
+        if not bars or int(bars[-1].get("time", -1)) != expected_last_start:
+            bars = []
         metrics={}
         for hours in self.HORIZONS_HOURS:
             window=hours*12
