@@ -168,13 +168,13 @@ def test_signal_and_manual_report_both_keep_keyboard_attached():
     assert notifier.send({"symbol": "PF_TEST", "direction": "up"}, 1_000_000)
     signal_payload = client.calls[-1][1]
     assert [item["text"] for row in signal_payload["reply_markup"]["keyboard"] for item in row] == [
-        "هشدارهای ثبت شده", "۱۰ ارز برتر"
+        "هشدارهای ثبت شده", "۱۰ ارز برتر", "نتایج هشدارها", "عملکرد آستانه‌ها"
     ]
 
     assert notifier.send_report("<b>گزارش دستی</b>")
     report_payload = client.calls[-1][1]
     assert [item["text"] for row in report_payload["reply_markup"]["keyboard"] for item in row] == [
-        "هشدارهای ثبت شده", "۱۰ ارز برتر"
+        "هشدارهای ثبت شده", "۱۰ ارز برتر", "نتایج هشدارها", "عملکرد آستانه‌ها"
     ]
 
 
