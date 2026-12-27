@@ -102,6 +102,11 @@ class MarketDataEngine:
         if instrument.get("tradeable") is not True: return False
         if instrument.get("isExpired") is True or instrument.get("expired") is True: return False
         if str(instrument.get("status","")).lower() in {"inactive","delisted","expired","suspended"}: return False
+        # Kraken's PF_/PI_ prefixes and perpetual ticker tag also cover TradFi
+        # contracts. This scanner is crypto-only, so honor the instrument-level
+        # classification instead of admitting equities, FX and commodity markets.
+        if instrument.get("tradfi") is True:
+            return False
         ticker = ticker if isinstance(ticker, dict) else {}
         symbol = str(instrument.get("symbol") or ticker.get("symbol") or "").upper()
         # This scanner targets perpetual crypto contracts only. PF_ is linear
