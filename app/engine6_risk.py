@@ -390,6 +390,7 @@ class RiskClassificationEngine:
             return None
         options = []
         rejection_diagnostics = []
+        research_entry_gate_directions = []
         research_patterns = ResearchPatternDetector().evaluate(
             av, fv, mv.get("path_metrics", {}), dv, btc_context, rv,
             abrupt_spike_flag=mv.get("abrupt_spike_flag"),
@@ -465,6 +466,11 @@ class RiskClassificationEngine:
                     "research_pattern": pattern,
                 })
                 continue
+            # This direction has now passed both the entry-window check and the
+            # research-family gates. The final cross-market ranker must use this
+            # exact allow-list rather than rebuilding eligibility from the pattern
+            # score alone.
+            research_entry_gate_directions.append(label)
             flow_confirmation_count, flow_confirmation_details = (
                 self._directional_flow_confirmations(fv, direction)
             )
@@ -545,6 +551,7 @@ class RiskClassificationEngine:
                             "independent confirmation supports the early-entry window",
                             "future continuation is evaluated from the scan decision price"],
             })
+        evidence["research_entry_gate_directions"] = research_entry_gate_directions
         evidence["candidate_rejection_diagnostics"] = rejection_diagnostics
         return max(options, key=lambda x: x["ranking_score"]) if options else None
 
@@ -596,9 +603,10 @@ class RiskClassificationEngine:
         assessment = result.evidence.get("research_family_assessment") or {}
         path_metrics = ((result.evidence.get("gradual_move") or {}).get("values", {}).get("path_metrics") or {})
         research_candidates = []
+        entry_gate_directions = set(result.evidence.get("research_entry_gate_directions") or [])
         for label in ("pump", "dump"):
             pattern = assessment.get(label) or {}
-            if not pattern.get("eligible"):
+            if not pattern.get("eligible") or label not in entry_gate_directions:
                 continue
             participation = pattern.get("participation") or {}
             flow = pattern.get("directional_flow") or {}
