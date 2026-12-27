@@ -175,7 +175,8 @@ def _six_family_score(flow_ok: bool, flow_details: dict, participation_ok: bool,
 
     activity_z = [participation_details.get(k) for k in ("volume_z", "trade_count_z", "rush_volume_z")]
     activity_z = [float(x) for x in activity_z if _number(x) and float(x) > 0]
-    participation_score = _clamp01(max(activity_z) / 3.0) if activity_z else None
+    participation_score = (_clamp01(max(activity_z) / 3.0)
+                            if participation_ok and activity_z else None)
 
     liquidity_parts = []
     for key in ("direction_aligned_ofi", "direction_aligned_book_imbalance"):
@@ -400,5 +401,5 @@ class ResearchPatternDetector:
             "1_trade_flow", "2_abnormal_participation", "3_order_book_liquidity",
             "4_volatility_compression", "5_price_behavior", "6_btc_and_derivatives_context",
         ]
-        result["method"] = "six_family_weighted_evidence_index; paper_reported_3sigma_is_full_strength_reference; additional thresholds are explicit analytical design proposals; score_is_not_probability"
+        result["method"] = "six_family_weighted_evidence_index; paper_reported_3sigma_is_full_strength_reference; additional thresholds are explicit analytical design proposals; score_is_not_probability; thresholds_not_reported_paper_threshold"
         return result
