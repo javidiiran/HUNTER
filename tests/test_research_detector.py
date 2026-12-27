@@ -57,3 +57,20 @@ def test_flow_zscore_without_aligned_current_imbalance_is_not_directional():
     )
     assert result["pump"]["eligible"] is False
     assert result["dump"]["eligible"] is False
+
+
+def test_detector_reports_compression_then_ignition_sequence_without_extra_vote():
+    result = ResearchPatternDetector().evaluate(
+        {
+            "literature_1h_volume_z": 3.3,
+            "literature_1h_volume_3sigma": True,
+            "literature_compression_available": True,
+            "literature_compression_below_prior_7h_median": True,
+            "literature_compression_ratio": 0.4,
+        },
+        {"cvd_imbalance_robust_z": 3.5, "notional_imbalance": 0.4},
+    )
+    pump = result["pump"]
+    assert pump["eligible"] is True
+    assert pump["pattern_stage"] == "prior_quiet_compression_then_abnormal_participation_and_directional_flow"
+    assert pump["independent_confirmations"] == 2
