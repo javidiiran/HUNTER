@@ -7,7 +7,7 @@ def make_snapshot(timestamp_ms,volumes):
     return MarketSnapshot("PF_TESTUSD",timestamp_ms,candles=candles)
 
 def test_activity_uses_prior_completed_candle_baseline():
-    snapshot=make_snapshot(12*300000,[100]*10+[300])
+    snapshot=make_snapshot(11*300000,[100]*10+[300])
     result=ActivityAnomalyEngine(resolution="5m",baseline_bars=10,min_samples=5).evaluate(snapshot)
     assert result.status=="ready" and result.values["relative_volume"]==3
     assert result.values["baseline_median_volume"]==100
@@ -112,3 +112,27 @@ def test_activity_exposes_paper_30s_1h_three_sigma_volume_signal():
     assert result.values["literature_1h_rush_trade_coverage"] is True
     assert result.values["literature_1h_rush_volume_z"] >= 3.0
     assert "paper_30s_1h_volume_3sigma_anomaly" in result.reasons
+
+
+
+def test_activity_rejects_gapped_time_buckets_instead_of_counting_them_as_consecutive():
+    candles = [
+        {"time": i * 300000, "open": 1, "high": 1, "low": 1,
+         "close": 1, "volume": 100 if i < 10 else 300, "trades": 10,
+         "resolution": "5m"}
+        for i in range(11) if i != 5
+    ]
+    snapshot = MarketSnapshot("PF_GAPPED", 11 * 300000, candles=candles)
+    result = ActivityAnomalyEngine(
+        resolution="5m", baseline_bars=10, min_samples=5
+    ).evaluate(snapshot)
+    assert result.status == "warming_up"
+
+
+def test_activity_rejects_stale_last_bar_even_when_sample_count_is_sufficient():
+    snapshot = make_snapshot(12 * 300000, [100] * 10 + [300])
+    result = ActivityAnomalyEngine(
+        resolution="5m", baseline_bars=10, min_samples=5
+    ).evaluate(snapshot)
+    assert result.status == "warming_up"
+  
