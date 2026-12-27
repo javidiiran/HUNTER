@@ -142,3 +142,19 @@ def test_disconnected_stream_never_synthesizes_zero_trade_chunks():
     bars = stream.candles("PF_GAPUSD", "30s", now_ms=start + 120 * 30_000)
     assert len(bars) == 1
     assert bars[0]["volume"] == 2
+
+
+def test_trade_stream_preserves_liquidation_type_and_uid_for_downstream_features():
+    stream = KrakenMarketStream()
+    stream._record_trade({
+        "symbol": "PF_LIQUSD",
+        "timestamp": "2026-01-01T00:00:10Z",
+        "qty": 2,
+        "price": 100,
+        "side": "sell",
+        "uid": "liquidation-unique-id",
+        "type": "liquidation",
+    })
+    trade = stream._trades["PF_LIQUSD"][0]
+    assert trade["trade_id"] == "liquidation-unique-id"
+    assert trade["type"] == "liquidation"

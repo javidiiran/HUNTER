@@ -91,15 +91,17 @@ class KrakenMarketStream:
             ts=self._time_ms(t.get("timestamp"));qty=float(t["qty"]);price=float(t["price"]);side=str(t["side"]).lower()
             if ts is None or qty<=0 or price<=0 or side not in ("buy","sell"):return
         except (KeyError,TypeError,ValueError,OverflowError):return
-        raw_id=t.get("trade_id");trade_id=int(raw_id) if isinstance(raw_id,(Decimal,int)) else (str(raw_id) if raw_id is not None else None)
+        raw_id=t.get("trade_id") or t.get("uid")
+        trade_id=int(raw_id) if isinstance(raw_id,(Decimal,int)) else (str(raw_id) if raw_id is not None else None)
         key=str(trade_id) if trade_id is not None else f"{ts}:{price}:{qty}:{side}"
         with self._lock:
             seen=self._trade_seen[symbol]
             if key in seen:return
             seen.add(key);order=self._trade_seen_order[symbol];order.append(key)
             while len(order)>self.trade_limit*4:seen.discard(order.popleft())
+            trade_type=str(t.get("type") or "fill").lower()
             self._trades[symbol].append({"timestamp_ms":ts,"time":ts,"trade_id":trade_id,
-                "side":side,"type":"fill","qty":qty,"price":price})
+                "side":side,"type":trade_type,"qty":qty,"price":price})
             bucket=ts//30000*30000;bars=self._interval_bars[symbol];bar=bars.get(bucket)
             if bar is None:
                 bars[bucket]={"time":bucket,"open":price,"high":price,"low":price,"close":price,
