@@ -73,12 +73,13 @@ def test_rank_candidates_returns_one_cross_direction_top_ten_distinct_basket():
         "eligible": True, "ranking_score": 80, "direction": "down"
     }
     ranked = RiskClassificationEngine.rank_candidates(events + [down])
-    assert len(ranked) == 10
+    assert len(ranked) == 15
     assert ranked[0]["symbol"] == "PF_SHORT"
-    assert [x["basket_rank"] for x in ranked] == list(range(1, 11))
-    assert all(x["basket_member"] for x in ranked)
-    assert sum(x["direction"] == "up" for x in ranked) == 9
-    assert sum(x["direction"] == "down" for x in ranked) == 1
+    assert [x["basket_rank"] for x in ranked[:10]] == list(range(1, 11))
+    assert sum(x["basket_member"] for x in ranked) == 10
+    assert sum(x["direction"] == "up" for x in ranked[:10]) == 9
+    assert sum(x["direction"] == "down" for x in ranked[:10]) == 1
+    assert all(x["eligible"] for x in ranked)
 
 
 def test_rank_candidates_keeps_only_strongest_direction_for_duplicate_symbol():
