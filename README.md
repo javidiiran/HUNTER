@@ -32,7 +32,7 @@ Participation anomaly; high-frequency trade/price-jump context; order-flow toxic
 - Forward labels live in the offline backtest module, never in live feature calculations.
 - No predictive probabilities or production weights until chronological walk-forward validation. The live discovery objective uses the latest experimental pump/dump model, with a research target of at least 40% event recall and 75% alert precision; these are acceptance targets to be verified on untouched chronological data, not a claim of currently achieved live performance. Historical move-capability gating is a separate coin-suitability layer and must be ablated in walk-forward tests before its threshold is considered calibrated.
 - Report precision, recall, F1, balanced accuracy, false-alert rate, coverage, lead-time distribution and adverse excursion.
-- Engine 1 currently enriches top quote-volume contracts with REST candles; the live trade/L2 stream subscribes to the complete explicitly tradeable Futures universe. Preliminary candidates receive an additional direction-specific historical move-capability check using up to 720 completed 1h candles (about 30 days): rolling 12h +10%/-10% favorable-excursion p75/p90 and target-hit frequency. The profile is cached for six hours, missing history blocks final selection, and a low directional capacity score (<0.35) rejects that direction without a fixed symbol blacklist. This is a suitability modifier, not a forecast probability. Rolling live history remains bounded and temporary.
+- Engine 1 currently enriches top quote-volume contracts with REST candles; the live trade/L2 stream subscribes to the complete explicitly tradeable Futures universe. Preliminary candidates receive an additional direction-specific historical move-capability check using up to 720 completed 1h candles (about 30 days): rolling 12h +10%/-10% favorable-excursion p75/p90 and target-hit frequency. The profile is cached for six hours. Historical target-hit frequency and favorable excursion are reported as descriptive suitability context; no unvalidated capacity-score cutoff is allowed to veto a direction. This is not a forecast probability. Rolling live history remains bounded and temporary.
 - After each fresh deployment or restart, contracts outside the REST-enrichment cohort need up to 3 hours of completed 5m stream history before path-based early-move evaluation is available; the 1m activity baseline also needs at least 20 completed bars. Until then, the scanner reports warm-up/rejection reasons instead of treating missing history as a zero move.
 
 ## Run
@@ -60,3 +60,24 @@ The intended research target remains a future +10% or -10% move within 3–12 ho
 Engine 2 now also computes the published 30-second/1-hour feature set: moving mean and standard deviation of rush-order volume, trade count, volume and closing price. Same-millisecond executions are grouped as rush orders. The primary anomaly screen uses the paper's 3-sigma abnormal-volume rule, with the current chunk excluded from its baseline; the 7-hour window is a sensitivity context only. Rush-order statistics are marked unavailable unless the trade buffer covers the full window.
 
 This is a research-aligned feature implementation, not a reproduction of the paper's trained Random Forest. The 3-sigma screen is directly sourced from the study; other directional thresholds and ranking weights remain experimental until trained and evaluated on chronological Kraken Futures labels. No predictive probability is implied.
+
+
+## Research-pattern detector (current main)
+
+Final Pump and Dump eligibility is direction-separated and no longer uses the old
+hand-weighted ten-indicator score or arbitrary 60-point cutoff. It requires both
+(a) a published 3-sigma abnormality in the contract's completed 30-second/1-hour
+volume or trade-count series (or fully covered rush-order volume), and
+(b) an aligned taker-flow deviation of at least 3 robust sigmas against that
+contract's rolling baseline, with current signed notional imbalance in the same
+direction. The taker-flow threshold is an experimental statistical rule, not a
+threshold reported by the cited pump paper.
+
+Quiet compression is compared with the median of the prior seven 1-hour realized
+volatility blocks and reported as context. Directional absorption, aligned price
+paths, OI/funding and BTC regime are recorded as context; none is silently
+counted as a second independent taker-flow vote or used as an unvalidated hard
+veto. Historical move-capability is also descriptive until its cutoff is
+validated. The rule gate is not a probability model. It must pass chronological
+Kraken walk-forward and untouched holdout tests for Pump and Dump separately
+before being described as a validated production detector.
