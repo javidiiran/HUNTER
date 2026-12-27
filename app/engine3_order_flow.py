@@ -162,8 +162,12 @@ class OrderFlowEngine:
             self._book_baselines.pop(snapshot.symbol, None)
         book_state = self._book_baselines.get(snapshot.symbol)
         session_started_ms = snapshot.source_status.get("stream_session_started_ms")
+        book_generation = snapshot.source_status.get("book_generation")
         if (book_state and isinstance(session_started_ms, (int, float))
                 and book_state.get("timestamp_ms", 0) < int(session_started_ms)):
+            book_state = None
+        if (book_state and isinstance(book_generation, (int, float))
+                and book_state.get("book_generation") != int(book_generation)):
             book_state = None
         bid_depth_change = ask_depth_change = None
         if book_state and bid_depth is not None and ask_depth is not None:
@@ -174,7 +178,8 @@ class OrderFlowEngine:
         if bid_depth is not None and ask_depth is not None:
             self._book_baselines[snapshot.symbol] = {
                 "bid_depth": float(bid_depth), "ask_depth": float(ask_depth),
-                "timestamp_ms": int(snapshot.timestamp_ms)
+                "timestamp_ms": int(snapshot.timestamp_ms),
+                "book_generation": int(book_generation) if isinstance(book_generation, (int, float)) else None,
             }
 
         previous_price = self._price_baselines.get(snapshot.symbol)
