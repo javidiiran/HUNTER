@@ -108,6 +108,15 @@ def test_healthy_stream_fills_no_trade_chunks_before_calculating_one_hour_zscore
     assert out["literature_1h_volume_z"] > 3.0
 
 
+def test_rush_trade_coverage_requires_the_entire_prior_hour_buffer():
+    bars = _bars(121)
+    trades = [{"timestamp_ms": 30_001, "qty": 1.0}]
+    out = build_literature_features(bars, trades, 121 * 30_000)
+    assert out["literature_1h_complete"] is True
+    assert out["literature_1h_rush_trade_coverage"] is False
+    assert out["literature_1h_rush_volume_z"] is None
+
+
 def test_disconnected_feed_does_not_turn_missing_chunks_into_zero_activity():
     bars = _bars(121, last_volume=100.0, last_trades=50)
     bars.pop(60)
