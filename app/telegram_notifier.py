@@ -77,6 +77,12 @@ class TelegramNotifier:
         baseline_size = activity.get("median_trade_notional_own_baseline")
         size_ratio = recent_size / baseline_size if isinstance(recent_size, (int, float)) and isinstance(baseline_size, (int, float)) and baseline_size else None
         return [
+            "<b>آستانه‌های عددی فعال برای همین نماد</b>",
+            f"جریان تیکر: Z هم‌جهت ≥ {_fmt(trade.get('threshold_aligned_robust_z'))} و عدم‌تعادل علامت‌دار > 0",
+            f"مشارکت ۳۰ثانیه/۱ساعت: حجم-Z ≥ {_fmt(activity.get('volume_threshold_z'))}، تعداد معاملات-Z ≥ {_fmt(activity.get('trade_count_threshold_z'))}، Rush-Z ≥ {_fmt(activity.get('rush_volume_threshold_z'))}",
+            "دفتر سفارش: OFI و عدم‌تعادل عمق هم‌جهت > 0؛ کاهش عمق سمت مقابل < 0",
+            "فشردگی: نسبت نوسان به میانه ۷ ساعت قبل ≤ 1؛ رفتار قیمت: بازده و ماندگاری هم‌جهت > 0",
+            "BTC، OI و Funding فقط زمینه‌ای‌اند و آستانه مستقل رد/قبول ندارند.",
             "<b>شش خانواده شاخص پژوهشی</b>",
             f"۱ جریان معاملات: CVD-Z={_fmt(trade.get('cvd_imbalance_robust_z'))} | نسبت خرید/فروش-Z={_fmt(trade.get('buy_sell_ratio_robust_z'))} | عدم‌تعادل={_fmt(trade.get('directional_notional_imbalance'))}",
             f"۲ مشارکت غیرعادی: حجم-Z={_fmt(activity.get('volume_z'))} | معاملات-Z={_fmt(activity.get('trade_count_z'))} | Rush-Z={_fmt(activity.get('rush_volume_z'))} | نسبت اندازه معامله={_fmt(size_ratio)}",
