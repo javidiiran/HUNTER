@@ -40,7 +40,10 @@ class TelegramNotifier:
     @staticmethod
     def _report_keyboard():
         return {
-            "keyboard": [[{"text": "هشدارهای ثبت شده"}, {"text": "۱۰ ارز برتر"}]],
+            "keyboard": [
+                [{"text": "هشدارهای ثبت شده"}, {"text": "۱۰ ارز برتر"}],
+                [{"text": "نتایج هشدارها"}, {"text": "عملکرد آستانه‌ها"}],
+            ],
             "resize_keyboard": True,
             "is_persistent": True,
         }
