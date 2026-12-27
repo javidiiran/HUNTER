@@ -185,9 +185,8 @@ def test_activity_and_taker_flow_are_core_families_when_oi_and_ofi_are_unavailab
     assert candidate is not None
     assert candidate["independent_confirmation_families"] == 3
     assert candidate["directional_confirmation_policy"] == (
-        "six_families_reported; participation_and_directional_taker_flow_are_core_gates; "
-        "checksum_valid_OFI_and_aligned_price_path_are_independent_corroborations; "
-        "compression_BTC_and_OI_funding_are_context"
+        "six_family_weighted_evidence_score; minimum_two_independent_coin_specific_families; "
+        "BTC_is_context_only_and_cannot_create_eligibility"
     )
 
 
@@ -315,7 +314,7 @@ def test_high_historical_move_capacity_is_a_rank_modifier_not_a_probability():
     candidate = engine._continuation_candidate(event)
     assert candidate is not None
     assert candidate["move_capacity_score"] == 0.90
-    assert candidate["score_type"] == "max_standardized_anomaly_z_not_probability"
+    assert candidate["score_type"] == "six_family_weighted_evidence_index_not_probability"
 
 
 def test_l2_liquidity_family_rewards_directional_book_imbalance_and_ask_pulling():
