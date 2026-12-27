@@ -103,7 +103,9 @@ def test_research_threshold_outcomes_are_directional_and_horizon_specific(tmp_pa
     start = int(time.time() * 1000) - 13 * 60 * 60 * 1000
     candidate = {"symbol": "PF_TEST", "direction": "up",
         "threshold_policy": {"participation": "per_symbol_3sigma", "flow": "aligned_3_robust_sigma"},
-        "research_families": {"1_trade_flow": {"selected_aligned_z": 3.4}}}
+        "research_families": {"1_trade_flow": {"selected_aligned_z": 3.4}},
+        "research_pattern_gate": {"participation": {"evidence": ["volume_3sigma", "trade_count_3sigma"]},
+                                  "directional_flow": {"selected_metric": "cvd_imbalance"}}}
     assert store.record_research_threshold(candidate, start, 100.0)
     assert not store.record_research_threshold(candidate, start + 60_000, 100.0)
     for offset, price in ((0, 100.0), (60_000, 112.0), (3*3600000, 108.0),
@@ -116,8 +118,12 @@ def test_research_threshold_outcomes_are_directional_and_horizon_specific(tmp_pa
     assert {x["horizon"] for x in matured} == {"3h", "6h", "12h"}
     assert all(x["target_10pct_hit"] for x in matured)
     summary = store.threshold_outcome_summary()
-    assert len(summary) == 1 and summary[0]["direction"] == "up"
-    assert summary[0]["horizons"]["12h"]["matured"] == 1
+    assert len(summary) == 3
+    assert {x["triggered_indicator"] for x in summary} == {
+        "volume_3sigma", "trade_count_3sigma", "taker_flow_cvd_imbalance"
+    }
+    assert all(x["direction"] == "up" for x in summary)
+    assert all(x["horizons"]["12h"]["matured"] == 1 for x in summary)
     store.close()
 
 
