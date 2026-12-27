@@ -65,3 +65,33 @@ def test_engine_report_handoff_preserves_direction_specific_rejection():
     assert reports["coin_discovery"]["status"] == "monitoring"
     assert reports["coin_discovery"]["rejection_reasons"] == ["no_directional_taker_flow"]
     assert reports["data_collection"]["data_quality_gate"] == "degraded"
+
+
+def test_hot_report_prints_both_engines_for_each_selected_coin():
+    report = Orchestrator._format_hot_report([{
+        "symbol": "PF_TEST",
+        "direction": "up",
+        "basket_rank": 1,
+        "monitoring_score": 74.0,
+        "abnormality_score": 74.0,
+        "basket_qualified": True,
+        "engine_reports": {
+            "data_collection": {
+                "data_quality_gate": "usable",
+                "activity_status": "ready",
+                "flow_status": "ready",
+                "derivatives_status": "partial",
+                "price_path_status": "ready",
+            },
+            "coin_discovery": {
+                "status": "qualified",
+                "score": 74.0,
+                "independent_confirmations": 2,
+                "evidence_coverage": 0.8,
+                "rejection_reasons": [],
+            },
+        },
+    }], 1_000_000)
+    assert "PF_TEST" in report
+    assert "موتور اول — جمع‌آوری داده" in report
+    assert "موتور دوم — کاشف" in report
