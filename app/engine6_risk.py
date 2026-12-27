@@ -44,7 +44,9 @@ class RiskClassificationEngine:
                     + 10 * low_volume)
         hard_blocks = {"price_missing_or_invalid", "spread_too_wide", "thin_l2_depth",
                        "trade_stream_not_ready", "stream_not_connected"}
-        quality_flags=[flag for flag in flags if flag != "no_recent_trade_event"]
+        # A subscribed but currently quiet market is not a broken feed, but its
+        # trade-flow evidence is incomplete and must be shown as degraded, not usable.
+        quality_flags = flags
         gate = "blocked" if any(flag in hard_blocks for flag in flags) else "degraded" if quality_flags else "usable"
         return EngineResult("risk", snapshot.symbol, snapshot.timestamp_ms,
             "blocked" if gate == "blocked" else "partial" if flags else "ready",
