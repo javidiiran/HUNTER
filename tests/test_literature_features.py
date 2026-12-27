@@ -124,3 +124,13 @@ def test_reconnected_session_does_not_reuse_pre_disconnect_chunks():
     )
     assert out["literature_1h_complete"] is False
     assert out["literature_1h_coverage_chunks"] == 100
+
+
+
+def test_empty_history_returns_the_same_diagnostic_schema_as_warmup():
+    out = build_literature_features([], [], 10_000_000)
+    assert out["literature_status"] == "warming_up"
+    assert out["literature_1h_complete"] is False
+    assert out["literature_1h_coverage_chunks"] == 0
+    assert out["literature_1h_volume_z"] is None
+    assert out["literature_1h_volume_3sigma"] is False
