@@ -28,3 +28,15 @@ def test_telegram_menu_is_sent_once_when_enabled():
     orchestrator._ensure_telegram_menu()
     assert orchestrator.notifier.calls == 1
     assert orchestrator._telegram_menu_sent is True
+
+
+
+def test_btc_context_prefers_pf_linear_contract_over_higher_ranked_pi():
+    from types import SimpleNamespace
+
+    snapshots = [
+        SimpleNamespace(symbol="PI_XBTUSD", quote_volume=1_000_000),
+        SimpleNamespace(symbol="PF_XBTUSD", quote_volume=500_000),
+    ]
+    selected = Orchestrator._select_btc_snapshot(snapshots)
+    assert selected.symbol == "PF_XBTUSD"
