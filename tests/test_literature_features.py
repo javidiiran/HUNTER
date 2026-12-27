@@ -87,8 +87,8 @@ def test_quiet_compression_uses_preceding_hour_and_excludes_current_ignition_chu
 
 
 def test_quiet_compression_is_unavailable_when_any_30s_chunk_is_missing():
-    rows = _bars(961)
+    rows = _bars(962)
     rows.pop(400)
-    out = build_literature_features(rows, [], 961 * 30_000)
+    out = build_literature_features(rows, [], 962 * 30_000)
     assert out["literature_compression_available"] is False
     assert out["literature_compression_ratio"] is None
