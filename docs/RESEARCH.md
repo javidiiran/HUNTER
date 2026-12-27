@@ -264,3 +264,25 @@ directional cutoffs for them. The six-family vector is not a probability.
 Missing families are reported as unavailable; they are not imputed as negative
 evidence. The new family outputs are instrumented for prospective observation,
 not yet a claim of improved out-of-sample predictive performance.
+
+## Explicit per-contract threshold contract (live detector)
+
+Every contract is evaluated independently in both directions. The feature values and baselines are contract-specific; no global volume or trade-size cutoff is shared across symbols.
+
+| Family / feature | Numeric trigger | Baseline / interpretation | Evidence status |
+|---|---:|---|---|
+| 30s volume / trade count / rush volume | one-sided Z >= 3.0 | Completed 30s chunks; current chunk compared with the preceding 120 chunks (1h); rush values require full trade-history coverage | The 30s/1h feature geometry is from Fantazzini & Xiao (2023); the paper discusses prevalence-based probability thresholds for its fitted classifier. The 3-sigma screen is an explicitly cited simple anomaly screen, not the paper's fitted RF threshold. |
+| Taker CVD / buy-sell ratio | direction-aligned own-baseline robust Z >= 3.0 AND signed notional imbalance > 0 | Per-contract rolling taker-flow baseline; Pump uses positive alignment, Dump negative alignment | Robust-Z feature method is research-motivated. The 3 robust-sigma cutoff is an operational anomaly cutoff, not a universal threshold reported by the cited P&D paper. It must remain labeled as such until Kraken walk-forward calibration. |
+| L2 OFI / depth imbalance | direction-aligned value > 0 | Checksum-valid live order book only | Sign is directional confirmation; no magnitude cutoff is claimed by the cited P&D studies. |
+| Opposing-side depth change | < 0 | Per-contract previous valid book snapshot | Contextual liquidity-pull proxy, not spoof detection; no published universal magnitude threshold. |
+| Volatility compression | latest completed-hour realized volatility / median of preceding seven completed hours <= 1.0 | Each contract's own seven-hour baseline; the ignition chunk is excluded | Relative within-symbol threshold, not a universal volatility value. |
+| Price response | direction-aligned return > 0 AND direction-aligned persistence > 0 | 3h/6h/12h path metrics | Sign-only confirmation; no arbitrary minimum return is presented as a paper result. It is not required to label a signal as already +10%. |
+| BTC, OI, funding, liquidation | measured numerically; no hard numeric trigger | Market/derivatives context | Context only until sufficient direction-separated Kraken evidence validates a threshold. |
+
+Pump and Dump use separate signed evaluations and independent eligibility states. A Pump alert cannot be produced by negative flow and a Dump alert cannot be produced by positive flow. CVD, buy/sell ratio and notional imbalance are correlated observations from one taker stream and count as one family. Missing or stale data is unavailable, never converted to zero or a pass.
+
+### Alert semantics and scientific boundary
+
+A live research-pattern trigger requires (a) the per-contract abnormal-participation threshold and (b) the direction-aligned per-contract taker-flow threshold. OFI and price-path signs are separately reported corroborations; compression is a pre-move context; BTC and derivatives remain context-only. On each scan, the detector emits numeric readings, threshold values, pass/fail states and direction-specific rejection reasons. Telegram alerts include the threshold contract alongside measured values.
+
+Important: the cited literature does not publish a universal numeric threshold for every feature family. In particular, it does not justify invented numeric cutoffs for OI, funding, OFI magnitude, large-trade ratio, or BTC regime. Such cutoffs are deliberately not fabricated. The 3.0 robust-Z taker-flow cutoff is explicitly marked operational/experimental, not represented as a paper-reported threshold. The live detector therefore has transparent numeric triggers, but its Kraken precision/recall and ability to predict a subsequent +/-10% move within 3-12 hours still require independent chronological validation; successful unit tests do not establish predictive quality.
