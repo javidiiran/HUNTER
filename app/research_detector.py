@@ -40,6 +40,8 @@ def _participation(activity: dict) -> tuple[bool, list[str], dict]:
         "median_recent_trade_notional": activity.get("median_recent_trade_notional"),
         "median_trade_notional_own_baseline": activity.get("median_trade_notional"),
         "intertrade_seconds_median": activity.get("intertrade_seconds_median"),
+        "volume_acceleration_ratio": activity.get("acceleration_ratio"),
+        "trade_count_acceleration_ratio": activity.get("trade_count_acceleration_ratio"),
     }
 
 
@@ -180,6 +182,8 @@ def _market_family(btc_context: dict, derivatives: dict, direction: int) -> dict
             "liquidation_sell_notional": liq_sell,
             "direction_aligned_liquidation_share": aligned_liquidation,
         },
+        "market_cap": {"status": "unavailable", "reason": "not supplied by the Kraken Futures live feed"},
+        "social_buzz": {"status": "unavailable", "reason": "no social-data source is connected to this scanner"},
         "role": "BTC_transmission_and_derivatives_context; OI/funding_are_not_directional_votes",
     }
 
