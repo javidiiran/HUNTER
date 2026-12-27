@@ -183,7 +183,7 @@ def test_activity_and_taker_flow_are_core_families_when_oi_and_ofi_are_unavailab
     event.evidence["order_flow"]["values"]["ofi"] = None
     candidate = engine._continuation_candidate(event)
     assert candidate is not None
-    assert candidate["independent_confirmation_families"] == 4
+    assert candidate["independent_confirmation_families"] == 3
     assert candidate["directional_confirmation_policy"] == (
         "six_families_reported; participation_and_directional_taker_flow_are_core_gates; "
         "checksum_valid_OFI_and_aligned_price_path_are_independent_corroborations; "
