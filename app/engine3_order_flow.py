@@ -10,6 +10,25 @@ class OrderFlowEngine:
         self._vpin_history={}; self._flow_baselines={}
         self._book_baselines={}; self._price_baselines={}
 
+    def restore_baseline(self, symbol, rows):
+        """Warm per-contract taker-flow history from the persisted rolling checkpoint."""
+        state = self._flow_baselines.setdefault(symbol, {
+            "cvd_imbalance": deque(maxlen=240), "log_buy_sell_ratio": deque(maxlen=240)
+        })
+        if state["cvd_imbalance"] or state["log_buy_sell_ratio"]:
+            return 0
+        import math
+        restored = 0
+        for row in rows or []:
+            imbalance = row.get("notional_imbalance")
+            ratio = row.get("buy_sell_ratio")
+            if isinstance(imbalance, (int, float)):
+                state["cvd_imbalance"].append(float(imbalance))
+                restored += 1
+            if isinstance(ratio, (int, float)) and ratio > 0:
+                state["log_buy_sell_ratio"].append(math.log(max(1e-6, min(1e6, float(ratio)))))
+        return restored
+
     def evaluate(self,snapshot):
         trades=sorted(snapshot.trades or [],key=lambda x:x.get("timestamp_ms",0))
         buy=sell=buy_value=sell_value=liq_buy=liq_sell=0.0
