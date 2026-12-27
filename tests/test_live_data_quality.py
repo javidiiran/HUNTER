@@ -9,7 +9,7 @@ def test_live_trade_freshness_accepts_recent_trade():
         timestamp_ms=1_000_000,
         trades=[{"timestamp_ms": 950_000, "price": 100, "qty": 1, "side": "buy"}],
     )
-    assert Orchestrator._mark_trade_freshness(snapshot) is True
+    assert Orchestrator._mark_trade_freshness(snapshot, now_ms=snapshot.timestamp_ms) is True
     assert snapshot.source_status["trades"] == "ok"
     assert snapshot.source_status["latest_trade_age_seconds"] == 50.0
 
