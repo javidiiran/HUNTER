@@ -583,6 +583,52 @@ class RiskClassificationEngine:
             rv.get("descriptive_risk_index"), None, None, reasons, ev)
         candidate = self._continuation_candidate(result)
         result.evidence["continuation_candidate"] = candidate or {"eligible": False, "reason": "insufficient_directional_or_independent_confirmation"}
+        # The detector evaluates Pump and Dump independently. Keep both qualified
+        # sides: the legacy continuation ranker retained only the strongest side.
+        assessment = result.evidence.get("research_family_assessment") or {}
+        path_metrics = ((result.evidence.get("gradual_move") or {}).get("values", {}).get("path_metrics") or {})
+        research_candidates = []
+        for label in ("pump", "dump"):
+            pattern = assessment.get(label) or {}
+            if not pattern.get("eligible"):
+                continue
+            participation = pattern.get("participation") or {}
+            flow = pattern.get("directional_flow") or {}
+            z_values = [abs(float(participation.get(key))) for key in
+                ("volume_z", "trade_count_z", "rush_volume_z")
+                if isinstance(participation.get(key), (int, float))]
+            flow_z = flow.get("selected_aligned_z")
+            score = max(z_values + ([abs(float(flow_z))] if isinstance(flow_z, (int, float)) else [0.0]))
+            direction = "up" if label == "pump" else "down"
+            sign = 1 if direction == "up" else -1
+            moves = [float(path.get("net_return")) * sign for path in path_metrics.values()
+                if isinstance(path, dict) and isinstance(path.get("net_return"), (int, float))]
+            initial_move = max(moves) if moves else 0.0
+            families = pattern.get("families", {})
+            research_candidates.append({
+                "eligible": True, "symbol": result.symbol, "direction": direction,
+                "ranking_score": round(score, 3),
+                "candidate_stage": "pre_move_pressure" if initial_move <= 0.02 else "developing_move",
+                "initial_move_pct": round(initial_move * 100.0, 3),
+                "price_path_available": bool(moves),
+                "alert_trigger": "per_symbol_research_threshold_crossing",
+                "independent_confirmation_families": pattern.get("independent_confirmations", 2),
+                "research_pattern_gate": pattern,
+                "threshold_policy": pattern.get("threshold_policy", {}),
+                "research_families": families,
+                "research_family_order": assessment.get("family_order", []),
+                "family_scores": {},
+                "bitcoin_context": (families.get("6_btc_and_derivatives_context") or {}).get("btc", {}),
+                "indicator_readings": {
+                    "volume_z": participation.get("volume_z"),
+                    "trade_count_z": participation.get("trade_count_z"),
+                    "rush_volume_z": participation.get("rush_volume_z"),
+                    "directional_flow_z": flow.get("selected_aligned_z"),
+                    "directional_notional_imbalance": flow.get("directional_notional_imbalance"),
+                },
+                "score_type": "research_threshold_strength_not_probability",
+            })
+        result.evidence["research_threshold_candidates"] = research_candidates
         return result
 
 
@@ -798,6 +844,12 @@ class RiskClassificationEngine:
         """Return every candidate that passes the evidence gates; rank without a count cap."""
         candidates = []
         for event in events:
+            threshold_candidates = event.evidence.get("research_threshold_candidates")
+            if threshold_candidates is not None:
+                for candidate in threshold_candidates:
+                    if candidate.get("eligible"):
+                        candidates.append({"symbol": event.symbol, **candidate})
+                continue
             candidate = event.evidence.get("continuation_candidate", {})
             if candidate.get("eligible"):
                 candidates.append({"symbol": event.symbol, **candidate})
