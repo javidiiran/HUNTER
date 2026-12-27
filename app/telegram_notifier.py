@@ -61,6 +61,32 @@ class TelegramNotifier:
         ]
 
     @staticmethod
+    def _research_family_lines(candidate):
+        families = candidate.get("research_families") or {}
+        trade = families.get("1_trade_flow") or {}
+        activity = families.get("2_abnormal_participation") or {}
+        book = families.get("3_order_book_liquidity") or {}
+        volatility = families.get("4_volatility_compression") or {}
+        price = families.get("5_price_behavior") or {}
+        market = families.get("6_btc_and_derivatives_context") or {}
+        btc = market.get("btc") or {}
+        deriv = market.get("derivatives") or {}
+        aligned = price.get("aligned_horizons") or {}
+        aligned_labels = "،".join(aligned.keys()) if aligned else "ندارد/ناموجود"
+        recent_size = activity.get("median_recent_trade_notional")
+        baseline_size = activity.get("median_trade_notional_own_baseline")
+        size_ratio = recent_size / baseline_size if isinstance(recent_size, (int, float)) and isinstance(baseline_size, (int, float)) and baseline_size else None
+        return [
+            "<b>شش خانواده شاخص پژوهشی</b>",
+            f"۱ جریان معاملات: CVD-Z={_fmt(trade.get('cvd_imbalance_robust_z'))} | نسبت خرید/فروش-Z={_fmt(trade.get('buy_sell_ratio_robust_z'))} | عدم‌تعادل={_fmt(trade.get('directional_notional_imbalance'))}",
+            f"۲ مشارکت غیرعادی: حجم-Z={_fmt(activity.get('volume_z'))} | معاملات-Z={_fmt(activity.get('trade_count_z'))} | Rush-Z={_fmt(activity.get('rush_volume_z'))} | نسبت اندازه معامله={_fmt(size_ratio)}",
+            f"۳ دفتر سفارش: OFI هم‌جهت={_fmt(book.get('direction_aligned_ofi'))} | عدم‌تعادل عمق={_fmt(book.get('order_book_imbalance'))} | تغییر عمق مقابل={_fmt(book.get('opposing_depth_change_fraction'))} | اسپرد={_fmt(book.get('spread_fraction'))}",
+            f"۴ فشردگی/نوسان: نسبت نوسان به ۷ ساعت قبل={_fmt(volatility.get('compression_ratio_to_prior_7h_median'))} | فشردگی={_fmt(volatility.get('below_prior_7h_median'))}",
+            f"۵ رفتار قیمت: افق‌های هم‌جهت={escape(aligned_labels)} | تأیید مسیر={_fmt(price.get('directional_confirmation'))}",
+            f"۶ BTC/مشتقات: روند BTC={escape(str(btc.get('trend') or 'ناموجود'))} | بازده ۱س={_fmt(btc.get('return_1h'))} | بتا={_fmt(btc.get('beta_12h'))} | OI ۵د={_fmt(deriv.get('open_interest_change_5m'))} | Funding={_fmt(deriv.get('funding_rate'))} | سهم لیکوییدیشن هم‌جهت={_fmt(deriv.get('direction_aligned_liquidation_share'))}",
+        ]
+
+    @staticmethod
     def format_message(candidate, timestamp_ms):
         direction = candidate.get("direction", "unknown")
         direction_label = "🟢🟢 پامپ / خرید" if direction == "up" else "🔴🔴 دامپ / فروش"
@@ -103,6 +129,7 @@ class TelegramNotifier:
             f"امتیاز جریان سفارش: {_fmt(family.get('order_flow'))}",
             f"امتیاز مسیر قیمت: {_fmt(family.get('price_path'))}",
             *capacity_lines,
+            *TelegramNotifier._research_family_lines(candidate),
             f"وضعیت بیت‌کوین: {BTC_BASIS_LABELS.get((candidate.get('bitcoin_context') or {}).get('basis'), 'اطلاعات کافی در دسترس نیست')}",
             *indicator_lines,
             *TelegramNotifier._technical_lines(candidate),
