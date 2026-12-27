@@ -158,6 +158,8 @@ class OrderFlowEngine:
         depth_total = (float(bid_depth) + float(ask_depth)) if bid_depth is not None and ask_depth is not None else 0.0
         book_imbalance = ((float(bid_depth) - float(ask_depth)) / depth_total
                           if depth_total > 0 else None)
+        if not live_book_valid:
+            self._book_baselines.pop(snapshot.symbol, None)
         book_state = self._book_baselines.get(snapshot.symbol)
         session_started_ms = snapshot.source_status.get("stream_session_started_ms")
         if (book_state and isinstance(session_started_ms, (int, float))
