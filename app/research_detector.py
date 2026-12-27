@@ -75,7 +75,7 @@ def _directional_flow(flow: dict, direction: int) -> tuple[bool, dict]:
 class ResearchPatternDetector:
     """Produces independent Pump and Dump evidence gates from causal live features."""
 
-    def evaluate(self, activity: dict | None, flow: dict | None) -> dict:
+    def evaluate(self, activity: dict | None, flow: dict | None,\n                 path_metrics: dict | None = None, derivatives: dict | None = None) -> dict:
         activity = activity if isinstance(activity, dict) else {}
         flow = flow if isinstance(flow, dict) else {}
         participation_ok, participation_evidence, participation_details = _participation(activity)
