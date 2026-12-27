@@ -60,7 +60,7 @@ def test_no_independent_confirmation_means_no_candidate():
     assert candidate is None
 
 
-def test_rank_keeps_all_qualified_candidates_and_marks_top_ten():
+def test_rank_candidates_returns_one_cross_direction_top_ten_distinct_basket():
     events = []
     for i in range(14):
         event = _event(f"PF_{i}", 0.01, 1, activity_ratio=3.0)
@@ -68,18 +68,28 @@ def test_rank_keeps_all_qualified_candidates_and_marks_top_ten():
             "eligible": True, "ranking_score": 50 + i, "direction": "up"
         }
         events.append(event)
-    ranked = RiskClassificationEngine.rank_candidates(events)
-    assert len(ranked) == 14
-    assert ranked[0]["symbol"] == "PF_13"
-    assert [x["directional_market_rank"] for x in ranked] == list(range(1, 15))
-    assert sum(x["top_ten_daily_leader"] for x in ranked) == 10
     down = _event("PF_SHORT", -0.001, -1, flow=-0.65)
     down.evidence["continuation_candidate"] = {
         "eligible": True, "ranking_score": 80, "direction": "down"
     }
-    mixed = RiskClassificationEngine.rank_candidates(events + [down])
-    assert sum(x["direction"] == "up" for x in mixed) == 14
-    assert sum(x["direction"] == "down" for x in mixed) == 1
+    ranked = RiskClassificationEngine.rank_candidates(events + [down])
+    assert len(ranked) == 10
+    assert ranked[0]["symbol"] == "PF_SHORT"
+    assert [x["basket_rank"] for x in ranked] == list(range(1, 11))
+    assert all(x["basket_member"] for x in ranked)
+    assert sum(x["direction"] == "up" for x in ranked) == 9
+    assert sum(x["direction"] == "down" for x in ranked) == 1
+
+
+def test_rank_candidates_keeps_only_strongest_direction_for_duplicate_symbol():
+    event = _event("PF_BOTH", 0.01, 1)
+    event.evidence["research_threshold_candidates"] = [
+        {"eligible": True, "ranking_score": 62, "direction": "up"},
+        {"eligible": True, "ranking_score": 71, "direction": "down"},
+    ]
+    ranked = RiskClassificationEngine.rank_candidates([event])
+    assert len(ranked) == 1
+    assert ranked[0]["direction"] == "down"
 
 
 def test_pre_move_candidate_uses_activity_and_directional_orderflow_without_large_price_move():
