@@ -481,6 +481,7 @@ class Orchestrator:
             "data_quality":dict(quality_counts),"activity_status":dict(activity_status_counts),
             "price_path_status":dict(path_status_counts),
             "stream_status":self.stream.status,"stream_last_error":self.stream.last_error,
+            "telegram_configured":bool(self.notifier.enabled),
             "candidate_rejection_counts":dict(rejection_counts),
             "research_gate_rejection_counts":dict(research_gate_rejection_counts)}},flush=True)
         if self.notifier.enabled:
