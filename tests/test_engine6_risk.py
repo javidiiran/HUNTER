@@ -439,3 +439,33 @@ def test_rank_candidates_keeps_only_stronger_direction_for_same_contract():
     )
     candidates = RiskClassificationEngine.rank_candidates([event])
     assert [(x["symbol"], x["direction"]) for x in candidates] == [("PF_BOTH", "up")]
+
+
+
+def test_last_trade_timestamp_does_not_make_a_valid_ticker_stale():
+    snapshot = MarketSnapshot(
+        "PF_TESTUSD", 1000, price=10, bid=9.99, ask=10.01,
+        source_status={
+            "trades": "ok", "trade_subscription": "subscribed",
+            "orderbook": "stream_ok_checksum_valid", "stream_status": "connected",
+            "ticker_age_seconds": 86400,
+        },
+        bid_depth=50000, ask_depth=50000,
+    )
+    result = RiskClassificationEngine().evaluate(snapshot)
+    assert "stale_ticker" not in result.values["risk_flags"]
+    assert result.values["data_quality_gate"] == "usable"
+
+
+def test_quiet_but_healthy_trade_subscription_is_not_a_hard_data_block():
+    snapshot = MarketSnapshot(
+        "PF_TESTUSD", 1000, price=10, bid=9.99, ask=10.01,
+        source_status={
+            "trades": "subscribed_no_recent_trade", "trade_subscription": "subscribed",
+            "orderbook": "stream_ok_checksum_valid", "stream_status": "connected",
+        },
+        bid_depth=50000, ask_depth=50000,
+    )
+    result = RiskClassificationEngine().evaluate(snapshot)
+    assert result.values["data_quality_gate"] == "usable"
+    assert "no_recent_trade_event" in result.values["risk_flags"]

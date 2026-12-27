@@ -37,3 +37,24 @@ def test_engine1_rejects_empty_exchange_payloads():
     try:MarketDataEngine(Empty(),enrichment_limit=0).collect()
     except RuntimeError as exc:assert "no instrument" in str(exc)
     else:raise AssertionError("empty API payload must not silently look healthy")
+
+
+
+def test_engine1_round_robin_enrichment_reaches_symbols_beyond_top_volume():
+    class Multi(FakeKraken):
+        def instruments(self):
+            return {"instruments":[{"symbol":f"PF_{i}USD","tradeable":True} for i in range(5)]}
+        def tickers(self):
+            return {"tickers":[{"symbol":f"PF_{i}USD","last":"10","bid":"9.9","ask":"10.1",
+                "volumeQuote":str(100-i)} for i in range(5)]}
+    client=Multi()
+    engine=MarketDataEngine(client,enrichment_limit=2,candle_resolutions=())
+    first=engine.collect(enrich=True)
+    first_enriched={x.symbol for x in first if x.source_status.get("rest_enrichment")=="complete"}
+    second=engine.collect(enrich=True)
+    second_enriched={x.symbol for x in second if x.source_status.get("rest_enrichment")=="complete"}
+    assert len(first_enriched)==2 and len(second_enriched)==2
+    assert first_enriched.isdisjoint(second_enriched)
+    third=engine.collect(enrich=True)
+    third_enriched={x.symbol for x in third if x.source_status.get("rest_enrichment")=="complete"}
+    assert first_enriched | second_enriched | third_enriched == {f"PF_{i}USD" for i in range(5)}

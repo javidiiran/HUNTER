@@ -38,3 +38,37 @@ def test_book_update_computes_top_of_book_ofi_after_checksum():
     stream._apply_book(update,"update")
     assert stream._book_valid["PF_TESTUSD"] is True
     assert stream._book_updates["PF_TESTUSD"][-1]["bid_delta"]==2.0
+
+
+def test_unified_ws_top_level_acknowledgements_are_tracked_per_symbol():
+    import json
+    stream=KrakenMarketStream()
+    stream._symbols=["PF_TESTUSD"]
+    stream._on_message(None,json.dumps({"method":"subscribe","result":{"channel":"trade","symbol":"PF_TESTUSD"},"success":True}))
+    stream._on_message(None,json.dumps({"method":"subscribe","result":{"channel":"book","symbol":"PF_TESTUSD"},"success":True}))
+    assert stream.symbol_status("PF_TESTUSD")=="disconnected"
+    stream._on_message(None,json.dumps({"channel":"heartbeat"}))
+    assert stream.symbol_status("PF_TESTUSD")=="connected"
+    assert stream.status=="connected"
+
+
+def test_unified_ws_subscription_error_is_not_mistaken_for_connected():
+    import json
+    stream=KrakenMarketStream()
+    stream._symbols=["PF_TESTUSD"]
+    stream._on_message(None,json.dumps({"method":"subscribe","result":{"channel":"trade","symbol":"PF_TESTUSD"},"success":False,"error":"Unknown symbol"}))
+    assert stream.symbol_status("PF_TESTUSD")=="subscription_error"
+    assert "Unknown symbol" in stream.last_error
+
+
+def test_reconnect_discards_old_order_book_and_subscription_state():
+    stream=KrakenMarketStream()
+    stream._books["PF_TESTUSD"]={"bids":{},"asks":{}}
+    stream._book_valid["PF_TESTUSD"]=True
+    stream._subscribed["book"].add("PF_TESTUSD")
+    class FakeSocket:
+        def send(self,message): pass
+    stream._on_open(FakeSocket())
+    assert "PF_TESTUSD" not in stream._books
+    assert "PF_TESTUSD" not in stream._book_valid
+    assert "PF_TESTUSD" not in stream._subscribed["book"]

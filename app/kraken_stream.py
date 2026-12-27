@@ -14,7 +14,8 @@ class KrakenMarketStream:
         self._book_updates=defaultdict(lambda:deque(maxlen=self.book_update_limit))
         self._interval_bars=defaultdict(OrderedDict);self._books={};self._book_valid={}
         self._needs_book_resync=set();self._symbols=[];self._thread=None;self._stop=threading.Event()
-        self._ws=None;self.status="stopped";self.last_message_ms=None;self.last_error=None
+        self._ws=None;self.status="stopped";self.last_message_ms=None;self.last_heartbeat_ms=None;self.last_error=None
+        self._subscribed=defaultdict(set);self._subscription_errors={}
 
     @staticmethod
     def _time_ms(value):
@@ -98,31 +99,119 @@ class KrakenMarketStream:
                 if ts>=bar["last_trade_ms"]:bar["last_trade_ms"]=ts;bar["close"]=price
             while len(bars)>4800:bars.pop(min(bars))
 
+    def _refresh_status_locked(self):
+        required=set(self._symbols)
+        if not required:
+            self.status="subscribed"
+            return
+        ready=all(required.issubset(self._subscribed.get(channel,set())) for channel in ("trade","book"))
+        heartbeat_fresh=(self.last_heartbeat_ms is not None
+            and 0 <= int(time.time()*1000)-self.last_heartbeat_ms <= 15000)
+        if ready and heartbeat_fresh:
+            self.status="connected"
+        elif any(self._subscribed.get(channel) for channel in ("trade","book")):
+            self.status="partially_subscribed" if not ready else "awaiting_heartbeat"
+        elif self.status not in ("error","reconnecting","disconnected"):
+            self.status="subscribing"
+
+    def symbol_status(self,symbol):
+        symbol=str(symbol).upper()
+        with self._lock:
+            errors=[self._subscription_errors.get((channel,symbol)) for channel in ("trade","book")]
+            if any(errors):
+                return "subscription_error"
+            if any(symbol not in self._subscribed.get(channel,set()) for channel in ("trade","book")):
+                return "subscription_pending"
+            heartbeat_age=(int(time.time()*1000)-self.last_heartbeat_ms
+                if self.last_heartbeat_ms is not None else None)
+            if heartbeat_age is None or heartbeat_age < 0 or heartbeat_age > 15000:
+                if self.status=="connected":
+                    self.status="heartbeat_stale"
+                return "disconnected"
+            return "connected"
+
     def _on_message(self,ws,raw):
         try:
-            msg=json.loads(raw,parse_float=Decimal,parse_int=Decimal);result=msg.get("result")
-            if isinstance(result,dict) and result.get("success") is False:
-                self.last_error=str(result.get("error","subscription failed"));self.status="subscription_error";return
-            channel=msg.get("channel");data=msg.get("data") or [];data=[data] if isinstance(data,dict) else data
+            msg=json.loads(raw,parse_float=Decimal,parse_int=Decimal)
+            now_ms=int(time.time()*1000)
+            method=msg.get("method")
+            result=msg.get("result")
+            # Unified WebSocket v2 puts success/error at the top level and
+            # returns one acknowledgement per symbol inside result.
+            if method in ("subscribe","unsubscribe") and isinstance(result,dict):
+                channel=result.get("channel")
+                symbol=result.get("symbol")
+                success=msg.get("success",result.get("success"))
+                if channel and symbol:
+                    key=(str(channel),str(symbol).upper())
+                    with self._lock:
+                        if success is True:
+                            if method=="subscribe":
+                                self._subscribed[str(channel)].add(str(symbol).upper())
+                                self._subscription_errors.pop(key,None)
+                            else:
+                                self._subscribed[str(channel)].discard(str(symbol).upper())
+                            self.last_message_ms=now_ms
+                        else:
+                            error=str(msg.get("error") or result.get("error") or "subscription rejected")
+                            self._subscription_errors[key]=error
+                            self.last_error=f"{channel}:{symbol}:{error}"
+                        self._refresh_status_locked()
+                elif success is False:
+                    self.last_error=str(msg.get("error") or result.get("error") or "subscription rejected")
+                    self.status="subscription_error"
+                return
+            if msg.get("success") is False:
+                self.last_error=str(msg.get("error") or "subscription rejected")
+                self.status="subscription_error"
+                return
+            channel=msg.get("channel")
+            if channel=="heartbeat":
+                with self._lock:
+                    self.last_heartbeat_ms=now_ms
+                    self.last_message_ms=now_ms
+                    self._refresh_status_locked()
+                return
+            data=msg.get("data") or []
+            data=[data] if isinstance(data,dict) else data
             if channel=="trade":
                 data=sorted(data,key=lambda x:self._time_ms(x.get("timestamp")) or 0)
                 for item in data:self._record_trade(item)
             elif channel=="book":
                 for item in data:self._apply_book(item,msg.get("type"))
             if channel in ("trade","book") and data:
-                with self._lock:self.last_message_ms=int(time.time()*1000);self.status="connected"
-            elif isinstance(result,dict) and result.get("success") is True:self.status="subscribed"
-        except Exception as exc:self.last_error=f"{type(exc).__name__}:{exc}"
+                with self._lock:
+                    self.last_message_ms=now_ms
+                    self._refresh_status_locked()
+        except Exception as exc:
+            self.last_error=f"{type(exc).__name__}:{exc}"
 
     def _send_subscription(self,ws,method,channel,symbols):
-        for start in range(0,len(symbols),50):
-            params={"channel":channel,"asset_class":"derivatives","symbol":symbols[start:start+50]}
+        clean=[str(x).upper() for x in symbols if x]
+        if not clean:return
+        with self._lock:
+            for symbol in clean:
+                key=(str(channel),symbol)
+                self._subscribed[str(channel)].discard(symbol)
+                if method=="subscribe":
+                    self._subscription_errors.pop(key,None)
+            self._refresh_status_locked()
+        for start in range(0,len(clean),50):
+            params={"channel":channel,"asset_class":"derivatives","symbol":clean[start:start+50]}
             if method=="subscribe":params["snapshot"]=True
             if channel=="book":params["depth"]=self.book_depth
             ws.send(json.dumps({"method":method,"params":params}))
     def _connected(self):return bool(self._ws and self._ws.sock and self._ws.sock.connected)
     def _on_open(self,ws):
-        self.status="subscribing"
+        with self._lock:
+            self.status="subscribing"
+            self.last_heartbeat_ms=None
+            self._subscribed.clear()
+            self._subscription_errors.clear()
+            self._books.clear()
+            self._book_valid.clear()
+            self._book_updates.clear()
+            self._needs_book_resync.clear()
         for channel in ("trade","book"):self._send_subscription(ws,"subscribe",channel,self._symbols)
     def _on_error(self,ws,error):self.last_error=str(error);self.status="error"
     def _on_close(self,ws,code,msg):
@@ -144,7 +233,12 @@ class KrakenMarketStream:
                 for channel in ("trade","book"):
                     self._send_subscription(self._ws,"unsubscribe",channel,sorted(old-new))
                     self._send_subscription(self._ws,"subscribe",channel,sorted(new-old))
-            self._symbols=clean;return
+            elif old!=new and self._ws:
+                try:self._ws.close()
+                except Exception:pass
+            self._symbols=clean
+            with self._lock:self._refresh_status_locked()
+            return
         self._symbols=clean;self._stop.clear()
         self._thread=threading.Thread(target=self._run,name="kraken-futures-stream",daemon=True);self._thread.start()
 
@@ -174,8 +268,16 @@ class KrakenMarketStream:
         if resync:
             self._send_subscription(self._ws,"unsubscribe","book",[snapshot.symbol])
             self._send_subscription(self._ws,"subscribe","book",[snapshot.symbol])
-        if trades:snapshot.trades=trades;snapshot.source_status["trades"]="ok"
-        else:snapshot.source_status["trades"]="stream_pending"
+        with self._lock:
+            trade_subscribed=snapshot.symbol in self._subscribed.get("trade",set())
+            book_subscribed=snapshot.symbol in self._subscribed.get("book",set())
+        if trades:
+            snapshot.trades=trades
+            snapshot.source_status["trades"]="ok"
+        else:
+            snapshot.source_status["trades"]="subscribed_no_recent_trade" if trade_subscribed else "stream_pending"
+        snapshot.source_status["trade_subscription"]="subscribed" if trade_subscribed else "pending"
+        snapshot.source_status["book_subscription"]="subscribed" if book_subscribed else "pending"
         snapshot.book_updates=updates
         if book is not None and valid:
             bids=sorted(book["bids"].items(),reverse=True);asks=sorted(book["asks"].items())
@@ -191,8 +293,14 @@ class KrakenMarketStream:
                 merged.update({c["time"]:c for c in live})
                 snapshot.candles=[c for c in snapshot.candles if c.get("resolution")!=resolution]
                 snapshot.candles.extend(merged.values())
-        snapshot.source_status.update({"stream_status":self.status,"stream_last_message_ms":self.last_message_ms,
-            "stream_error":self.last_error})
+        snapshot.source_status.update({"stream_status":self.symbol_status(snapshot.symbol),
+            "stream_global_status":self.status,"stream_last_message_ms":self.last_message_ms,
+            "stream_last_heartbeat_ms":self.last_heartbeat_ms,
+            "stream_error":self.last_error,
+            "stream_subscription_errors":{
+                channel:self._subscription_errors.get((channel,snapshot.symbol))
+                for channel in ("trade","book") if self._subscription_errors.get((channel,snapshot.symbol))
+            }})
         return snapshot
     def close(self):
         self._stop.set()

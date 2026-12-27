@@ -11,6 +11,7 @@ class MarketDataEngine:
         self.candle_resolutions=tuple(candle_resolutions); self.candle_count=max(1,int(candle_count))
         self.min_quote_volume_usd=float(min_quote_volume_usd)
         self._move_capability_cache = {}
+        self._enrichment_cursor = 0
 
     def move_capability_profile(self, symbol, now_ms=None):
         """Fetch a bounded 30-day 1h profile only for preliminary candidates; cache for six hours."""
@@ -150,6 +151,22 @@ class MarketDataEngine:
                     "ticker_age_seconds":age,"trades":"not_streamed","orderbook":"not_requested",
                     "contract_type":instrument.get("type"),"is_tradeable":instrument.get("tradeable")}))
         snapshots.sort(key=lambda x:x.quote_volume or 0.0,reverse=True)
-        if enrich:
-            for snapshot in snapshots[:self.enrichment_limit]: self._enrich(snapshot)
+        if enrich and snapshots and self.enrichment_limit > 0:
+            total=len(snapshots)
+            limit=min(total,self.enrichment_limit)
+            start=self._enrichment_cursor % total
+            indices=[(start+i)%total for i in range(limit)]
+            selected=[snapshots[i] for i in indices]
+            for snapshot in selected:
+                snapshot.source_status["rest_enrichment"]="in_progress"
+                self._enrich(snapshot)
+                snapshot.source_status["rest_enrichment"]="complete"
+            self._enrichment_cursor=(start+limit)%total
+            selected_ids={id(snapshot) for snapshot in selected}
+            for snapshot in snapshots:
+                if id(snapshot) not in selected_ids:
+                    snapshot.source_status["rest_enrichment"]="queued_round_robin"
+        elif enrich:
+            for snapshot in snapshots:
+                snapshot.source_status["rest_enrichment"]="disabled"
         return snapshots

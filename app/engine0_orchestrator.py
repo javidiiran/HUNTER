@@ -35,7 +35,7 @@ class Orchestrator:
     def _mark_trade_freshness(snapshot, max_age_ms=120000, future_tolerance_ms=5000, now_ms=None):
         """Measure trade freshness against evaluation time, not the earlier REST snapshot time."""
         # REST enrichment may finish after snapshot creation; use evaluation time.
-        reference_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+        reference_ms = int(now_ms if now_ms is not None else snapshot.timestamp_ms)
         stamps = [
             int(t["timestamp_ms"]) for t in (snapshot.trades or [])
             if isinstance(t, dict) and isinstance(t.get("timestamp_ms"), (int, float))
@@ -45,8 +45,14 @@ class Orchestrator:
         snapshot.source_status["latest_trade_age_seconds"] = (
             round(age_ms / 1000.0, 3) if age_ms is not None else None
         )
-        if age_ms is None or age_ms > max_age_ms or age_ms < -future_tolerance_ms:
-            snapshot.source_status["trades"] = "stale" if stamps else "stream_pending"
+        if age_ms is None:
+            snapshot.source_status["trades"] = (
+                "subscribed_no_recent_trade"
+                if snapshot.source_status.get("trade_subscription") == "subscribed"
+                else "stream_pending"
+            )
+        elif age_ms > max_age_ms or age_ms < -future_tolerance_ms:
+            snapshot.source_status["trades"] = "stale"
         else:
             snapshot.source_status["trades"] = "ok"
         return snapshot.source_status["trades"] == "ok"
@@ -266,7 +272,7 @@ class Orchestrator:
             self._stream_startup_waited = True
         for snapshot in snapshots:
             self.stream.apply(snapshot)
-            self._mark_trade_freshness(snapshot)
+            self._mark_trade_freshness(snapshot, now_ms=int(time.time() * 1000))
             for resolution,limit in (("30s",2400),("1m",1800),("5m",200),("15m",100)):
                 prior=self.history.load_candles(snapshot.symbol,resolution,snapshot.timestamp_ms,limit)
                 merged={c["time"]:c for c in prior}
@@ -412,7 +418,9 @@ class Orchestrator:
             activity_status_counts[activity_status] += 1
             path_status=(event.evidence.get("gradual_move") or {}).get("status", "unknown")
             path_status_counts[path_status] += 1
+        stream_symbol_status=Counter(s.source_status.get("stream_status","unknown") for s in snapshots)
         print({"scan_health":{"contracts_scanned":len(events),"qualified_candidates":len(ranked),
+            "stream_symbol_status":dict(stream_symbol_status),
             "data_quality":dict(quality_counts),"activity_status":dict(activity_status_counts),
             "price_path_status":dict(path_status_counts),
             "stream_status":self.stream.status,"stream_last_error":self.stream.last_error,

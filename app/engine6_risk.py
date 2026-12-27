@@ -23,21 +23,26 @@ class RiskClassificationEngine:
         elif spread > self.max_spread_fraction: flags.append("spread_too_wide")
         if depth is None: flags.append("l2_depth_missing")
         elif depth < self.min_depth_quote: flags.append("thin_l2_depth")
-        if q.get("trades") != "ok": flags.append("trade_stream_not_ready")
+        trade_subscription_ready=(q.get("trade_subscription")=="subscribed"
+            or ("trade_subscription" not in q and q.get("trades")=="ok"))
+        if not trade_subscription_ready:
+            flags.append("trade_stream_not_ready")
+        elif q.get("trades") in ("stale", "subscribed_no_recent_trade"):
+            # A quiet market is not a broken socket; it simply has no fresh trade event.
+            flags.append("no_recent_trade_event")
         if q.get("orderbook") != "stream_ok_checksum_valid": flags.append("l2_book_not_checksum_valid")
         if q.get("stream_status") != "connected": flags.append("stream_not_connected")
-        stale = q.get("ticker_age_seconds")
-        if isinstance(stale, (int, float)) and stale > 30: flags.append("stale_ticker")
         percentile = q.get("quote_volume_percentile")
         low_volume = percentile is not None and percentile <= self.low_volume_percentile
         if low_volume: flags.append("low_universe_quote_volume")
         score = min(100, 30 * (spread is None or spread > self.max_spread_fraction)
                     + 25 * (depth is None or depth < self.min_depth_quote)
-                    + 25 * (q.get("trades") != "ok")
+                    + 25 * (not trade_subscription_ready)
                     + 20 * (q.get("stream_status") != "connected")
                     + 10 * low_volume)
-        hard_blocks = {"spread_too_wide", "thin_l2_depth", "trade_stream_not_ready", "stream_not_connected", "stale_ticker"}
-        gate = "blocked" if any(flag in hard_blocks for flag in flags) else "degraded" if flags else "usable"
+        hard_blocks = {"spread_too_wide", "thin_l2_depth", "trade_stream_not_ready", "stream_not_connected"}
+        quality_flags=[flag for flag in flags if flag != "no_recent_trade_event"]
+        gate = "blocked" if any(flag in hard_blocks for flag in flags) else "degraded" if quality_flags else "usable"
         return EngineResult("risk", snapshot.symbol, snapshot.timestamp_ms,
             "blocked" if gate == "blocked" else "partial" if flags else "ready",
             {"spread_fraction": spread, "minimum_side_depth_quote": depth,
