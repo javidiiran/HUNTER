@@ -80,10 +80,12 @@ class TelegramNotifier:
             "<b>شش خانواده شاخص پژوهشی</b>",
             f"۱ جریان معاملات: CVD-Z={_fmt(trade.get('cvd_imbalance_robust_z'))} | نسبت خرید/فروش-Z={_fmt(trade.get('buy_sell_ratio_robust_z'))} | عدم‌تعادل={_fmt(trade.get('directional_notional_imbalance'))}",
             f"۲ مشارکت غیرعادی: حجم-Z={_fmt(activity.get('volume_z'))} | معاملات-Z={_fmt(activity.get('trade_count_z'))} | Rush-Z={_fmt(activity.get('rush_volume_z'))} | نسبت اندازه معامله={_fmt(size_ratio)}",
+            f"   شتاب حجم/تعداد={_fmt(activity.get('volume_acceleration_ratio'))}/{_fmt(activity.get('trade_count_acceleration_ratio'))} | فاصله معاملات (ثانیه)={_fmt(activity.get('intertrade_seconds_median'))}",
             f"۳ دفتر سفارش: OFI هم‌جهت={_fmt(book.get('direction_aligned_ofi'))} | عدم‌تعادل عمق={_fmt(book.get('order_book_imbalance'))} | تغییر عمق مقابل={_fmt(book.get('opposing_depth_change_fraction'))} | اسپرد={_fmt(book.get('spread_fraction'))}",
             f"۴ فشردگی/نوسان: نسبت نوسان به ۷ ساعت قبل={_fmt(volatility.get('compression_ratio_to_prior_7h_median'))} | فشردگی={_fmt(volatility.get('below_prior_7h_median'))}",
             f"۵ رفتار قیمت: افق‌های هم‌جهت={escape(aligned_labels)} | تأیید مسیر={_fmt(price.get('directional_confirmation'))}",
             f"۶ BTC/مشتقات: روند BTC={escape(str(btc.get('trend') or 'ناموجود'))} | بازده ۱س={_fmt(btc.get('return_1h'))} | بتا={_fmt(btc.get('beta_12h'))} | OI ۵د={_fmt(deriv.get('open_interest_change_5m'))} | Funding={_fmt(deriv.get('funding_rate'))} | سهم لیکوییدیشن هم‌جهت={_fmt(deriv.get('direction_aligned_liquidation_share'))}",
+            "   ارزش بازار و داده شبکه‌های اجتماعی: ناموجود (منبع به اسکنر متصل نیست)",
         ]
 
     @staticmethod
