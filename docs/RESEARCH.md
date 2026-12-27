@@ -193,3 +193,28 @@ The live activity engine now calculates the primary feature geometry described b
 The published paper's actual classifier is a Random Forest trained on its own Binance pump-announcement labels. We have **not** copied its fitted coefficients or claimed its reported performance transfers to Kraken. The 3-sigma volume screen is the only numeric threshold directly carried over from the cited paper. Remaining model cutoffs, directional-flow conditions, score weights and alert ranking require chronological Kraken training/holdout calibration; until that replay is complete, they remain experimental and must not be described as research-validated.
 
 The SIGMOD 2023 target-coin study is a separate task: its sequence model relies on Telegram channel history and three-day coin statistics, and cannot be reproduced from Kraken trades alone. Its findings are used as context only, not as evidence for a Kraken live threshold.
+
+
+## Explicit rule thresholds and experimental boundaries
+
+The live final-candidate gate is direction-separated. The directly paper-sourced
+participation condition is a one-sided 3-sigma abnormality in completed 30-second
+volume or trade-count chunks against the preceding 120 chunks (one hour);
+same-millisecond rush-order volume can qualify only with full trade-buffer
+coverage. The current chunk is excluded from its own baseline.
+
+The directional taker-flow condition currently uses a one-sided 3 robust-sigma
+deviation from the contract's own rolling 60-second flow baseline, plus a
+same-direction current notional imbalance. This is a transparent statistical
+hypothesis, not a threshold reported by Fantazzini & Xiao; it is experimental
+until evaluated on chronological Kraken Futures labels. CVD imbalance and
+buy/sell ratio are correlated views of the same trades and count as one family.
+
+Quiet compression is measured as the latest complete 1-hour realized volatility
+relative to the median of the seven immediately preceding complete 1-hour blocks.
+A ratio at or below 1.0 is recorded as compression context, not a mandatory
+signal gate. The detector also reports directional absorption proxies, aligned
+price-path horizons and OI/funding context; none are silently counted as
+independent directional votes. The rule gate is not a probability model, and
+its performance is not established until a chronological, embargoed walk-forward
+and untouched holdout are green for Pump and Dump separately.
