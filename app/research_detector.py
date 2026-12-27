@@ -252,6 +252,12 @@ class ResearchPatternDetector:
                 "independent_confirmations": confirmations,
                 "required_core_families": ["1_trade_flow", "2_abnormal_participation"],
                 "families": families,
+                # Stable compatibility aliases consumed by the existing ranker.
+                "participation": {
+                    "passed": participation_ok, "evidence": participation_evidence,
+                    **participation_details,
+                },
+                "directional_flow": {"passed": flow_ok, **flow_details},
                 "quiet_compression": {
                     "available": volatility["compression_available"],
                     "below_prior_7h_median": volatility["below_prior_7h_median"],
