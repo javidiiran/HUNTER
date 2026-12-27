@@ -398,7 +398,7 @@ class ResearchPatternDetector:
                 "eligible": decision["eligible"],
                 "direction": label,
                 "independent_confirmations": confirmations,
-                "required_core_families": [],
+                "required_core_families": ["1_trade_flow", "2_abnormal_participation"],
                 "decision_score": decision,
                 "families": families,
                 # Stable compatibility aliases consumed by the existing ranker.
@@ -424,7 +424,7 @@ class ResearchPatternDetector:
                 "score_type": "six_family_weighted_evidence_index_not_probability",
                 "threshold_policy": {
                     "participation": "per_symbol_3sigma_on_completed_30s_chunks_over_1h",
-                    "directional_flow": "continuous_direction_aligned_own_baseline_robust_z_score; 3 robust sigma is full-strength reference, not a mandatory gate",
+                    "directional_flow": "mandatory direction-aligned own-baseline robust-Z >= 3.0 with positive signed notional imbalance",
                     "order_book": "directional sign plus opposing-depth withdrawal scaled to 30%; analytical threshold",
                     "compression": "per_symbol_ratio; <=0.70 is full-strength compression evidence, 0.70-1.00 scales continuously",
                     "price": "directional return scaled to 2% and directional persistence; analytical threshold",
