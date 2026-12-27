@@ -59,10 +59,11 @@ def _rush_orders(trades, as_of_ms):
         if qty > 0:
             volumes[bucket] += qty
             counts[bucket] += 1
-    return volumes, counts
+    earliest = min(by_ms) if by_ms else None
+    return volumes, counts, earliest
 
 
-def _window_stats(rows, rush_volume, rush_count, size, prefix):
+def _window_stats(rows, rush_volume, rush_count, size, prefix, rush_coverage):
     selected = rows[-size:]
     if len(selected) < size:
         return {prefix + "_coverage_chunks": len(selected),
@@ -71,10 +72,13 @@ def _window_stats(rows, rush_volume, rush_count, size, prefix):
     volumes = [float(x.get("volume", 0.0)) for x in selected]
     counts = [float(x.get("trades", 0.0)) for x in selected]
     closes = [float(x.get("close", 0.0)) for x in selected]
-    rush = [float(rush_volume.get(int(x["time"]), 0.0)) for x in selected]
-    rush_n = [float(rush_count.get(int(x["time"]), 0.0)) for x in selected]
+    rush = ([float(rush_volume.get(int(x["time"]), 0.0)) for x in selected]
+            if rush_coverage else [])
+    rush_n = ([float(rush_count.get(int(x["time"]), 0.0)) for x in selected]
+              if rush_coverage else [])
     result = {prefix + "_coverage_chunks": len(selected),
-              prefix + "_required_chunks": size, prefix + "_complete": True}
+              prefix + "_required_chunks": size, prefix + "_complete": True,
+              prefix + "_rush_trade_coverage": bool(rush_coverage)}
     for name, series in (
         ("rush_volume", rush), ("rush_count", rush_n),
         ("trades", counts), ("volume", volumes), ("close", closes),
@@ -106,7 +110,7 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
     if not rows:
         return {"literature_status": "warming_up", "literature_complete_1h": False,
                 "literature_complete_7h": False}
-    rush_volume, rush_count = _rush_orders(trades, as_of_ms)
+    rush_volume, rush_count, earliest_trade_ms = _rush_orders(trades, as_of_ms)
     current = rows[-1]
     result = {
         "literature_status": "ready",
@@ -119,16 +123,22 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
     }
     for label, size in WINDOWS.items():
         prefix = "literature_" + label
-        result.update(_window_stats(rows, rush_volume, rush_count, size, prefix))
+        rush_coverage = (
+            earliest_trade_ms is not None
+            and earliest_trade_ms <= int(rows[-size]["time"])
+        ) if len(rows) >= size else False
+        result.update(_window_stats(rows, rush_volume, rush_count, size, prefix, rush_coverage))
         if len(rows) >= size + 1:
             history = rows[-(size + 1):-1]
-            history_rush = [rush_volume.get(int(x["time"]), 0.0) for x in history]
+            history_rush = ([rush_volume.get(int(x["time"]), 0.0) for x in history]
+                            if rush_coverage else [])
             history_trades = [float(x.get("trades", 0.0)) for x in history]
             history_volume = [float(x.get("volume", 0.0)) for x in history]
             result[prefix + "_volume_z"] = _zscore(current.get("volume", 0.0), history_volume)
             result[prefix + "_trades_z"] = _zscore(current.get("trades", 0.0), history_trades)
-            result[prefix + "_rush_volume_z"] = _zscore(
-                rush_volume.get(int(current["time"]), 0.0), history_rush
+            result[prefix + "_rush_volume_z"] = (
+                _zscore(rush_volume.get(int(current["time"]), 0.0), history_rush)
+                if rush_coverage else None
             )
             result[prefix + "_volume_3sigma"] = (
                 result[prefix + "_volume_z"] is not None
