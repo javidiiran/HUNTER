@@ -50,6 +50,17 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 symbol TEXT NOT NULL, direction TEXT NOT NULL, timestamp_ms INTEGER NOT NULL,
                 PRIMARY KEY(symbol, direction)
             );
+            CREATE TABLE IF NOT EXISTS flow_baseline (
+                symbol TEXT NOT NULL, timestamp_ms INTEGER NOT NULL,
+                notional_imbalance REAL, buy_sell_ratio REAL,
+                PRIMARY KEY(symbol, timestamp_ms)
+            );
+            CREATE TABLE IF NOT EXISTS research_thresholds (
+                id TEXT PRIMARY KEY, symbol TEXT NOT NULL, direction TEXT NOT NULL,
+                timestamp_ms INTEGER NOT NULL, entry_price REAL NOT NULL,
+                threshold_fingerprint TEXT NOT NULL, thresholds TEXT NOT NULL,
+                payload TEXT NOT NULL, outcomes TEXT NOT NULL DEFAULT '{}'
+            );
         """)
         self._db.commit()
         self._restore()
@@ -116,6 +127,125 @@ class TemporaryHistoryStore(MemoryHistoryStore):
         )
         self._db.commit()
 
+
+    def save_flow_baseline(self, symbol, timestamp_ms, notional_imbalance, buy_sell_ratio):
+        self._db.execute(
+            "INSERT OR REPLACE INTO flow_baseline VALUES (?, ?, ?, ?)",
+            (str(symbol), int(timestamp_ms),
+             float(notional_imbalance) if isinstance(notional_imbalance, (int, float)) else None,
+             float(buy_sell_ratio) if isinstance(buy_sell_ratio, (int, float)) and buy_sell_ratio > 0 else None)
+        )
+        self._db.commit()
+
+    def load_flow_baseline(self, symbol, limit=240):
+        rows = self._db.execute(
+            "SELECT timestamp_ms,notional_imbalance,buy_sell_ratio FROM flow_baseline "
+            "WHERE symbol=? ORDER BY timestamp_ms DESC LIMIT ?", (str(symbol), max(0, int(limit)))
+        ).fetchall()
+        return [{"timestamp_ms": int(t), "notional_imbalance": n, "buy_sell_ratio": r}
+                for t, n, r in reversed(rows)]
+
+    def record_research_threshold(self, candidate, timestamp_ms, entry_price):
+        symbol, direction = str(candidate.get("symbol") or ""), str(candidate.get("direction") or "")
+        if not symbol or direction not in ("up", "down") or not isinstance(entry_price, (int, float)) or entry_price <= 0:
+            return False
+        stamp = int(timestamp_ms)
+        duplicate = self._db.execute(
+            "SELECT 1 FROM research_thresholds WHERE symbol=? AND direction=? AND timestamp_ms>=? LIMIT 1",
+            (symbol, direction, stamp - 12 * 60 * 60 * 1000)).fetchone()
+        if duplicate:
+            return False
+        import hashlib
+        pattern = candidate.get("research_pattern_gate") or {}
+        thresholds = candidate.get("threshold_policy") or pattern.get("threshold_policy") or {}
+        encoded = json.dumps(thresholds, sort_keys=True, separators=(",", ":"))
+        fingerprint = hashlib.sha256(encoded.encode()).hexdigest()[:16]
+        payload = {"research_families": candidate.get("research_families") or {},
+                   "indicator_readings": candidate.get("indicator_readings") or {},
+                   "ranking_score": candidate.get("ranking_score"),
+                   "threshold_contract": thresholds}
+        ident = hashlib.sha256(f"{symbol}|{direction}|{stamp}|{fingerprint}".encode()).hexdigest()
+        self._db.execute(
+            "INSERT OR IGNORE INTO research_thresholds "
+            "(id,symbol,direction,timestamp_ms,entry_price,threshold_fingerprint,thresholds,payload,outcomes) "
+            "VALUES (?,?,?,?,?,?,?,?, '{}')",
+            (ident, symbol, direction, stamp, float(entry_price), fingerprint, encoded,
+             json.dumps(payload, separators=(",", ":"))))
+        self._db.commit()
+        return self._db.execute("SELECT changes()").fetchone()[0] == 1
+
+    def update_research_outcomes(self, symbol, now_ms, current_price):
+        if not isinstance(current_price, (int, float)) or current_price <= 0:
+            return []
+        rows = self._db.execute(
+            "SELECT id,direction,timestamp_ms,entry_price,outcomes FROM research_thresholds "
+            "WHERE symbol=? AND timestamp_ms<=? ORDER BY timestamp_ms",
+            (str(symbol), int(now_ms))).fetchall()
+        matured = []
+        horizons = (("3h", 3), ("6h", 6), ("12h", 12))
+        for ident, direction, started, entry, raw in rows:
+            outcomes = json.loads(raw or "{}")
+            changed = False
+            for label, hours in horizons:
+                if label in outcomes:
+                    continue
+                target = int(started) + hours * 3600000
+                if int(now_ms) < target:
+                    continue
+                future = self._db.execute(
+                    "SELECT timestamp_ms,price FROM snapshots WHERE symbol=? AND timestamp_ms>=? "
+                    "AND timestamp_ms<=? AND price>0 ORDER BY timestamp_ms LIMIT 1",
+                    (str(symbol), target, target + 300000)).fetchone()
+                if not future:
+                    continue
+                outcome_ms, future_price = int(future[0]), float(future[1])
+                low, high = self._db.execute(
+                    "SELECT MIN(price),MAX(price) FROM snapshots WHERE symbol=? AND timestamp_ms>=? "
+                    "AND timestamp_ms<=? AND price>0", (str(symbol), int(started), outcome_ms)).fetchone()
+                if direction == "up":
+                    ret, mfe, mae = future_price / float(entry) - 1, (high / float(entry) - 1) if high else None, (low / float(entry) - 1) if low else None
+                else:
+                    ret, mfe, mae = float(entry) / future_price - 1, (float(entry) / low - 1) if low else None, (float(entry) / high - 1) if high else None
+                outcomes[label] = {"outcome_timestamp_ms": outcome_ms, "mark_to_market_return": ret,
+                    "max_favorable_excursion": mfe, "max_adverse_excursion": mae,
+                    "target_10pct_hit": bool(mfe is not None and mfe >= 0.10),
+                    "return_type": "hypothetical_gross_mark_to_market_no_fees_or_execution"}
+                matured.append({"symbol": str(symbol), "direction": direction, "horizon": label, **outcomes[label]})
+                changed = True
+            if changed:
+                self._db.execute("UPDATE research_thresholds SET outcomes=? WHERE id=?",
+                                 (json.dumps(outcomes, separators=(",", ":")), ident))
+        if matured:
+            self._db.commit()
+        return matured
+
+    def threshold_outcome_summary(self):
+        rows = self._db.execute(
+            "SELECT direction,threshold_fingerprint,thresholds,outcomes FROM research_thresholds ORDER BY timestamp_ms"
+        ).fetchall()
+        groups = {}
+        for direction, fingerprint, thresholds, raw in rows:
+            key = (direction, fingerprint)
+            item = groups.setdefault(key, {"direction": direction, "threshold_fingerprint": fingerprint,
+                "thresholds": json.loads(thresholds), "trigger_count": 0,
+                "horizons": {h: [] for h in ("3h", "6h", "12h")}})
+            item["trigger_count"] += 1
+            outcomes = json.loads(raw or "{}")
+            for h in item["horizons"]:
+                if h in outcomes:
+                    item["horizons"][h].append(outcomes[h])
+        result = []
+        for item in groups.values():
+            for h, values in item["horizons"].items():
+                n = len(values)
+                item["horizons"][h] = {"matured": n,
+                    "average_mark_return": sum(x["mark_to_market_return"] for x in values) / n if n else None,
+                    "target_10pct_hit_rate": sum(bool(x["target_10pct_hit"]) for x in values) / n if n else None,
+                    "average_max_favorable_excursion": sum(x["max_favorable_excursion"] for x in values) / n if n else None,
+                    "average_max_adverse_excursion": sum(x["max_adverse_excursion"] for x in values) / n if n else None}
+            result.append(item)
+        return result
+
     def record_alert_sent(self, symbol, direction, timestamp_ms):
         super().record_alert_sent(symbol, direction, timestamp_ms)
         self._db.execute(
@@ -142,6 +272,9 @@ class TemporaryHistoryStore(MemoryHistoryStore):
         alert_cutoff = now_ms - self.alert_retention_ms
         self._db.execute("DELETE FROM snapshots WHERE timestamp_ms < ?", (cutoff,))
         self._db.execute("DELETE FROM candles WHERE candle_time < ?", (cutoff,))
+        self._db.execute("DELETE FROM flow_baseline WHERE timestamp_ms < ?", (cutoff,))
+        self._db.execute("DELETE FROM research_thresholds WHERE timestamp_ms < ?",
+                         (now_ms - 30 * 24 * 60 * 60 * 1000,))
         self._db.execute("DELETE FROM alerts WHERE timestamp_ms < ?", (alert_cutoff,))
         self._db.execute("DELETE FROM alert_records WHERE timestamp_ms < ?", (alert_cutoff,))
         self._db.commit()
