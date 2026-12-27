@@ -72,5 +72,56 @@ def test_detector_reports_compression_then_ignition_sequence_without_extra_vote(
     )
     pump = result["pump"]
     assert pump["eligible"] is True
-    assert pump["pattern_stage"] == "prior_quiet_compression_then_abnormal_participation_and_directional_flow"
+    assert pump["pattern_stage"] == "compression_then_participation_and_directional_flow"
     assert pump["independent_confirmations"] == 2
+
+
+
+def test_detector_exposes_all_six_research_families_for_both_directions():
+    result = ResearchPatternDetector().evaluate(
+        {
+            "literature_1h_volume_z": 3.5,
+            "literature_1h_volume_3sigma": True,
+            "literature_compression_available": True,
+            "literature_compression_ratio": 0.6,
+            "literature_compression_below_prior_7h_median": True,
+            "median_recent_trade_notional": 2500,
+            "median_trade_notional": 1000,
+        },
+        {
+            "cvd_imbalance_robust_z": 3.4, "notional_imbalance": 0.4,
+            "ofi": 12, "order_book_imbalance": 0.3,
+            "ask_depth_change_fraction": -0.15,
+        },
+        {
+            "3h": {"net_return": 0.01, "signed_persistence": 0.6,
+                   "path_efficiency": 0.5, "realized_volatility": 0.02},
+        },
+        {"open_interest_change_5m": 0.03, "funding_rate": 0.0002},
+        {"available": True, "btc_trend": "bullish", "btc_return_1h": 0.01,
+         "btc_beta_12h": 1.1, "btc_correlation_12h": 0.7,
+         "relative_strength_residual_1h": 0.004},
+        {"spread_fraction": 0.001, "minimum_side_depth_quote": 25000,
+         "data_quality_gate": "usable"},
+    )
+    pump = result["pump"]
+    assert len(result["family_order"]) == 6
+    assert list(pump["families"]) == result["family_order"]
+    assert pump["families"]["1_trade_flow"]["passed"] is True
+    assert pump["families"]["2_abnormal_participation"]["passed"] is True
+    assert pump["families"]["3_order_book_liquidity"]["directional_confirmation"] is True
+    assert pump["families"]["4_volatility_compression"]["below_prior_7h_median"] is True
+    assert pump["families"]["5_price_behavior"]["directional_confirmation"] is True
+    assert pump["families"]["6_btc_and_derivatives_context"]["btc"]["trend"] == "bullish"
+    assert pump["eligible"] is True
+
+
+def test_missing_sixth_family_inputs_are_reported_unavailable_not_zero():
+    result = ResearchPatternDetector().evaluate(
+        {"literature_1h_volume_z": 3.1, "literature_1h_volume_3sigma": True},
+        {"cvd_imbalance_robust_z": 3.2, "notional_imbalance": 0.3},
+    )
+    families = result["pump"]["families"]
+    assert families["3_order_book_liquidity"]["status"] == "unavailable"
+    assert families["4_volatility_compression"]["status"] == "unavailable"
+    assert families["6_btc_and_derivatives_context"]["status"] == "unavailable"
