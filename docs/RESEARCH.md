@@ -174,3 +174,21 @@ Official API references:
 - Public executions: https://docs.kraken.com/api-reference/market-history/get-public-execution-events
 - Public order events: https://docs.kraken.com/api-reference/market-history/get-public-order-events
 - Futures WebSocket trade feed: https://docs.kraken.com/exchange/api-reference/futures-websocket/trade
+
+
+## Direct implementation of the published short-chunk pump features
+
+The live activity engine now calculates the primary feature geometry described by Fantazzini & Xiao (2023), rather than treating a large-trade percentile as equivalent to a rush order:
+
+- Chunk size: **30 seconds**.
+- Primary rolling window: **60 minutes = 120 completed chunks**.
+- Sensitivity window: **7 hours = 840 completed chunks**; it is context only and does not replace the primary window.
+- Rush order: executions sharing the same exchange millisecond are grouped and their quantities summed. This is an exchange-data proxy for an instantly executed market order, following the paper's operational definition; it is not an exchange-provided order ID.
+- Per-window regressors: mean and population standard deviation of rush-order volume, rush-order count, trade count, traded volume, and closing price. Relative closing-price dispersion is also retained.
+- Time features: cyclical hour/minute encodings from the first observed trade in the current chunk.
+- Abnormal-volume screen: a current completed 30-second volume or rush-volume observation at least **3 standard deviations** above the preceding 120-chunk distribution. The current chunk is excluded from its own baseline. This is the paper's simple 3-sigma screening rule, not a learned probability threshold.
+- Missingness: a rush-order signal is unavailable unless the trade buffer covers the entire 60-minute window. Missing rush data is never replaced with zero. Volume/trade-count candle features may remain available independently.
+
+The published paper's actual classifier is a Random Forest trained on its own Binance pump-announcement labels. We have **not** copied its fitted coefficients or claimed its reported performance transfers to Kraken. The 3-sigma volume screen is the only numeric threshold directly carried over from the cited paper. Remaining model cutoffs, directional-flow conditions, score weights and alert ranking require chronological Kraken training/holdout calibration; until that replay is complete, they remain experimental and must not be described as research-validated.
+
+The SIGMOD 2023 target-coin study is a separate task: its sequence model relies on Telegram channel history and three-day coin statistics, and cannot be reproduced from Kraken trades alone. Its findings are used as context only, not as evidence for a Kraken live threshold.
