@@ -240,17 +240,17 @@ class TemporaryHistoryStore(MemoryHistoryStore):
 
     def threshold_outcome_summary(self):
         rows = self._db.execute(
-            "SELECT direction,threshold_fingerprint,thresholds,payload,outcomes "
+            "SELECT symbol,direction,threshold_fingerprint,thresholds,payload,outcomes "
             "FROM research_thresholds ORDER BY timestamp_ms"
         ).fetchall()
         groups = {}
-        for direction, fingerprint, thresholds, raw_payload, raw_outcomes in rows:
+        for symbol, direction, fingerprint, thresholds, raw_payload, raw_outcomes in rows:
             payload = json.loads(raw_payload or "{}")
             indicators = payload.get("triggered_indicators") or ["combined_core_thresholds"]
             outcomes = json.loads(raw_outcomes or "{}")
             for indicator in indicators:
-                key = (direction, fingerprint, indicator)
-                item = groups.setdefault(key, {"direction": direction,
+                key = (symbol, direction, fingerprint, indicator)
+                item = groups.setdefault(key, {"symbol": symbol, "direction": direction,
                     "triggered_indicator": indicator, "threshold_fingerprint": fingerprint,
                     "thresholds": json.loads(thresholds), "trigger_count": 0,
                     "horizons": {h: [] for h in ("3h", "6h", "12h")}})
