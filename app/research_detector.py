@@ -122,7 +122,7 @@ def _volatility_family(activity: dict, path_metrics: dict) -> dict:
         "status": "available" if available or realized else "unavailable",
         "compression_available": available,
         "compression_ratio_to_prior_7h_median": ratio,
-        "thresholds": {"compression_ratio_to_prior_7h_median": "<= 1.0",
+        "thresholds": {"compression_ratio_to_prior_7h_median": "<= 1.0", "full_strength_ratio": "<= 0.70", "scaled_range": "0.70-1.00",
                        "method": "within_symbol_prior_seven_completed_hour_median"},
         "below_prior_7h_median": (
             activity.get("literature_compression_below_prior_7h_median") is True
@@ -242,6 +242,15 @@ def _six_family_score(flow_ok: bool, flow_details: dict, participation_ok: bool,
         "family_weights": weights,
         "minimum_score": 60.0, "minimum_independent_families": 2,
         "threshold_class": "analytical_design_proposal_not_paper_reported_probability",
+        "threshold_contract": {
+            "flow_full_strength_aligned_robust_z": ">= 3.0 with positive signed notional imbalance",
+            "participation_full_strength_z": ">= 3.0 with valid 1h coverage",
+            "opposing_depth_withdrawal_full_strength": ">= 30% within the measured short window",
+            "compression_full_strength_ratio": "<= 0.70; 0.70-1.00 scales continuously",
+            "price_full_strength_directional_return": ">= 2% with aligned persistence",
+            "btc_relative_strength_full_strength": ">= 1% direction-aligned residual; contextual modifier only",
+            "qualification": "weighted score >= 60/100 and at least two independent coin-specific families; BTC cannot count as a family",
+        },
     }
 
 
