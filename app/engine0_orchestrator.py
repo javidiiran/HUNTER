@@ -196,8 +196,21 @@ class Orchestrator:
                 results[-1].values["move_capability_profile"] = profile
                 event = self.risk.classify(snapshot,results)
             self.history.save(snapshot);self.history.save_event(event);events.append(event)
+            family_assessment = event.evidence.get("research_family_assessment", {})
+            family_status = {
+                side: {
+                    "eligible": (family_assessment.get(side) or {}).get("eligible", False),
+                    "stage": (family_assessment.get(side) or {}).get("pattern_stage"),
+                    "families": {
+                        name: item.get("status", "available" if item.get("compression_available") or item.get("aligned_horizons") else "unavailable")
+                        for name, item in ((family_assessment.get(side) or {}).get("families") or {}).items()
+                    },
+                }
+                for side in ("pump", "dump")
+            }
             print({"symbol":event.symbol,"direction":event.direction,"class":event.event_class,
                 "activity":event.activity_score,"flow":event.flow_score,"risk":event.risk_score,
+                "research_six_family_status":family_status,
                 "candidate":event.evidence.get("continuation_candidate"),
                 "reasons":event.reasons},flush=True)
         # One global market ranking across all scanned Kraken Futures contracts.
