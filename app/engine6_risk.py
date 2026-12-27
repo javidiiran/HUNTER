@@ -478,7 +478,7 @@ class RiskClassificationEngine:
             # (1) published one-sided 3-sigma abnormal participation and
             # (2) direction-aligned taker-flow deviation of at least 3 robust sigmas.
             # CVD and buy/sell ratio are one correlated family, never two votes.
-            pattern = research_patterns[label]
+            pattern = research_patterns["pump" if direction > 0 else "dump"]
             if not pattern["eligible"]:
                 rejection_diagnostics.append({
                     "direction": label,
