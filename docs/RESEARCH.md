@@ -218,3 +218,49 @@ price-path horizons and OI/funding context; none are silently counted as
 independent directional votes. The rule gate is not a probability model, and
 its performance is not established until a chronological, embargoed walk-forward
 and untouched holdout are green for Pump and Dump separately.
+
+
+## Six-family live detector output (main)
+
+The live decision path now evaluates and persists a six-family evidence vector
+for both Pump and Dump on every scanned contract:
+
+1. **Trade flow:** CVD/taker imbalance, buy-sell notional ratio, own-baseline
+   robust deviations, signed notional imbalance and CVD delta. Correlated
+   measures from the same trade stream remain one family.
+2. **Abnormal participation:** 30-second/1-hour volume and trade-count
+   3-sigma screens, same-millisecond rush-order volume (only with full
+   one-hour trade coverage), rush concentration, recent trade size versus
+   the instrument's own median, and inter-trade timing.
+3. **Order-book liquidity:** checksum-valid incremental OFI, bid/ask depth
+   imbalance and changes, opposing-side depth depletion, absorption proxy,
+   spread and minimum-side depth. Invalid or missing L2 inputs remain
+   unavailable rather than becoming zero.
+4. **Volatility/compression:** preceding completed-hour realized volatility
+   relative to the preceding seven completed hourly blocks, plus realized
+   volatility by 3h/6h/12h path. Compression is context, not a directional vote.
+5. **Price behavior:** aligned net return, signed persistence, path efficiency,
+   retracement and largest-bar contribution over 3h/6h/12h.
+6. **BTC and derivatives context:** BTC multi-horizon returns/trend, rolling
+   beta/correlation, coin-specific residual strength and BTC taker imbalance;
+   OI changes, funding and side-classified liquidation notional.
+
+All six families are attached to the live candidate as research_families.
+The complete Pump/Dump assessment is also saved in each event as
+research_family_assessment. The continuous workflow emits a compact
+research_six_family_status object for every scanned contract, including
+contracts that do not qualify, so missing coverage and rejected patterns are
+visible in the live job logs.
+
+The initial hard eligibility gates remain deliberately explicit:
+- participation must pass the published 30s/1h one-sided 3-sigma screen;
+- signed taker flow must pass the experimental own-baseline 3 robust-sigma
+  screen and agree with current signed notional imbalance.
+
+Checksum-valid OFI and aligned price-path persistence add independent
+corroboration when present. Compression, BTC regime, OI and funding remain
+contextual because the cited research does not establish universal
+directional cutoffs for them. The six-family vector is not a probability.
+Missing families are reported as unavailable; they are not imputed as negative
+evidence. The new family outputs are instrumented for prospective observation,
+not yet a claim of improved out-of-sample predictive performance.
