@@ -34,6 +34,7 @@ class Orchestrator:
     @staticmethod
     def _mark_trade_freshness(snapshot, max_age_ms=120000, future_tolerance_ms=5000, now_ms=None):
         """Measure trade freshness against evaluation time, not the earlier REST snapshot time."""
+        # REST enrichment may finish after snapshot creation; use evaluation time.
         reference_ms = int(now_ms if now_ms is not None else time.time() * 1000)
         stamps = [
             int(t["timestamp_ms"]) for t in (snapshot.trades or [])
