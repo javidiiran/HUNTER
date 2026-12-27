@@ -183,10 +183,11 @@ def test_activity_and_taker_flow_are_core_families_when_oi_and_ofi_are_unavailab
     event.evidence["order_flow"]["values"]["ofi"] = None
     candidate = engine._continuation_candidate(event)
     assert candidate is not None
-    assert candidate["independent_confirmation_families"] == 2
+    assert candidate["independent_confirmation_families"] == 4
     assert candidate["directional_confirmation_policy"] == (
-        "activity_plus_directional_taker_trade_flow; "
-        "checksum_valid_OFI_is_optional_independent_corroboration"
+        "six_families_reported; participation_and_directional_taker_flow_are_core_gates; "
+        "checksum_valid_OFI_and_aligned_price_path_are_independent_corroborations; "
+        "compression_BTC_and_OI_funding_are_context"
     )
 
 
@@ -374,3 +375,27 @@ def test_extreme_btc_regime_is_context_not_an_unvalidated_directional_veto():
     )
     assert allowed is True
     assert "context_only" in reason
+
+
+
+def test_live_candidate_contains_six_family_evidence_vector():
+    engine = RiskClassificationEngine()
+    event = _event("PF_SIX_FAMILIES", 0.003, 1, activity_ratio=3.0, flow=0.65)
+    event.evidence["order_flow"]["values"].update({
+        "order_book_imbalance": 0.4,
+        "bid_depth_change_fraction": 0.02,
+        "ask_depth_change_fraction": -0.10,
+        "sell_pressure_absorption_proxy": 0.7,
+    })
+    event.evidence["risk"]["values"].update({
+        "btc_context": {"available": True, "btc_trend": "bullish",
+                        "btc_return_1h": 0.01, "btc_beta_12h": 1.0,
+                        "btc_correlation_12h": 0.8},
+        "spread_fraction": 0.001,
+        "minimum_side_depth_quote": 50000,
+    })
+    candidate = engine._continuation_candidate(event)
+    assert candidate is not None
+    assert len(candidate["research_families"]) == 6
+    assert "5_price_behavior" in candidate["research_families"]
+    assert "6_btc_and_derivatives_context" in candidate["research_families"]
