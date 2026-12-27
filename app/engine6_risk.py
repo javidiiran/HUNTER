@@ -336,22 +336,10 @@ class RiskClassificationEngine:
 
     @staticmethod
     def _market_regime_allows(context, direction):
-        """Only extreme BTC regimes veto the counter-direction; neutral/range permits both."""
+        """BTC regime is retained as context; no unvalidated directional hard veto."""
         if not isinstance(context, dict) or not context.get("available"):
-            return True, "market_regime_unavailable_no_veto"
-        score = context.get("btc_trend_score")
-        if isinstance(score, (int, float)):
-            if score >= 0.65 and direction < 0:
-                return False, "extremely_bullish_market_blocks_dump"
-            if score <= -0.65 and direction > 0:
-                return False, "extremely_bearish_market_blocks_pump"
-            return True, "neutral_or_non_extreme_market"
-        trend = context.get("btc_trend")
-        if trend == "bullish" and direction < 0:
-            return False, "bullish_market_blocks_dump"
-        if trend == "bearish" and direction > 0:
-            return False, "bearish_market_blocks_pump"
-        return True, "neutral_or_unknown_market"
+            return True, "market_regime_unavailable_context_only"
+        return True, "btc_regime_context_only_until_kraken_walk_forward_calibration"
 
     @classmethod
     def _correction_recovery_path(cls, metrics, direction):
@@ -463,18 +451,7 @@ class RiskClassificationEngine:
                         "direction": label, "reason": "historical_move_capability_missing_direction"
                     })
                     continue
-                if float(capability_score) < 0.55:
-                    rejection_diagnostics.append({
-                        "direction": label, "reason": "historical_directional_move_capacity_low",
-                        "minimum_required_capacity_score": 0.55,
-                        "capacity_eligible": directional_profile.get("capacity_eligible"),
-                        "capacity_rejection_reasons": directional_profile.get("capacity_rejection_reasons", []),
-                        "move_capacity_score": round(float(capability_score), 4),
-                        "historical_p90_excursion": directional_profile.get("p90_excursion"),
-                        "historical_target_hit_rate": directional_profile.get("target_hit_rate"),
-                    })
-                    continue
-            # Eligibility is now controlled by explicit research-derived rules:
+                # Historical move capacity is descriptive context until its cutoff is calibrated.\n            # Eligibility is now controlled by explicit research-derived rules:
             # (1) published one-sided 3-sigma abnormal participation and
             # (2) direction-aligned taker-flow deviation of at least 3 robust sigmas.
             # CVD and buy/sell ratio are one correlated family, never two votes.
