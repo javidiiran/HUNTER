@@ -34,10 +34,11 @@ Li, Shin and Wang document short-lived price/volume/volatility episodes followed
 - Use chronological splits with an embargo at least as long as the forward label horizon. Random splits leak overlapping future paths.
 
 
-## Final candidate-selection objective
+## Candidate-selection objective and current validation boundary
 
-The primary goal is a research-grounded **pre-move daily candidate scanner** for severe pump/dump-style directional moves. It evaluates the full eligible Kraken Futures universe and ranks every qualifying contract in both directions. The scanner must identify coins whose indicator changes place them among the ten strongest market-wide leaders in abnormal participation, directional order flow and supporting derivatives/liquidity context, ideally before the main price expansion. Ten is the daily directional leader cohort, not a fixed output quota: retain and rank all candidates that genuinely qualify, flag the top ten, and do not force-fill. A candidate must be detected before material expansion; the live pre-move gate currently rejects a measured 3h/6h/12h path of 2% or more, a provisional threshold to validate. Penalize measurable exhaustion and weak remaining continuation evidence. The research target is a subsequent directional move exceeding 10% within 12 hours; this is an outcome for backtesting, not a live guarantee. Keep bullish and bearish rankings explicit, do not double-count correlated features, and never present an uncalibrated heuristic score as probability.
+The research target is the first +10% or -10% barrier within 3–12 hours after a decision timestamp. Pump-announcement classification, scheduled target-coin prediction and this continuation task are different labels; results from one must not be reported as performance on another. Pump and dump outcomes are evaluated separately.
 
+The live implementation now includes the published 30-second/1-hour participation feature geometry and its 3-sigma abnormal-volume screen. The study's fitted Random Forest is not transferred to Kraken. Directional flow cutoffs, feature weights, family scores and final alert ranking remain experimental until trained and evaluated with chronological Kraken Futures labels and an untouched holdout. The earlier weighted ten-indicator score is not a validated detector and must not be treated as one.
 
 ## Research-to-implementation protocol (operational specification)
 
