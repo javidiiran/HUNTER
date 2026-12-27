@@ -1,5 +1,5 @@
 from app.engine6_risk import RiskClassificationEngine
-from app.models import MarketSnapshot, ScanEvent
+from app.models import EngineResult, MarketSnapshot, ScanEvent
 
 
 def test_missing_market_depth_is_degraded_not_hard_blocked():
@@ -100,6 +100,30 @@ def test_pre_move_candidate_uses_activity_and_directional_orderflow_without_larg
     assert candidate is not None
     assert candidate["candidate_stage"] == "pre_move_pressure"
     assert candidate["direction"] == "up"
+
+
+def test_final_research_ranker_cannot_bypass_failed_price_entry_window():
+    source = _event("PF_ENTRY_REJECT", -0.01, -1, activity_ratio=3.0, flow=0.65, retrace=0.0)
+    results = [
+        EngineResult("activity", "PF_ENTRY_REJECT", 1000, "ready",
+                     source.evidence["activity"]["values"]),
+        EngineResult("order_flow", "PF_ENTRY_REJECT", 1000, "ready",
+                     source.evidence["order_flow"]["values"]),
+        EngineResult("derivatives", "PF_ENTRY_REJECT", 1000, "ready",
+                     source.evidence["derivatives"]["values"]),
+        EngineResult("gradual_move", "PF_ENTRY_REJECT", 1000, "ready",
+                     source.evidence["gradual_move"]["values"]),
+        EngineResult("risk", "PF_ENTRY_REJECT", 1000, "ready",
+                     {"data_quality_gate": "usable"}),
+    ]
+    snapshot = MarketSnapshot("PF_ENTRY_REJECT", 1000, price=100.0)
+    classified = RiskClassificationEngine().classify(snapshot, results)
+    assert classified.evidence["research_family_assessment"]["pump"]["eligible"] is True
+    assert classified.evidence["candidate_rejection_diagnostics"][0]["reason"] == (
+        "price_path_outside_entry_window"
+    )
+    assert classified.evidence["research_threshold_candidates"] == []
+    assert RiskClassificationEngine.rank_candidates([classified]) == []
 
 
 def test_no_candidate_without_directional_flow_before_price_expansion():
