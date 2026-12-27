@@ -469,3 +469,18 @@ def test_quiet_but_healthy_trade_subscription_is_not_a_hard_data_block():
     result = RiskClassificationEngine().evaluate(snapshot)
     assert result.values["data_quality_gate"] == "usable"
     assert "no_recent_trade_event" in result.values["risk_flags"]
+
+
+
+def test_missing_or_invalid_live_price_hard_blocks_signal_eligibility():
+    snapshot = MarketSnapshot(
+        "PF_NO_PRICE", 1000, price=None, bid=9.99, ask=10.01,
+        bid_depth=50000, ask_depth=50000,
+        source_status={
+            "trade_subscription": "subscribed", "trades": "ok",
+            "orderbook": "stream_ok_checksum_valid", "stream_status": "connected",
+        },
+    )
+    result = RiskClassificationEngine().evaluate(snapshot)
+    assert result.values["data_quality_gate"] == "blocked"
+    assert "price_missing_or_invalid" in result.values["risk_flags"]
