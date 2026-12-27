@@ -101,7 +101,23 @@ class MarketDataEngine:
         if instrument.get("tradeable") is not True: return False
         if instrument.get("isExpired") is True or instrument.get("expired") is True: return False
         if str(instrument.get("status","")).lower() in {"inactive","delisted","expired","suspended"}: return False
-        return not (isinstance(ticker,dict) and ticker.get("suspended") is True)
+        ticker = ticker if isinstance(ticker, dict) else {}
+        symbol = str(instrument.get("symbol") or ticker.get("symbol") or "").upper()
+        # This scanner targets perpetual crypto contracts only. PF_ is linear
+        # perpetual and PI_ is inverse perpetual; fixed-dated contracts, indices,
+        # and options must never enter the coin-discovery universe.
+        if not symbol.startswith(("PF_", "PI_")):
+            return False
+        tag = str(ticker.get("tag") or "").strip().lower()
+        if tag and tag != "perpetual":
+            return False
+        maturity = ticker.get("maturityTime")
+        try:
+            if maturity is not None and float(maturity) > 0:
+                return False
+        except (TypeError, ValueError):
+            return False
+        return ticker.get("suspended") is not True
 
     def _enrich(self,snapshot):
         errors=[]
