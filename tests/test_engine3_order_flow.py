@@ -168,3 +168,21 @@ def test_l2_depth_baseline_resets_after_checksum_failure_and_resync():
     assert recovered.values["order_book_imbalance"] > 0
     assert recovered.values["bid_depth_change_fraction"] is None
     assert recovered.values["ask_depth_change_fraction"] is None
+
+
+
+def test_l2_depth_baseline_resets_when_book_is_resnapshotted_in_same_session():
+    engine = OrderFlowEngine()
+    engine.evaluate(MarketSnapshot(
+        "PF_BOOK_GEN", 1000, price=100, bid_depth=100000, ask_depth=100000,
+        source_status={"orderbook": "stream_ok_checksum_valid",
+                       "stream_session_started_ms": 500, "book_generation": 1},
+    ))
+    recovered = engine.evaluate(MarketSnapshot(
+        "PF_BOOK_GEN", 2000, price=100, bid_depth=150000, ask_depth=50000,
+        source_status={"orderbook": "stream_ok_checksum_valid",
+                       "stream_session_started_ms": 500, "book_generation": 2},
+    ))
+    assert recovered.values["order_book_imbalance"] > 0
+    assert recovered.values["bid_depth_change_fraction"] is None
+    assert recovered.values["ask_depth_change_fraction"] is None
