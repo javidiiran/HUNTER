@@ -33,3 +33,13 @@ def test_btc_context_has_multi_horizon_regime_and_asset_dependency():
 def test_btc_context_is_unavailable_without_btc_snapshot():
     asset = _snapshot("PF_ALTUSD")
     assert build_btc_context(None, asset)["available"] is False
+
+
+
+def test_btc_context_does_not_calculate_one_hour_return_across_gaps():
+    btc = _snapshot("PF_XBTUSD", 1.0, count=160)
+    btc.candles = [row for i, row in enumerate(btc.candles) if i != 150]
+    asset = _snapshot("PF_ALTUSD", 1.8, count=160)
+    context = build_btc_context(btc, asset)
+    assert context["btc_return_1h"] is None
+  
