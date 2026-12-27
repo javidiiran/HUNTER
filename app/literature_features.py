@@ -179,7 +179,9 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
         rush_coverage = (
             earliest_trade_ms is not None
             and len(rows) >= size + 1
-            and earliest_trade_ms <= int(rows[-(size + 1)]["time"])
+            # The first prior chunk ends where the second prior chunk begins.
+            # A trade exactly at that boundary belongs to the second chunk.
+            and earliest_trade_ms < int(rows[-size]["time"])
         )
         result.update(_window_stats(rows, rush_volume, rush_count, size, prefix, rush_coverage))
         history_window = rows[-(size + 1):]
