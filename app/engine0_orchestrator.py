@@ -78,7 +78,7 @@ class Orchestrator:
         if not summaries:
             lines.append("هنوز نمونه‌ای از عبور آستانه‌ها ثبت نشده است.")
         for item in summaries:
-            lines.append("\\n<b>{} | آستانه {}</b>".format(
+            lines.append("\n<b>{} | آستانه {}</b>".format(
                 "PUMP" if item["direction"] == "up" else "DUMP", item["threshold_fingerprint"]))
             for horizon, metrics in item["horizons"].items():
                 n = metrics["matured"]
@@ -90,7 +90,7 @@ class Orchestrator:
                     metrics["target_10pct_hit_rate"] * 100,
                     metrics["average_max_favorable_excursion"] * 100,
                     metrics["average_max_adverse_excursion"] * 100))
-        return "\\n".join(lines)
+        return "\n".join(lines)
 
     def _handle_telegram_updates(self, timestamp_ms):
         if not self.notifier.enabled or not hasattr(self.notifier, "get_updates"):
