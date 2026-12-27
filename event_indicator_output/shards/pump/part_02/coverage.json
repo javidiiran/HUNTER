@@ -84,11 +84,6 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-11-30|PF_RIVERUSD|up|1796054400000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
     "2026-12-17|PF_SOXLUSD|up|1797516000000": {
       "status": "complete",
       "source": "event_checkpoint",
@@ -100,6 +95,11 @@
       "snapshots": 2
     },
     "2026-12-15|PF_STRKUSD|up|1797336000000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
+    "2026-11-30|PF_RIVERUSD|up|1796054400000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2

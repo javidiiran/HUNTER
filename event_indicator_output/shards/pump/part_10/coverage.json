@@ -54,16 +54,6 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-07|PF_PORTALUSD|up|1796666400000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
-    "2026-12-11|PF_PORTALUSD|up|1796958000000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
     "2026-12-11|PF_PONSUSD|up|1796994000000": {
       "status": "complete",
       "source": "event_checkpoint",
@@ -74,7 +64,12 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-19|PF_RIVERUSD|up|1797645600000": {
+    "2026-12-07|PF_PORTALUSD|up|1796666400000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
+    "2026-12-11|PF_PORTALUSD|up|1796958000000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
@@ -95,6 +90,11 @@
       "snapshots": 2
     },
     "2026-12-25|PF_SUPERUSD|up|1798174800000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
+    "2026-12-19|PF_RIVERUSD|up|1797645600000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2

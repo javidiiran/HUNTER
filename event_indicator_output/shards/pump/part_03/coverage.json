@@ -84,12 +84,12 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-12|PF_RIVERUSD|up|1797051600000": {
+    "2026-12-10|PF_SYNUSD|up|1796911200000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-10|PF_SYNUSD|up|1796911200000": {
+    "2026-12-12|PF_RIVERUSD|up|1797051600000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2

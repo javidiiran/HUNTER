@@ -94,11 +94,6 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-14|PF_RIVERUSD|down|1797235200000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
     "2026-12-05|PF_SANDUSD|down|1796421600000": {
       "status": "complete",
       "source": "event_checkpoint",
@@ -115,6 +110,11 @@
       "snapshots": 2
     },
     "2026-12-05|PF_SPKUSD|down|1796425200000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
+    "2026-12-14|PF_RIVERUSD|down|1797235200000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2

@@ -84,12 +84,12 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-05|PF_GPSUSD|down|1796421600000": {
+    "2026-12-05|PF_GOATUSD|down|1796472000000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-05|PF_GOATUSD|down|1796472000000": {
+    "2026-12-05|PF_GPSUSD|down|1796421600000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
@@ -124,17 +124,27 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-13|PF_PORTALUSD|down|1797152400000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
     "2026-12-05|PF_PONSUSD|down|1796421600000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
+    "2026-12-13|PF_PORTALUSD|down|1797152400000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
     "2026-12-05|PF_PYTHUSD|down|1796421600000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
+    "2026-12-03|PF_SOXSUSD|down|1796313600000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
+    "2026-12-05|PF_TAOUSD|down|1796425200000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
@@ -150,16 +160,6 @@
       "snapshots": 2
     },
     "2026-12-05|PF_RIVERUSD|down|1796421600000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
-    "2026-12-03|PF_SOXSUSD|down|1796313600000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
-    "2026-12-05|PF_TAOUSD|down|1796425200000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2

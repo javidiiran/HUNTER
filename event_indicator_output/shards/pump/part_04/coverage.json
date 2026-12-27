@@ -1,16 +1,16 @@
 {
   "status": "complete",
-  "qualifying_events_total": 17,
-  "pump_events_over_15pct": 17,
+  "qualifying_events_total": 16,
+  "pump_events_over_15pct": 16,
   "dump_events_over_15pct": 0,
-  "events_with_valid_two_snapshot_windows": 17,
+  "events_with_valid_two_snapshot_windows": 16,
   "events_incomplete_at_discovery": 0,
-  "pump_events_with_two_snapshots": 17,
+  "pump_events_with_two_snapshots": 16,
   "dump_events_with_two_snapshots": 0,
-  "events_reused_from_checkpoint": 17,
+  "events_reused_from_checkpoint": 16,
   "snapshots_per_event": 2,
-  "records_total": 34,
-  "records_completed": 34,
+  "records_total": 32,
+  "records_completed": 32,
   "events_skipped_after_5_attempts": 0,
   "snapshot_definitions": [
     "exactly 10 hours before main-move start",
@@ -49,12 +49,12 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-16|PF_CATIUSD|up|1797404400000": {
+    "2026-11-27|PF_CFGUSD|up|1795770000000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-11-27|PF_CFGUSD|up|1795770000000": {
+    "2026-12-16|PF_CATIUSD|up|1797404400000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
@@ -79,22 +79,17 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-11-28|PF_PORTALUSD|up|1795831200000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
     "2026-12-06|PF_PONSUSD|up|1796551200000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-03|PF_RIVERUSD|up|1796256000000": {
+    "2026-11-28|PF_PORTALUSD|up|1795831200000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-11-26|PF_SEIUSD|up|1795705200000": {
+    "2026-12-03|PF_RIVERUSD|up|1796256000000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2

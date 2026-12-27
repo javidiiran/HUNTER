@@ -49,12 +49,12 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-17|PF_COOKIEUSD|up|1797472800000": {
+    "2026-11-29|PF_CSPRUSD|up|1795953600000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-11-29|PF_CSPRUSD|up|1795953600000": {
+    "2026-12-17|PF_COOKIEUSD|up|1797472800000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
@@ -84,17 +84,17 @@
       "source": "event_checkpoint",
       "snapshots": 2
     },
-    "2026-12-20|PF_RIVERUSD|up|1797746400000": {
-      "status": "complete",
-      "source": "event_checkpoint",
-      "snapshots": 2
-    },
     "2026-12-16|PF_SOXLUSD|up|1797429600000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
     },
     "2026-12-01|PF_SYRUPUSD|up|1796148000000": {
+      "status": "complete",
+      "source": "event_checkpoint",
+      "snapshots": 2
+    },
+    "2026-12-20|PF_RIVERUSD|up|1797746400000": {
       "status": "complete",
       "source": "event_checkpoint",
       "snapshots": 2
