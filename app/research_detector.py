@@ -1,15 +1,15 @@
 """Research-derived, direction-separated early-pressure detector.
 
-This module deliberately avoids heuristic weighted scores. The primary numerical
-cutoff is the one-sided 3-sigma abnormality screen used by Fantazzini & Xiao
-(2023). Taker-flow fields are one correlated family: CVD and buy/sell-ratio
-deviations are never counted as independent confirmations.
+The published 3-sigma abnormal-participation screen is sourced to Fantazzini &
+Xiao (2023). The directional 3-sigma taker-flow threshold is a transparent
+statistical hypothesis applied to each contract's own rolling baseline; it is
+not claimed as a cutoff published by that paper and must be validated on Kraken.
 
-This is a candidate gate, not a probability model. It requires sufficient
-per-contract history and returns explicit missing/rejection reasons.
+CVD and buy/sell-ratio deviations are one correlated family, never two votes.
+Compression, absorption, price-path and derivatives are reported as contextual
+pattern stages and do not silently become extra independent confirmations.
 """
 from __future__ import annotations
-
 
 THREE_SIGMA = 3.0
 
@@ -23,7 +23,6 @@ def _participation(activity: dict) -> tuple[bool, list[str], dict]:
     volume = activity.get("literature_1h_volume_z")
     trades = activity.get("literature_1h_trades_z")
     rush = activity.get("literature_1h_rush_volume_z")
-
     if activity.get("literature_1h_volume_3sigma") is True and _number(volume) and volume >= THREE_SIGMA:
         evidence.append("volume_3sigma")
     if activity.get("literature_1h_trades_3sigma") is True and _number(trades) and trades >= THREE_SIGMA:
@@ -32,12 +31,9 @@ def _participation(activity: dict) -> tuple[bool, list[str], dict]:
             and activity.get("literature_1h_rush_volume_3sigma") is True
             and _number(rush) and rush >= THREE_SIGMA):
         evidence.append("rush_order_volume_3sigma")
-
     return bool(evidence), evidence, {
-        "threshold_sigma": THREE_SIGMA,
-        "volume_z": volume,
-        "trade_count_z": trades,
-        "rush_volume_z": rush,
+        "threshold_sigma": THREE_SIGMA, "volume_z": volume,
+        "trade_count_z": trades, "rush_volume_z": rush,
         "rush_coverage": activity.get("literature_1h_rush_trade_coverage") is True,
     }
 
@@ -48,17 +44,11 @@ def _directional_flow(flow: dict, direction: int) -> tuple[bool, dict]:
     cvd_z = flow.get("cvd_imbalance_robust_z")
     ratio_z = flow.get("buy_sell_ratio_robust_z")
     imbalance = flow.get("notional_imbalance")
-
-    # CVD imbalance and buy/sell ratio come from the same taker stream. Use the
-    # strongest available aligned deviation, but count the family only once.
     for name, value in (("cvd_imbalance", cvd_z), ("buy_sell_ratio", ratio_z)):
         if _number(value):
-            candidates.append((direction * float(value), name, float(value)))
+            candidates.append((direction * float(value), name))
     best = max(candidates, default=None, key=lambda item: item[0])
     signed_imbalance = direction * float(imbalance) if _number(imbalance) else None
-
-    # A z-score alone cannot create a directional vote: the current signed
-    # taker imbalance must point the same way.
     passed = bool(best and best[0] >= THREE_SIGMA
                   and signed_imbalance is not None and signed_imbalance > 0)
     return passed, {
@@ -75,13 +65,27 @@ def _directional_flow(flow: dict, direction: int) -> tuple[bool, dict]:
 class ResearchPatternDetector:
     """Produces independent Pump and Dump evidence gates from causal live features."""
 
-    def evaluate(self, activity: dict | None, flow: dict | None,\n                 path_metrics: dict | None = None, derivatives: dict | None = None) -> dict:
+    def evaluate(self, activity: dict | None, flow: dict | None,
+                 path_metrics: dict | None = None, derivatives: dict | None = None) -> dict:
         activity = activity if isinstance(activity, dict) else {}
         flow = flow if isinstance(flow, dict) else {}
+        path_metrics = path_metrics if isinstance(path_metrics, dict) else {}
+        derivatives = derivatives if isinstance(derivatives, dict) else {}
         participation_ok, participation_evidence, participation_details = _participation(activity)
         result = {}
         for direction, label in ((1, "pump"), (-1, "dump")):
             flow_ok, flow_details = _directional_flow(flow, direction)
+            absorption_key = "sell_pressure_absorption_proxy" if direction > 0 else "buy_pressure_absorption_proxy"
+            absorption = flow.get(absorption_key)
+            aligned_paths = [
+                item for item in path_metrics.values()
+                if isinstance(item, dict)
+                and _number(item.get("net_return"))
+                and _number(item.get("signed_persistence"))
+                and float(item["net_return"]) * direction > 0
+                and float(item["signed_persistence"]) * direction > 0
+            ]
+            oi_change = derivatives.get("open_interest_change_5m")
             missing = []
             if not participation_ok:
                 missing.append("published_1h_participation_anomaly_not_met_or_unavailable")
@@ -91,14 +95,32 @@ class ResearchPatternDetector:
                 "eligible": participation_ok and flow_ok,
                 "direction": label,
                 "independent_confirmations": int(participation_ok) + int(flow_ok),
-                "participation": {
-                    "passed": participation_ok,
-                    "evidence": participation_evidence,
-                    **participation_details,
-                },
+                "participation": {"passed": participation_ok,
+                                  "evidence": participation_evidence, **participation_details},
                 "directional_flow": {"passed": flow_ok, **flow_details},
+                "quiet_compression": {
+                    "available": activity.get("literature_compression_available") is True,
+                    "below_prior_7h_median": activity.get("literature_compression_below_prior_7h_median") is True,
+                    "ratio_to_prior_7h_median": activity.get("literature_compression_ratio"),
+                    "role": "contextual_pattern_not_mandatory_gate",
+                },
+                "absorption": {
+                    "proxy": absorption_key, "value": absorption,
+                    "observed": _number(absorption) and absorption > 0,
+                    "role": "contextual_pattern_not_mandatory_gate",
+                },
+                "price_confirmation": {
+                    "aligned_path_horizons": len(aligned_paths),
+                    "role": "path_gate_is_evaluated_separately",
+                },
+                "derivatives_context": {
+                    "open_interest_change_5m": oi_change,
+                    "open_interest_expanding": _number(oi_change) and oi_change > 0,
+                    "funding_rate": derivatives.get("funding_rate"),
+                    "role": "non_directional_corroboration_only",
+                },
                 "rejection_reasons": missing,
                 "score_type": "rule_based_research_evidence_gate_not_probability",
             }
-        result["method"] = "Fantazzini_Xiao_2023_30s_1h_3sigma_plus_directional_taker_flow_own_baseline_3sigma"
+        result["method"] = "published_30s_1h_participation_3sigma_plus_experimental_own_baseline_taker_flow_3sigma"
         return result
