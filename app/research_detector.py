@@ -91,7 +91,19 @@ class ResearchPatternDetector:
                 missing.append("published_1h_participation_anomaly_not_met_or_unavailable")
             if not flow_ok:
                 missing.append("directional_taker_flow_3sigma_not_met_or_unavailable")
+            compression_preceded = (
+                activity.get("literature_compression_available") is True
+                and activity.get("literature_compression_below_prior_7h_median") is True
+            )
+            stage = (
+                "prior_quiet_compression_then_abnormal_participation_and_directional_flow"
+                if participation_ok and flow_ok and compression_preceded
+                else "abnormal_participation_and_directional_flow"
+                if participation_ok and flow_ok
+                else "monitoring_incomplete_research_pattern"
+            )
             result[label] = {
+                "pattern_stage": stage,
                 "eligible": participation_ok and flow_ok,
                 "direction": label,
                 "independent_confirmations": int(participation_ok) + int(flow_ok),
