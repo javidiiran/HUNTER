@@ -190,3 +190,39 @@ def test_signal_message_displays_directional_historical_move_capacity():
     assert "ظرفیت تاریخی حرکت ۱۲ساعته: 85.0/۱۰۰" in message
     assert "صدک ۹۰ حرکت مساعد تاریخی: 14.00٪" in message
     assert "نرخ تاریخی لمس هدف ۱۰٪: 12.00٪" in message
+
+
+
+def test_signal_message_displays_all_six_research_family_readings():
+    message = TelegramNotifier.format_message({
+        "symbol": "PF_TEST", "direction": "up", "ranking_score": 90,
+        "research_families": {
+            "1_trade_flow": {"cvd_imbalance_robust_z": 3.4,
+                             "buy_sell_ratio_robust_z": 3.1,
+                             "directional_notional_imbalance": 0.6},
+            "2_abnormal_participation": {"volume_z": 3.5, "trade_count_z": 3.2,
+                                         "rush_volume_z": 3.1,
+                                         "median_recent_trade_notional": 2000,
+                                         "median_trade_notional_own_baseline": 1000},
+            "3_order_book_liquidity": {"direction_aligned_ofi": 12,
+                                       "order_book_imbalance": 0.4,
+                                       "opposing_depth_change_fraction": -0.2,
+                                       "spread_fraction": 0.001},
+            "4_volatility_compression": {"compression_ratio_to_prior_7h_median": 0.6,
+                                         "below_prior_7h_median": True},
+            "5_price_behavior": {"aligned_horizons": {"3h": {}},
+                                 "directional_confirmation": True},
+            "6_btc_and_derivatives_context": {
+                "btc": {"trend": "bullish", "return_1h": 0.01,
+                        "beta_12h": 1.2},
+                "derivatives": {"open_interest_change_5m": 0.03,
+                                "funding_rate": 0.0002,
+                                "direction_aligned_liquidation_share": 0.8},
+            },
+        },
+    }, 1_000_000)
+    assert "شش خانواده شاخص پژوهشی" in message
+    for label in ("۱ جریان معاملات", "۲ مشارکت غیرعادی", "۳ دفتر سفارش",
+                  "۴ فشردگی/نوسان", "۵ رفتار قیمت", "۶ BTC/مشتقات"):
+        assert label in message
+    assert "3.5" in message and "0.6" in message and "bullish" in message
