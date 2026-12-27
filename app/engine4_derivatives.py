@@ -7,7 +7,7 @@ class DerivativesEngine:
         self.change_threshold = float(change_threshold)
 
     @staticmethod
-    def _change(current, history, field, now_ms, window_ms):
+    def _change(current, history, field, now_ms, window_ms, fractional=True):
         if current is None:
             return None
         # Use the closest observation at or before the target horizon, but
@@ -25,7 +25,10 @@ class DerivativesEngine:
             return None
         reference = max(eligible, key=lambda row: row["timestamp_ms"])
         old = float(reference[field])
-        return (float(current) - old) / old if old > 0 else None
+        difference = float(current) - old
+        return difference / old if fractional and old > 0 else (
+            None if fractional else difference
+        )
 
     def evaluate(self, snapshot, history=None):
         history = history or []
@@ -39,7 +42,7 @@ class DerivativesEngine:
         }
         funding_changes = {
             label: self._change(snapshot.funding_rate, funding_rows, "funding_rate",
-                                snapshot.timestamp_ms, duration)
+                                snapshot.timestamp_ms, duration, fractional=False)
             for label, duration in windows.items()
         }
         # Compatibility fields must never substitute an arbitrary recent sample
