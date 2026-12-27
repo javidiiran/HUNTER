@@ -414,3 +414,20 @@ def test_research_threshold_crossing_alert_does_not_wait_for_price_path_or_move_
     assert candidate["price_path_available"] is False
     assert candidate["alert_trigger"] == "per_symbol_research_threshold_crossing"
     assert candidate["move_capacity_score"] is None
+
+
+
+def test_rank_candidates_keeps_pump_and_dump_threshold_crossings_for_same_contract():
+    event = ScanEvent(
+        symbol="PF_BOTH", timestamp_ms=1000, direction="undetermined",
+        event_class="monitoring", activity_score=None, flow_score=None,
+        derivatives_context={}, persistence_score=None, risk_score=0,
+        evidence={"research_threshold_candidates": [
+            {"eligible": True, "direction": "up", "ranking_score": 3.8},
+            {"eligible": True, "direction": "down", "ranking_score": 3.4},
+        ]},
+    )
+    candidates = RiskClassificationEngine.rank_candidates([event])
+    assert {(x["symbol"], x["direction"]) for x in candidates} == {
+        ("PF_BOTH", "up"), ("PF_BOTH", "down")
+    }
