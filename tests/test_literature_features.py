@@ -64,3 +64,27 @@ def test_seven_hour_sensitivity_window_requires_840_chunks():
     assert out["literature_7h_required_chunks"] == 840
     assert math.isclose(out["literature_hour_sin"] ** 2 +
                         out["literature_hour_cos"] ** 2, 1.0, abs_tol=1e-12)
+
+def test_quiet_compression_uses_current_hour_against_prior_seven_hour_median():
+    rows = []
+    price = 100.0
+    for i in range(960):
+        if i < 840:
+            price *= math.exp(0.001 if i % 2 == 0 else -0.001)
+        rows.append({
+            "time": i * 30_000, "resolution": "30s",
+            "open": price, "high": price, "low": price,
+            "close": price, "volume": 10.0, "trades": 5,
+        })
+    out = build_literature_features(rows, [], 960 * 30_000)
+    assert out["literature_compression_available"] is True
+    assert out["literature_compression_ratio"] == 0.0
+    assert out["literature_compression_below_prior_7h_median"] is True
+
+
+def test_quiet_compression_is_unavailable_when_any_30s_chunk_is_missing():
+    rows = _bars(960)
+    rows.pop(400)
+    out = build_literature_features(rows, [], 960 * 30_000)
+    assert out["literature_compression_available"] is False
+    assert out["literature_compression_ratio"] is None
