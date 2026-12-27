@@ -107,6 +107,34 @@ class Orchestrator:
                     metrics["average_max_adverse_excursion"] * 100))
         return "\n".join(lines)
 
+    def _format_recent_signal_results(self, limit=10):
+        signals = self.history.latest_research_signals(limit)
+        lines = ["<b>نتیجه هشدارهای ارسال‌شده</b>",
+                 "قیمت ورود و بازده‌ها فرضی‌اند؛ کارمزد و لغزش لحاظ نشده است."]
+        if not signals:
+            lines.append("هنوز سیگنال ارسال‌شده‌ای برای ارزیابی ثبت نشده است.")
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        for signal in signals:
+            local_time = datetime.fromtimestamp(
+                signal["timestamp_ms"] / 1000, tz=ZoneInfo("Asia/Tehran")
+            ).strftime("%m-%d %H:%M")
+            lines.append("\n<b>{} | {} | {}</b> | ورود: {}".format(
+                local_time, signal["symbol"],
+                "PUMP" if signal["direction"] == "up" else "DUMP",
+                signal["entry_price"]))
+            for horizon in ("3h", "6h", "12h"):
+                outcome = signal["outcomes"].get(horizon)
+                if not outcome:
+                    lines.append("{}: در انتظار قیمت آینده".format(horizon))
+                elif outcome.get("status") != "measured":
+                    lines.append("{}: داده آینده ناموجود".format(horizon))
+                else:
+                    lines.append("{}: بازده جهت‌دار {:+.2f}% | هدف ۱۰٪: {}".format(
+                        horizon, outcome["mark_to_market_return"] * 100,
+                        "بله" if outcome["target_10pct_hit"] else "خیر"))
+        return "\n".join(lines)
+
     def _handle_telegram_updates(self, timestamp_ms):
         if not self.notifier.enabled or not hasattr(self.notifier, "get_updates"):
             return
@@ -133,6 +161,8 @@ class Orchestrator:
                     self.notifier.send_report(self._format_hot_report(self._latest_hot, timestamp_ms))
                 elif command in ("عملکرد آستانه‌ها", "بازده پامپ دامپ", "/thresholds"):
                     self.notifier.send_report(self._format_threshold_outcomes())
+                elif command in ("نتایج هشدارها", "نتیجه سیگنال‌ها", "/signalresults"):
+                    self.notifier.send_report(self._format_recent_signal_results(10))
                 elif command in ("وضعیت کاشف", "/status"):
                     self.notifier.send_report(
                         "<b>وضعیت کاشف</b>\nتعداد ارزهای داغ در آخرین چرخه: {}\n"
