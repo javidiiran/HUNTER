@@ -108,3 +108,37 @@ def test_book_checksum_failure_clears_pre_gap_ofi_updates():
     }, "update")
     assert stream._book_valid["PF_GAPUSD"] is False
     assert len(stream._book_updates["PF_GAPUSD"]) == 0
+
+
+def test_healthy_stream_fills_quiet_chunks_for_contiguous_activity_windows():
+    import time
+    stream = KrakenMarketStream()
+    start = 1_800_000_000_000
+    stream.session_started_ms = start
+    stream._symbols = ["PF_QUIETUSD"]
+    stream._subscribed["trade"].add("PF_QUIETUSD")
+    stream._subscribed["book"].add("PF_QUIETUSD")
+    stream.last_heartbeat_ms = int(time.time() * 1000)
+    stream._record_trade({
+        "symbol": "PF_QUIETUSD", "timestamp": start + 1000,
+        "qty": 2, "price": 100, "side": "buy", "trade_id": 1,
+    })
+    now_ms = start + 120 * 30_000
+    bars = stream.candles("PF_QUIETUSD", "1m", now_ms=now_ms)
+    assert len(bars) == 60
+    assert bars[0]["volume"] == 2
+    assert all(row["volume"] == 0 for row in bars[1:])
+    assert bars[-1]["time"] + 60_000 <= now_ms
+
+
+def test_disconnected_stream_never_synthesizes_zero_trade_chunks():
+    stream = KrakenMarketStream()
+    start = 1_800_000_000_000
+    stream.session_started_ms = start
+    stream._record_trade({
+        "symbol": "PF_GAPUSD", "timestamp": start + 1000,
+        "qty": 2, "price": 100, "side": "buy", "trade_id": 1,
+    })
+    bars = stream.candles("PF_GAPUSD", "30s", now_ms=start + 120 * 30_000)
+    assert len(bars) == 1
+    assert bars[0]["volume"] == 2
