@@ -181,3 +181,18 @@ def test_missing_future_price_is_counted_as_unavailable_not_success(tmp_path):
     assert summary[0]["horizons"]["3h"]["unavailable"] == 1
     assert summary[0]["horizons"]["3h"]["measured"] == 0
     store.close()
+
+
+def test_latest_research_signals_returns_each_signal_with_saved_outcomes(tmp_path):
+    store = TemporaryHistoryStore(db_path=tmp_path / "latest.sqlite3", retention_seconds=46800)
+    candidate = {"symbol": "PF_LATEST", "direction": "up",
+                 "threshold_policy": {"flow": "aligned_3_robust_sigma"}}
+    first = store.record_research_threshold(candidate, 1000000, 100.0)
+    second = store.record_research_threshold(candidate, 1600000, 101.0)
+    latest = store.latest_research_signals(1)
+    assert len(latest) == 1
+    assert latest[0]["signal_id"] == second
+    assert latest[0]["entry_price"] == 101.0
+    assert latest[0]["direction"] == "up"
+    assert first != second
+    store.close()
