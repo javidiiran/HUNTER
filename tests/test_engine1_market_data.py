@@ -130,3 +130,48 @@ def test_engine1_refreshes_ticker_timestamp_after_deferred_enrichment():
     assert snapshots[0].timestamp_ms >= previous_timestamp
     assert snapshots[0].price == 50000
     assert snapshots[0].source_status["tickers_refreshed_after_enrichment"] is True
+
+
+
+def test_engine1_rest_enrichment_is_bounded_parallel_not_serial():
+    import threading
+    import time
+
+    class ConcurrentKraken(FakeKraken):
+        def __init__(self):
+            super().__init__()
+            self.active = 0
+            self.max_active = 0
+            self.lock = threading.Lock()
+
+        def instruments(self):
+            return {"instruments": [
+                {"symbol": f"PF_COIN{i}USD", "tradeable": True, "type": "flexible_futures"}
+                for i in range(8)
+            ]}
+
+        def tickers(self):
+            return {"tickers": [
+                {"symbol": f"PF_COIN{i}USD", "last": "100", "bid": "99.9",
+                 "ask": "100.1", "volumeQuote": str(100000 - i)}
+                for i in range(8)
+            ]}
+
+        def orderbook(self, symbol):
+            with self.lock:
+                self.active += 1
+                self.max_active = max(self.max_active, self.active)
+            try:
+                time.sleep(0.03)
+                return {"orderBook": {"bids": [[99, 10]], "asks": [[101, 10]]}}
+            finally:
+                with self.lock:
+                    self.active -= 1
+
+    client = ConcurrentKraken()
+    engine = MarketDataEngine(client, enrichment_limit=8, candle_resolutions=())
+    snapshots = engine.collect(enrich=False)
+    engine.enrich_snapshots(snapshots)
+    assert len(snapshots) == 8
+    assert 1 < client.max_active <= 8
+    assert all(x.source_status["rest_enrichment"] == "complete" for x in snapshots)

@@ -145,7 +145,12 @@ class ActivityAnomalyEngine:
     def evaluate(self, snapshot):
         main = self._measure(snapshot, self.resolution, self.baseline_bars, self.min_samples)
         micro = self._measure(snapshot, "30s", self.micro_baseline_bars, self.micro_min_samples)
-        long_micro = self._measure(snapshot, "30s", self.long_micro_baseline_bars, self.micro_min_samples)
+        # The explicitly labelled 7h sensitivity feature is unavailable until
+        # all 840 prior 30s chunks exist; never relabel a 20m warmup as seven hours.
+        long_micro = self._measure(
+            snapshot, "30s", self.long_micro_baseline_bars,
+            self.long_micro_baseline_bars,
+        )
         trade_features = self._trade_microstructure(snapshot)
         literature = build_literature_features(
             snapshot.candles, snapshot.trades, snapshot.timestamp_ms,

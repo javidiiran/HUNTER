@@ -2,6 +2,7 @@
 from __future__ import annotations
 import time
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 from app.models import MarketSnapshot
 from app.move_capability import build_move_capability_profile
 
@@ -157,7 +158,14 @@ class MarketDataEngine:
         selected = [snapshots[i] for i in indices]
         for snapshot in selected:
             snapshot.source_status["rest_enrichment"] = "in_progress"
-            self._enrich(snapshot)
+        # Each snapshot is independent. A small bounded pool prevents 40 symbols
+        # multiplied by four sequential REST timeouts from stalling scan cycles.
+        with ThreadPoolExecutor(
+            max_workers=min(8, len(selected)),
+            thread_name_prefix="kraken-rest-enrichment",
+        ) as executor:
+            list(executor.map(self._enrich, selected))
+        for snapshot in selected:
             snapshot.source_status["rest_enrichment"] = "complete"
         self._enrichment_cursor = (start + limit) % total
         selected_ids = {id(snapshot) for snapshot in selected}

@@ -136,3 +136,24 @@ def test_activity_rejects_stale_last_bar_even_when_sample_count_is_sufficient():
     ).evaluate(snapshot)
     assert result.status == "warming_up"
   
+
+
+def test_seven_hour_micro_baseline_is_unavailable_until_full_840_chunk_history():
+    engine = ActivityAnomalyEngine()
+    short_bars = [
+        {"time": i * 30_000, "open": 1, "high": 1, "low": 1,
+         "close": 1, "volume": 10 + i, "trades": 2, "resolution": "30s"}
+        for i in range(41)
+    ]
+    short = MarketSnapshot("PF_SHORT", 41 * 30_000, candles=short_bars)
+    assert engine._measure(short, "30s", 840, 840) is None
+
+    full_bars = [
+        {"time": i * 30_000, "open": 1, "high": 1, "low": 1,
+         "close": 1, "volume": 10 + (i % 5), "trades": 2, "resolution": "30s"}
+        for i in range(841)
+    ]
+    full = MarketSnapshot("PF_FULL", 841 * 30_000, candles=full_bars)
+    measured = engine._measure(full, "30s", 840, 840)
+    assert measured is not None
+    assert measured["baseline_samples"] == 840

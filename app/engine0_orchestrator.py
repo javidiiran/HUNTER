@@ -259,6 +259,25 @@ class Orchestrator:
             lines.append("در این چرخه موردی با شواهد کافی برای فهرست داغ وجود ندارد.")
         return "\n".join(lines)
 
+    def _ensure_telegram_menu(self):
+        if not self.notifier.enabled or self._telegram_menu_sent:
+            return
+        try:
+            if self.notifier.send_menu():
+                self._telegram_menu_sent = True
+                print({"telegram_menu": "sent"}, flush=True)
+        except Exception as exc:
+            print({"telegram_menu": "error",
+                   "error": f"{type(exc).__name__}:{exc}"}, flush=True)
+
+    @staticmethod
+    def _alert_candidates(ranked):
+        # The Telegram path must obey the same ten-contract basket shown to users.
+        return [
+            candidate for candidate in ranked
+            if candidate.get("eligible") and candidate.get("basket_member")
+        ]
+
     def run_once(self):
         prune_history=getattr(self.history,"prune_expired",None)
         if callable(prune_history):prune_history()
@@ -270,6 +289,7 @@ class Orchestrator:
         # never consume the scanner's initial market-history warmup.
         snapshots = self.market_engine.collect(enrich=False)
         self.stream.start([s.symbol for s in snapshots])
+        self._ensure_telegram_menu()
         # The first scan otherwise evaluates before the asynchronous socket has
         # delivered its initial trade/book snapshots.
         if not self._stream_startup_waited:
@@ -335,13 +355,6 @@ class Orchestrator:
             results=[activity_result,flow_result,
                 self.derivatives.evaluate(snapshot,prior),self.gradual.evaluate(snapshot),self.risk.evaluate(snapshot)]
             event=self.risk.classify(snapshot,results)
-            preliminary = event.evidence.get("continuation_candidate") or {}
-            if preliminary.get("eligible"):
-                profile = self.market_engine.move_capability_profile(
-                    snapshot.symbol, now_ms=snapshot.timestamp_ms
-                )
-                results[-1].values["move_capability_profile"] = profile
-                event = self.risk.classify(snapshot,results)
             self.history.save(snapshot)
             matured = getattr(self.history, "update_research_outcomes", lambda *args: [])(
                 snapshot.symbol, snapshot.timestamp_ms, snapshot.price)
@@ -440,9 +453,7 @@ class Orchestrator:
             "candidate_rejection_counts":dict(rejection_counts)}},flush=True)
         if self.notifier.enabled:
             cooldown_ms=max(0,int(getattr(self.settings,"telegram_alert_cooldown_seconds",21600)))*1000
-            for candidate in ranked:
-                if not candidate.get("eligible"):
-                    continue
+            for candidate in self._alert_candidates(ranked):
                 symbol=candidate.get("symbol");direction=candidate.get("direction")
                 if not symbol or direction not in ("up","down"):
                     continue

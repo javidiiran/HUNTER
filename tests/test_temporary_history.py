@@ -196,3 +196,31 @@ def test_latest_research_signals_returns_each_signal_with_saved_outcomes(tmp_pat
     assert latest[0]["direction"] == "up"
     assert first != second
     store.close()
+
+
+
+def test_daily_directional_leaders_survive_process_restart(tmp_path):
+    db_path = tmp_path / "daily.sqlite3"
+    store = TemporaryHistoryStore(db_path=db_path, retention_seconds=46800)
+    timestamp = int(time.time() * 1000)
+    local_date = store.save_ranking(timestamp, [
+        {"symbol": "PF_UP_A", "direction": "up", "ranking_score": 61.0},
+        {"symbol": "PF_UP_B", "direction": "up", "ranking_score": 72.0},
+        {"symbol": "PF_DOWN_A", "direction": "down", "ranking_score": 68.0},
+    ])
+    store.save_ranking(timestamp + 1000, [
+        {"symbol": "PF_UP_A", "direction": "up", "ranking_score": 75.0},
+        {"symbol": "PF_UP_B", "direction": "up", "ranking_score": 70.0},
+    ])
+    store.close()
+
+    restored = TemporaryHistoryStore(db_path=db_path, retention_seconds=46800)
+    leaders = restored.daily_leaders(local_date)
+    up = [x for x in leaders if x["direction"] == "up"]
+    down = [x for x in leaders if x["direction"] == "down"]
+    assert {x["symbol"]: x["daily_best_score"] for x in up} == {
+        "PF_UP_A": 75.0, "PF_UP_B": 72.0
+    }
+    assert len(down) == 1 and down[0]["symbol"] == "PF_DOWN_A"
+    assert all(x["daily_directional_rank"] >= 1 for x in leaders)
+    restored.close()

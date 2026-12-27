@@ -61,6 +61,12 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 threshold_fingerprint TEXT NOT NULL, thresholds TEXT NOT NULL,
                 payload TEXT NOT NULL, outcomes TEXT NOT NULL DEFAULT '{}'
             );
+            CREATE TABLE IF NOT EXISTS daily_leaders (
+                local_date TEXT NOT NULL, symbol TEXT NOT NULL, direction TEXT NOT NULL,
+                daily_best_score REAL NOT NULL, daily_best_timestamp_ms INTEGER NOT NULL,
+                payload TEXT NOT NULL,
+                PRIMARY KEY(local_date, symbol, direction)
+            );
         """)
         self._db.commit()
         self._restore()
@@ -358,6 +364,60 @@ class TemporaryHistoryStore(MemoryHistoryStore):
         )
         self._db.commit()
 
+    def save_ranking(self, timestamp_ms, candidates, timezone_name="Asia/Tehran"):
+        local_date = super().save_ranking(timestamp_ms, candidates, timezone_name)
+        for candidate in candidates:
+            symbol = candidate.get("symbol")
+            direction = candidate.get("direction")
+            score = candidate.get("ranking_score")
+            if not symbol or direction not in ("up", "down") or not isinstance(score, (int, float)):
+                continue
+            self._db.execute(
+                """
+                INSERT INTO daily_leaders
+                    (local_date, symbol, direction, daily_best_score, daily_best_timestamp_ms, payload)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(local_date, symbol, direction) DO UPDATE SET
+                    daily_best_score=excluded.daily_best_score,
+                    daily_best_timestamp_ms=excluded.daily_best_timestamp_ms,
+                    payload=excluded.payload
+                WHERE excluded.daily_best_score > daily_leaders.daily_best_score
+                """,
+                (local_date, str(symbol), direction, float(score), int(timestamp_ms),
+                 json.dumps(candidate, separators=(",", ":"))),
+            )
+        self._db.execute(
+            "DELETE FROM daily_leaders WHERE local_date NOT IN "
+            "(SELECT local_date FROM daily_leaders GROUP BY local_date "
+            "ORDER BY local_date DESC LIMIT 3)"
+        )
+        self._db.commit()
+        return local_date
+
+    def daily_leaders(self, local_date):
+        rows = self._db.execute(
+            "SELECT symbol, direction, daily_best_score, daily_best_timestamp_ms, payload "
+            "FROM daily_leaders WHERE local_date = ?",
+            (str(local_date),),
+        ).fetchall()
+        output = []
+        for direction in ("down", "up"):
+            group = sorted(
+                (row for row in rows if row[1] == direction),
+                key=lambda row: row[2], reverse=True,
+            )
+            for rank, (symbol, side, score, stamp, payload) in enumerate(group, 1):
+                output.append({
+                    **json.loads(payload),
+                    "symbol": symbol,
+                    "direction": side,
+                    "daily_best_score": float(score),
+                    "daily_best_timestamp_ms": int(stamp),
+                    "daily_directional_rank": rank,
+                    "top_ten_daily_leader": rank <= 10,
+                })
+        return output
+
     def prune_expired(self, now_ms=None):
         now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
         cutoff = now_ms - self.retention_ms
@@ -369,6 +429,11 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                          (now_ms - 30 * 24 * 60 * 60 * 1000,))
         self._db.execute("DELETE FROM alerts WHERE timestamp_ms < ?", (alert_cutoff,))
         self._db.execute("DELETE FROM alert_records WHERE timestamp_ms < ?", (alert_cutoff,))
+        self._db.execute(
+            "DELETE FROM daily_leaders WHERE local_date NOT IN "
+            "(SELECT local_date FROM daily_leaders GROUP BY local_date "
+            "ORDER BY local_date DESC LIMIT 3)"
+        )
         self._db.commit()
         for symbol, rows in list(self._snapshots.items()):
             self._snapshots[symbol] = type(rows)(
