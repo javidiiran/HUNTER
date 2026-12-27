@@ -134,3 +134,17 @@ def test_l2_depth_baseline_is_reset_after_stream_reconnect():
     assert result.values["order_book_imbalance"] < 0
     assert result.values["bid_depth_change_fraction"] is None
     assert result.values["ask_depth_change_fraction"] is None
+
+
+
+def test_checksum_valid_old_incrementals_do_not_emit_ofi_when_current_book_is_invalid():
+    snapshot = MarketSnapshot(
+        "PF_INVALID_NOW", 120000, price=100.0,
+        source_status={"orderbook": "stream_pending_or_checksum_invalid"},
+        book_updates=[{
+            "timestamp_ms": 119000, "bid_delta": 100.0,
+            "ask_delta": 0.0, "checksum_valid": True,
+        }],
+    )
+    result = OrderFlowEngine().evaluate(snapshot)
+    assert result.values["ofi"] is None
