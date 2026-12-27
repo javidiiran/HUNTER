@@ -148,12 +148,21 @@ class OrderFlowEngine:
 
         # L2 liquidity features are derived only from checksum-valid live book depth.
         # Depth changes are short-window proxies, not proof of spoofing or intent.
-        bid_depth = snapshot.bid_depth if isinstance(snapshot.bid_depth, (int, float)) and snapshot.bid_depth > 0 else None
-        ask_depth = snapshot.ask_depth if isinstance(snapshot.ask_depth, (int, float)) and snapshot.ask_depth > 0 else None
+        # Directional L2 features must come from the checksum-valid live stream,
+        # never from the unsequenced REST bootstrap snapshot.
+        live_book_valid = snapshot.source_status.get("orderbook") == "stream_ok_checksum_valid"
+        bid_depth = (snapshot.bid_depth if live_book_valid
+                     and isinstance(snapshot.bid_depth, (int, float)) and snapshot.bid_depth > 0 else None)
+        ask_depth = (snapshot.ask_depth if live_book_valid
+                     and isinstance(snapshot.ask_depth, (int, float)) and snapshot.ask_depth > 0 else None)
         depth_total = (float(bid_depth) + float(ask_depth)) if bid_depth is not None and ask_depth is not None else 0.0
         book_imbalance = ((float(bid_depth) - float(ask_depth)) / depth_total
                           if depth_total > 0 else None)
         book_state = self._book_baselines.get(snapshot.symbol)
+        session_started_ms = snapshot.source_status.get("stream_session_started_ms")
+        if (book_state and isinstance(session_started_ms, (int, float))
+                and book_state.get("timestamp_ms", 0) < int(session_started_ms)):
+            book_state = None
         bid_depth_change = ask_depth_change = None
         if book_state and bid_depth is not None and ask_depth is not None:
             old_bid, old_ask = book_state["bid_depth"], book_state["ask_depth"]
