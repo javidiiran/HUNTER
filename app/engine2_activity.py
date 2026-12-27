@@ -46,6 +46,15 @@ class ActivityAnomalyEngine:
         ], key=lambda c: c["time"])
         if len(bars) < min_samples + 1:
             return None
+        expected_last_start = (int(snapshot.timestamp_ms) // interval) * interval - interval
+        if int(bars[-1]["time"]) != expected_last_start:
+            return None
+        coverage = bars[-(min(len(bars), baseline_bars + 1)):]
+        if any(
+            int(b["time"]) - int(a["time"]) != interval
+            for a, b in zip(coverage, coverage[1:])
+        ):
+            return None
         current = bars[-1]
         hist = bars[-(baseline_bars + 1):-1]
         vols = [float(x.get("volume", 0)) for x in hist if float(x.get("volume", 0)) >= 0]
