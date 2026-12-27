@@ -58,3 +58,34 @@ def test_engine1_round_robin_enrichment_reaches_symbols_beyond_top_volume():
     third=engine.collect(enrich=True)
     third_enriched={x.symbol for x in third if x.source_status.get("rest_enrichment")=="complete"}
     assert first_enriched | second_enriched | third_enriched == {f"PF_{i}USD" for i in range(5)}
+
+
+
+def test_engine1_excludes_dated_futures_indices_and_non_perpetual_tags():
+    class Mixed(FakeKraken):
+        def instruments(self):
+            return {"instruments": [
+                {"symbol": "PF_BTCUSD", "tradeable": True},
+                {"symbol": "FF_BTCUSD_260327", "tradeable": True},
+                {"symbol": "IN_XBTUSD", "tradeable": True},
+                {"symbol": "PI_ETHUSD", "tradeable": True},
+            ]}
+        def tickers(self):
+            return {"tickers": [
+                {"symbol": "PF_BTCUSD", "tag": "perpetual", "maturityTime": 0,
+                 "last": "50000", "volumeQuote": "100000"},
+                {"symbol": "FF_BTCUSD_260327", "tag": "quarter", "maturityTime": 1800000000000,
+                 "last": "50000", "volumeQuote": "100000"},
+                {"symbol": "IN_XBTUSD", "tag": "index", "last": "50000", "volumeQuote": "100000"},
+                {"symbol": "PI_ETHUSD", "tag": "perpetual", "maturityTime": 0,
+                 "last": "3000", "volumeQuote": "100000"},
+            ]}
+    symbols = [x.symbol for x in MarketDataEngine(Mixed(), enrichment_limit=0).collect(enrich=False)]
+    assert symbols == ["PF_BTCUSD", "PI_ETHUSD"]
+
+
+def test_engine1_rejects_non_perpetual_tag_even_if_symbol_has_pf_prefix():
+    instrument = {"symbol": "PF_TESTUSD", "tradeable": True}
+    assert MarketDataEngine._is_tradeable(
+        instrument, {"symbol": "PF_TESTUSD", "tag": "month", "maturityTime": 1}
+    ) is False
