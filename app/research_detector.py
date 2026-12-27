@@ -30,7 +30,11 @@ def _participation(activity: dict) -> tuple[bool, list[str], dict]:
             and _number(rush) and rush >= THREE_SIGMA):
         evidence.append("rush_order_volume_3sigma")
     return bool(evidence), evidence, {
-        "threshold_sigma": THREE_SIGMA, "volume_z": volume,
+        "threshold_sigma": THREE_SIGMA, "volume_threshold_z": THREE_SIGMA,
+        "trade_count_threshold_z": THREE_SIGMA, "rush_volume_threshold_z": THREE_SIGMA,
+        "threshold_scope": "per_symbol_rolling_30s_chunks_previous_1h",
+        "threshold_source": "Fantazzini_Xiao_2023_feature_window_and_3sigma_abnormal_volume_screen",
+        "volume_z": volume,
         "trade_count_z": trades, "rush_volume_z": rush,
         "rush_coverage": activity.get("literature_1h_rush_trade_coverage") is True,
         "relative_volume_1m": activity.get("relative_volume"),
@@ -60,6 +64,11 @@ def _directional_flow(flow: dict, direction: int) -> tuple[bool, dict]:
                   and signed_imbalance is not None and signed_imbalance > 0)
     return passed, {
         "threshold_sigma": THREE_SIGMA,
+        "threshold_aligned_robust_z": THREE_SIGMA,
+        "threshold_notional_imbalance": 0.0,
+        "threshold_scope": "per_symbol_rolling_taker_flow_baseline",
+        "threshold_method": "direction_aligned_robust_z_from_own_baseline; positive_signed_notional_imbalance",
+        "threshold_source": "research_z_score_feature_method_plus_explicit_operational_3_robust_sigma_cutoff; not a paper-reported universal cutoff",
         "selected_metric": best[1] if best else None,
         "selected_aligned_z": best[0] if best else None,
         "cvd_imbalance_robust_z": cvd_z,
@@ -94,6 +103,9 @@ def _liquidity_family(flow: dict, direction: int, risk: dict | None = None) -> d
         "data_quality_gate": risk.get("data_quality_gate"),
         "risk_flags": risk.get("risk_flags", []),
         "directional_confirmation": aligned_ofi > 0 if aligned_ofi is not None else None,
+        "thresholds": {"direction_aligned_ofi": "> 0", "direction_aligned_book_imbalance": "> 0",
+                       "opposing_depth_change_fraction": "< 0",
+                       "method": "directional_sign_confirmation_only_no_published_universal_magnitude_cutoff"},
         "role": "independent_L2_confirmation_when_checksum_valid_OFI_is_available; depth/absorption_are_context",
     }
 
@@ -110,6 +122,8 @@ def _volatility_family(activity: dict, path_metrics: dict) -> dict:
         "status": "available" if available or realized else "unavailable",
         "compression_available": available,
         "compression_ratio_to_prior_7h_median": ratio,
+        "thresholds": {"compression_ratio_to_prior_7h_median": "<= 1.0",
+                       "method": "within_symbol_prior_seven_completed_hour_median"},
         "below_prior_7h_median": (
             activity.get("literature_compression_below_prior_7h_median") is True
             if available else None
@@ -139,6 +153,9 @@ def _price_family(path_metrics: dict, direction: int) -> dict:
         "status": "available" if path_metrics else "unavailable",
         "aligned_horizons": aligned,
         "directional_confirmation": bool(aligned),
+        "thresholds": {"direction_aligned_net_return": "> 0",
+                       "direction_aligned_signed_persistence": "> 0",
+                       "method": "directional_sign_only_no_published_universal_return_cutoff"},
         "role": "price_response_and_path_persistence; descriptive confirmation not forecast",
     }
 
@@ -184,6 +201,9 @@ def _market_family(btc_context: dict, derivatives: dict, direction: int) -> dict
         },
         "market_cap": {"status": "unavailable", "reason": "not supplied by the Kraken Futures live feed"},
         "social_buzz": {"status": "unavailable", "reason": "no social-data source is connected to this scanner"},
+        "thresholds": {"btc": "context_only_no_universal_directional_cutoff",
+                       "open_interest": "context_only_no_directional_cutoff",
+                       "funding": "context_only_no_directional_cutoff"},
         "role": "BTC_transmission_and_derivatives_context; OI/funding_are_not_directional_votes",
     }
 
@@ -273,10 +293,18 @@ class ResearchPatternDetector:
                 "derivatives_context": market["derivatives"],
                 "rejection_reasons": missing,
                 "score_type": "six_family_research_evidence_vector_not_probability",
+                "threshold_policy": {
+                    "participation": "per_symbol_3sigma_on_completed_30s_chunks_over_1h",
+                    "directional_flow": "per_symbol_direction_aligned_3_robust_sigma_plus_positive_signed_imbalance",
+                    "order_book": "directional_sign_confirmation_only",
+                    "compression": "per_symbol_ratio_at_or_below_prior_7h_median",
+                    "price": "directional_sign_and_persistence_confirmation_only",
+                    "btc_derivatives": "context_only_no_hard_gate",
+                },
             }
         result["family_order"] = [
             "1_trade_flow", "2_abnormal_participation", "3_order_book_liquidity",
             "4_volatility_compression", "5_price_behavior", "6_btc_and_derivatives_context",
         ]
-        result["method"] = "six_research_families; core_gate=published_30s_1h_participation_3sigma_plus_experimental_own_baseline_taker_flow_3sigma"
+        result["method"] = "six_research_families; 30s_1h_participation_3sigma_is_paper_screen; 3_robust_sigma_taker_flow_is_explicit_operational_cutoff_not_reported_paper_threshold"
         return result
