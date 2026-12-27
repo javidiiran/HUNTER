@@ -184,16 +184,16 @@ class Orchestrator:
             for item in group:
                 readings = item.get("indicator_readings", {})
                 deviation = item.get("own_baseline_deviation", {})
+                rank = item.get("basket_rank") or item.get("directional_watch_rank", "-")
+                state = "عبور از فیلترهای هشدار" if item.get("basket_qualified") else "پایش؛ هنوز واجد هشدار نیست"
                 lines.append(
-                    "{}. <code>{}</code> | ناهنجاری {}/100 | حجم {}x | تعداد معاملات {}x | "
-                    "Robust-Z {} | میانه اندازه معامله {}x | سهم معاملات درشت {} | جریان تیکر {} | CVD-Z {} | B/S-Z {} | VPIN-Z {} | حرکت قیمت {}%".format(
-                        item.get("directional_watch_rank", "-"), item.get("symbol", ""),
-                        item.get("abnormality_score", "-"),
-                        deviation.get("strongest_relative_activity", "-"),
+                    "{}. <code>{}</code> | امتیاز {}/100 | {} | حجم {}x | تعداد معاملات {}x | "
+                    "Robust-Z {} | جریان تیکر {} | CVD-Z {} | B/S-Z {} | VPIN-Z {} | حرکت قیمت {}%".format(
+                        rank, item.get("symbol", ""),
+                        item.get("abnormality_score", item.get("monitoring_score", "-")), state,
+                        deviation.get("strongest_relative_activity", readings.get("relative_volume_1m", "-")),
                         readings.get("relative_trade_count_1m", "-"),
                         deviation.get("strongest_robust_z", "-"),
-                        deviation.get("median_recent_trade_notional_vs_own_baseline", "-"),
-                        readings.get("rush_trade_notional_share_1m", "-"),
                         readings.get("taker_notional_imbalance", "-"),
                         readings.get("cvd_imbalance_robust_z", "-"),
                         readings.get("buy_sell_ratio_robust_z", "-"),
@@ -316,7 +316,17 @@ class Orchestrator:
                 "current_move_pct": candidate.get("initial_move_pct", 0.0),
                 "stage": "qualified_alert_candidate", "basket_qualified": True,
                 "basket_rank": candidate.get("basket_rank"),
+                "directional_watch_rank": candidate.get("basket_rank"),
+                "own_baseline_deviation": candidate.get("extreme_participation_gate", {}),
                 "family_scores": candidate.get("family_scores", {}),
+                "indicator_readings": {
+                    "relative_volume_1m": (candidate.get("indicator_readings") or {}).get("relative_volume"),
+                    "relative_trade_count_1m": (candidate.get("indicator_readings") or {}).get("relative_trade_count"),
+                    "taker_notional_imbalance": (candidate.get("indicator_readings") or {}).get("taker_notional_imbalance"),
+                    "cvd_imbalance_robust_z": None,
+                    "buy_sell_ratio_robust_z": None,
+                    "vpin_robust_z": candidate.get("vpin_robust_z"),
+                },
             })
         basket_symbols={x["symbol"] for x in basket}
         for item in monitoring:
