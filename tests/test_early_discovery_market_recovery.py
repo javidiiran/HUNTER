@@ -1,7 +1,7 @@
 from app.engine6_risk import RiskClassificationEngine
 
 
-def test_extreme_bullish_market_blocks_only_dump_direction():
+def test_extreme_bullish_market_is_context_not_hard_veto():
     allowed, reason = RiskClassificationEngine._market_regime_allows(
         {"available": True, "btc_trend_score": 0.80, "btc_trend": "bullish"}, 1
     )
@@ -9,15 +9,15 @@ def test_extreme_bullish_market_blocks_only_dump_direction():
     allowed, reason = RiskClassificationEngine._market_regime_allows(
         {"available": True, "btc_trend_score": 0.80, "btc_trend": "bullish"}, -1
     )
-    assert allowed is False
-    assert reason == "extremely_bullish_market_blocks_dump"
+    assert allowed is True
+    assert "context_only" in reason
 
 
-def test_extreme_bearish_market_blocks_only_pump_direction():
+def test_extreme_bearish_market_is_context_not_hard_veto():
     allowed, _ = RiskClassificationEngine._market_regime_allows(
         {"available": True, "btc_trend_score": -0.82, "btc_trend": "bearish"}, 1
     )
-    assert allowed is False
+    assert allowed is True
     allowed, _ = RiskClassificationEngine._market_regime_allows(
         {"available": True, "btc_trend_score": -0.82, "btc_trend": "bearish"}, -1
     )
