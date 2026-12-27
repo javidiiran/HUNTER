@@ -89,3 +89,15 @@ def test_engine1_rejects_non_perpetual_tag_even_if_symbol_has_pf_prefix():
     assert MarketDataEngine._is_tradeable(
         instrument, {"symbol": "PF_TESTUSD", "tag": "month", "maturityTime": 1}
     ) is False
+
+
+
+def test_engine1_falls_back_to_positive_mark_price_when_last_is_invalid():
+    class InvalidLast(FakeKraken):
+        def tickers(self):
+            return {"tickers": [{
+                "symbol": "PF_BTCUSD", "last": "0", "markPrice": "50001",
+                "bid": "50000", "ask": "50002", "volumeQuote": "123456",
+            }]}
+    snapshot = MarketDataEngine(InvalidLast(), enrichment_limit=0).collect(enrich=False)[0]
+    assert snapshot.price == 50001
