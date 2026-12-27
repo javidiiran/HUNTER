@@ -48,7 +48,7 @@ def test_activity_exposes_robust_anomaly_and_longer_30s_context():
     ).evaluate(snapshot)
     assert result.values["relative_volume_30s"] == 5.0
     assert result.values["relative_trade_count_30s"] == 4.5
-    assert result.values["relative_volume_30s_7h"] == 5.0
+    assert result.values["relative_volume_30s_7h"] is None  # 75m is not a complete 7h baseline
     assert result.values["volume_robust_z_30s"] is None or result.values["volume_robust_z_30s"] > 0
     assert result.values["baseline_design"].startswith("per_contract_median_and_MAD")
 
