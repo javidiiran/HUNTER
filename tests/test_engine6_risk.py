@@ -28,10 +28,12 @@ def _event(symbol, net, path_direction, activity_ratio=2.5, flow=None, retrace=0
                 "literature_1h_volume_z": 4.0,
                 "literature_1h_rush_volume_z": 4.0,
                 "literature_1h_trades_z": 4.0,
-                "literature_1h_volume_3sigma": True,
+                "literature_1h_volume_3sigma": activity_ratio is not None,
                 "literature_1h_rush_volume_3sigma": True,
                 "literature_1h_rush_trade_coverage": True}},
             "order_flow": {"values": {"notional_imbalance": flow,
+                "cvd_imbalance_robust_z": (3.5 * (1 if flow > 0 else -1)) if flow is not None else None,
+                "buy_sell_ratio_robust_z": (3.2 * (1 if flow > 0 else -1)) if flow is not None else None,
                 "ofi": (1 if path_direction > 0 else -1) if flow is not None else None}},
             "derivatives": {"values": {"open_interest_change_fraction": oi}},
         })
