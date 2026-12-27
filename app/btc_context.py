@@ -3,7 +3,7 @@
 All inputs use completed, timestamp-aligned Kraken Futures 5m candles.
 This module provides descriptive conditioning features, not a directional gate.
 """
-from math import log, sqrt
+from math import log, sqrt, isfinite
 
 
 def _returns(snapshot, resolution="5m"):
@@ -32,8 +32,17 @@ def _window_return(snapshot, bars):
     )
     if len(candles) < bars + 1:
         return None
-    start, end = float(candles[-bars-1]["close"]), float(candles[-1]["close"])
-    return end / start - 1.0 if start > 0 else None
+    window = candles[-(bars + 1):]
+    if any(
+        int(current["time"]) - int(previous["time"]) != 300000
+        for previous, current in zip(window, window[1:])
+    ):
+        return None
+    expected_last_start = (int(snapshot.timestamp_ms) // 300000) * 300000 - 300000
+    if int(window[-1]["time"]) != expected_last_start:
+        return None
+    start, end = float(window[0]["close"]), float(window[-1]["close"])
+    return end / start - 1.0 if start > 0 and isfinite(start) and isfinite(end) else None
 
 
 def _trend_label(r15, r1h, r4h):
