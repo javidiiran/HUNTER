@@ -312,7 +312,7 @@ def test_high_historical_move_capacity_is_a_rank_modifier_not_a_probability():
     candidate = engine._continuation_candidate(event)
     assert candidate is not None
     assert candidate["move_capacity_score"] == 0.90
-    assert candidate["score_type"] == "heuristic_evidence_rank_not_probability"
+    assert candidate["score_type"] == "max_standardized_anomaly_z_not_probability"
 
 
 def test_l2_liquidity_family_rewards_directional_book_imbalance_and_ask_pulling():
