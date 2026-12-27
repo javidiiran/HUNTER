@@ -287,7 +287,7 @@ def test_direction_aligned_flow_changes_own_baseline_score_not_price_move():
 
 
 
-def test_low_historical_pump_capacity_blocks_final_candidate_without_symbol_blacklist():
+def test_low_historical_pump_capacity_is_context_until_cutoff_is_calibrated():
     engine = RiskClassificationEngine()
     event = _event("PF_LTC_LIKE", 0.003, 1, activity_ratio=3.0, flow=0.65, retrace=0.0)
     event.evidence["risk"]["values"]["move_capability_profile"] = {
@@ -365,3 +365,12 @@ def test_rush_order_signal_is_ignored_when_full_trade_window_is_missing():
     }
     extreme, _ = RiskClassificationEngine._extreme_participation(values)
     assert extreme is False
+
+
+
+def test_extreme_btc_regime_is_context_not_an_unvalidated_directional_veto():
+    allowed, reason = RiskClassificationEngine._market_regime_allows(
+        {"available": True, "btc_trend": "bearish", "btc_trend_score": -0.95}, 1
+    )
+    assert allowed is True
+    assert "context_only" in reason
