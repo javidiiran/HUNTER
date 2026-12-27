@@ -138,8 +138,9 @@ class OrderFlowEngine:
                 vpin_change_5scans = vpin - prior_vpin[-5]
         if vpin is not None:
             vpin_history.append(vpin)
+        live_book_valid = snapshot.source_status.get("orderbook") == "stream_ok_checksum_valid"
         valid_updates=[
-            u for u in snapshot.book_updates
+            u for u in (snapshot.book_updates if live_book_valid else [])
             if u.get("checksum_valid") is True
             and isinstance(u.get("timestamp_ms"), (int, float))
             and snapshot.timestamp_ms - 60000 <= int(u["timestamp_ms"]) <= snapshot.timestamp_ms + 5000
@@ -150,7 +151,6 @@ class OrderFlowEngine:
         # Depth changes are short-window proxies, not proof of spoofing or intent.
         # Directional L2 features must come from the checksum-valid live stream,
         # never from the unsequenced REST bootstrap snapshot.
-        live_book_valid = snapshot.source_status.get("orderbook") == "stream_ok_checksum_valid"
         bid_depth = (snapshot.bid_depth if live_book_valid
                      and isinstance(snapshot.bid_depth, (int, float)) and snapshot.bid_depth > 0 else None)
         ask_depth = (snapshot.ask_depth if live_book_valid
