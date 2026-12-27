@@ -32,6 +32,7 @@ def test_live_trade_freshness_rejects_stale_or_future_trade():
 def test_order_flow_ignores_stale_book_imbalance_updates():
     snapshot = MarketSnapshot(
         symbol="PF_TESTUSD", timestamp_ms=1_000_000,
+        source_status={"orderbook": "stream_ok_checksum_valid"},
         book_updates=[
             {"timestamp_ms": 930_000, "bid_delta": 1000, "ask_delta": 0, "checksum_valid": True},
             {"timestamp_ms": 999_000, "bid_delta": 3, "ask_delta": 0, "checksum_valid": True},
