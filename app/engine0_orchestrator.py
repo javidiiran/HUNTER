@@ -32,6 +32,12 @@ class Orchestrator:
         self._telegram_update_offset=None
         self._telegram_menu_sent=False
     @staticmethod
+    def _select_btc_snapshot(snapshots):
+        return next((s for s in snapshots if s.symbol == "PF_XBTUSD"), None) or next(
+            (s for s in snapshots if s.symbol == "PI_XBTUSD"), None
+        )
+
+    @staticmethod
     def _mark_trade_freshness(snapshot, max_age_ms=120000, future_tolerance_ms=5000, now_ms=None):
         """Measure trade freshness against evaluation time, not the earlier REST snapshot time."""
         # REST enrichment may finish after snapshot creation; use evaluation time.
@@ -313,7 +319,7 @@ class Orchestrator:
                 snapshot.candles=[c for c in snapshot.candles if c.get("resolution")!=resolution]
                 snapshot.candles.extend({**c,"resolution":resolution} for c in merged.values())
             snapshot.candles.sort(key=lambda c:(c.get("resolution",""),c.get("time",0)))
-        btc=next((s for s in snapshots if s.symbol in ("PF_XBTUSD","PI_XBTUSD")),None)
+        btc=self._select_btc_snapshot(snapshots)
         volumes=sorted(s.quote_volume for s in snapshots if s.quote_volume is not None)
         for snapshot in snapshots:
             btc_context=build_btc_context(btc,snapshot)
