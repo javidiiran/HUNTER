@@ -309,6 +309,8 @@ class Orchestrator:
         # members of this basket can reach the Telegram signal path below.
         basket=[]
         for candidate in ranked:
+            if not candidate.get("basket_member"):
+                continue
             basket.append({
                 "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
                 "monitoring_score": candidate.get("ranking_score", 0.0),
@@ -359,7 +361,7 @@ class Orchestrator:
         if self.notifier.enabled:
             cooldown_ms=max(0,int(getattr(self.settings,"telegram_alert_cooldown_seconds",21600)))*1000
             for candidate in ranked:
-                if not candidate.get("eligible") or not candidate.get("basket_member"):
+                if not candidate.get("eligible"):
                     continue
                 symbol=candidate.get("symbol");direction=candidate.get("direction")
                 if not symbol or direction not in ("up","down"):
