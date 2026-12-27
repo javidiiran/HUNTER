@@ -173,6 +173,27 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
                 })
         if expanded:
             rows = expanded
+    expected_last_start = (int(as_of_ms) // CHUNK_MS) * CHUNK_MS - CHUNK_MS
+    if not rows or int(rows[-1]["time"]) != expected_last_start:
+        return {
+            "literature_status": "stale_current_chunk",
+            "literature_1h_complete": False,
+            "literature_7h_complete": False,
+            "literature_1h_coverage_chunks": min(len(rows), WINDOWS["1h"]),
+            "literature_1h_required_chunks": WINDOWS["1h"],
+            "literature_7h_coverage_chunks": min(len(rows), WINDOWS["7h"]),
+            "literature_7h_required_chunks": WINDOWS["7h"],
+            "literature_1h_volume_z": None,
+            "literature_1h_trades_z": None,
+            "literature_1h_rush_volume_z": None,
+            "literature_1h_volume_3sigma": False,
+            "literature_1h_trades_3sigma": False,
+            "literature_1h_rush_volume_3sigma": False,
+            "literature_1h_rush_trade_coverage": False,
+            "literature_compression_available": False,
+            "literature_compression_ratio": None,
+            "literature_compression_below_prior_7h_median": False,
+        }
     rush_volume, rush_count, earliest_trade_ms = _rush_orders(trades, as_of_ms)
     current = rows[-1]
     result = {
