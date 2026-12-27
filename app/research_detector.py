@@ -235,7 +235,11 @@ def _six_family_score(flow_ok: bool, flow_details: dict, participation_ok: bool,
         "trade_flow", "abnormal_participation", "order_book_liquidity",
         "volatility_compression", "price_behavior")
         if values[name] is not None and values[name] >= 0.50]
-    eligible = (score >= 50.0 and coverage >= 0.55 and len(confirmations) >= 2
+    # Both primary research gates are mandatory: published abnormal participation
+    # AND direction-aligned own-baseline taker flow. The six-family score may rank
+    # a candidate only after these two independent gates have passed.
+    eligible = (flow_ok and participation_ok
+                and score >= 50.0 and coverage >= 0.55 and len(confirmations) >= 2
                 and any(name in confirmations for name in ("trade_flow", "price_behavior")))
     return {
         "score": round(score, 2), "eligible": eligible,
@@ -249,6 +253,10 @@ def _six_family_score(flow_ok: bool, flow_details: dict, participation_ok: bool,
         "family_weights": weights,
         "minimum_score": 50.0, "minimum_evidence_coverage": 0.55,
         "minimum_independent_families": 2,
+        "mandatory_primary_gates": {
+            "abnormal_participation_3sigma": bool(participation_ok),
+            "direction_aligned_taker_flow_3_robust_sigma": bool(flow_ok),
+        },
         "threshold_class": "analytical_design_proposal_not_paper_reported_probability",
         "threshold_contract": {
             "flow_full_strength_aligned_robust_z": ">= 3.0 with positive signed notional imbalance",
