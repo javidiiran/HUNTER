@@ -40,3 +40,19 @@ def test_btc_context_prefers_pf_linear_contract_over_higher_ranked_pi():
     ]
     selected = Orchestrator._select_btc_snapshot(snapshots)
     assert selected.symbol == "PF_XBTUSD"
+
+
+
+def test_symbol_diagnostics_are_limited_to_references_and_candidates():
+    from types import SimpleNamespace
+
+    reference = SimpleNamespace(symbol="PF_XAUTUSD", evidence={})
+    ordinary = SimpleNamespace(symbol="PF_ORDINARY", evidence={
+        "continuation_candidate": {"eligible": False},
+    })
+    qualified = SimpleNamespace(symbol="PF_QUALIFIED", evidence={
+        "continuation_candidate": {"eligible": False},
+    })
+    assert Orchestrator._should_log_symbol_diagnostic(reference) is True
+    assert Orchestrator._should_log_symbol_diagnostic(ordinary) is False
+    assert Orchestrator._should_log_symbol_diagnostic(qualified, True) is True
