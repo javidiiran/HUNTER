@@ -160,6 +160,90 @@ def _price_family(path_metrics: dict, direction: int) -> dict:
     }
 
 
+def _clamp01(value):
+    return max(0.0, min(1.0, float(value)))
+
+
+def _six_family_score(flow_ok: bool, flow_details: dict, participation_ok: bool,
+                      participation_details: dict, liquidity: dict, volatility: dict,
+                      price: dict, market: dict, direction: int) -> dict:
+    """Evidence-weighted score; this is a ranking index, never a probability."""
+    aligned_flow = flow_details.get("selected_aligned_z")
+    signed_flow = flow_details.get("directional_notional_imbalance")
+    flow_score = (_clamp01(aligned_flow / 3.0)
+                  if _number(aligned_flow) and _number(signed_flow) and signed_flow > 0 else None)
+
+    activity_z = [participation_details.get(k) for k in ("volume_z", "trade_count_z", "rush_volume_z")]
+    activity_z = [float(x) for x in activity_z if _number(x) and float(x) > 0]
+    participation_score = _clamp01(max(activity_z) / 3.0) if activity_z else None
+
+    liquidity_parts = []
+    for key in ("direction_aligned_ofi", "direction_aligned_book_imbalance"):
+        value = liquidity.get(key)
+        if _number(value):
+            liquidity_parts.append(1.0 if value > 0 else 0.0)
+    depth = liquidity.get("opposing_depth_change_fraction")
+    if _number(depth):
+        liquidity_parts.append(_clamp01(-float(depth) / 0.30))
+    liquidity_score = (sum(liquidity_parts) / len(liquidity_parts)
+                       if liquidity_parts else None)
+
+    ratio = volatility.get("compression_ratio_to_prior_7h_median")
+    volatility_score = (_clamp01((1.0 - float(ratio)) / 0.30)
+                        if volatility.get("compression_available") and _number(ratio)
+                        else None)
+
+    aligned_paths = price.get("aligned_horizons") or {}
+    path_scores = []
+    for item in aligned_paths.values():
+        net = item.get("net_return")
+        persistence = item.get("signed_persistence")
+        if _number(net) and _number(persistence):
+            path_scores.append(0.5 * _clamp01(direction * float(net) / 0.02)
+                               + 0.5 * _clamp01(direction * float(persistence)))
+    price_score = max(path_scores) if path_scores else None
+
+    btc = market.get("btc") or {}
+    residual = btc.get("relative_strength_residual_1h")
+    market_score = (_clamp01(direction * float(residual) / 0.01)
+                    if _number(residual) else None)
+
+    # Evidence-tier weights: trade flow and participation lead; price and
+    # liquidity corroborate; compression and BTC context are lower-weight modifiers.
+    weights = {
+        "trade_flow": 0.30, "abnormal_participation": 0.25,
+        "order_book_liquidity": 0.15, "volatility_compression": 0.10,
+        "price_behavior": 0.15, "btc_derivatives_context": 0.05,
+    }
+    values = {
+        "trade_flow": flow_score, "abnormal_participation": participation_score,
+        "order_book_liquidity": liquidity_score, "volatility_compression": volatility_score,
+        "price_behavior": price_score, "btc_derivatives_context": market_score,
+    }
+    available = [(name, value, weights[name]) for name, value in values.items()
+                 if value is not None]
+    denominator = sum(weight for _, _, weight in available)
+    score = (100.0 * sum(value * weight for _, value, weight in available) / denominator
+             if denominator else 0.0)
+    # BTC context can modify ranking but cannot count as a coin-specific confirmation.
+    confirmations = [name for name in (
+        "trade_flow", "abnormal_participation", "order_book_liquidity",
+        "volatility_compression", "price_behavior")
+        if values[name] is not None and values[name] >= 0.50]
+    eligible = (score >= 60.0 and len(confirmations) >= 2
+                and any(name in confirmations for name in ("trade_flow", "price_behavior")))
+    return {
+        "score": round(score, 2), "eligible": eligible,
+        "available_families": [name for name, _, _ in available],
+        "confirming_families": confirmations,
+        "family_scores": {name: round(value, 4) if value is not None else None
+                          for name, value in values.items()},
+        "family_weights": weights,
+        "minimum_score": 60.0, "minimum_independent_families": 2,
+        "threshold_class": "analytical_design_proposal_not_paper_reported_probability",
+    }
+
+
 def _market_family(btc_context: dict, derivatives: dict, direction: int) -> dict:
     btc = btc_context if isinstance(btc_context, dict) else {}
     deriv = derivatives if isinstance(derivatives, dict) else {}
@@ -265,12 +349,17 @@ class ResearchPatternDetector:
             l2_vote = liquidity.get("directional_confirmation") is True
             price_vote = price.get("directional_confirmation") is True
             confirmations = int(flow_ok) + int(participation_ok) + int(l2_vote) + int(price_vote)
+            decision = _six_family_score(
+                flow_ok, flow_details, participation_ok, participation_details,
+                liquidity, volatility, price, market, direction
+            )
             result[label] = {
                 "pattern_stage": stage,
-                "eligible": participation_ok and flow_ok,
+                "eligible": decision["eligible"],
                 "direction": label,
                 "independent_confirmations": confirmations,
-                "required_core_families": ["1_trade_flow", "2_abnormal_participation"],
+                "required_core_families": [],
+                "decision_score": decision,
                 "families": families,
                 # Stable compatibility aliases consumed by the existing ranker.
                 "participation": {
@@ -292,13 +381,13 @@ class ResearchPatternDetector:
                 "price_confirmation": price,
                 "derivatives_context": market["derivatives"],
                 "rejection_reasons": missing,
-                "score_type": "six_family_research_evidence_vector_not_probability",
+                "score_type": "six_family_weighted_evidence_index_not_probability",
                 "threshold_policy": {
                     "participation": "per_symbol_3sigma_on_completed_30s_chunks_over_1h",
-                    "directional_flow": "per_symbol_direction_aligned_3_robust_sigma_plus_positive_signed_imbalance",
-                    "order_book": "directional_sign_confirmation_only",
-                    "compression": "per_symbol_ratio_at_or_below_prior_7h_median",
-                    "price": "directional_sign_and_persistence_confirmation_only",
+                    "directional_flow": "continuous_direction_aligned_own_baseline_robust_z_score; 3 robust sigma is full-strength reference, not a mandatory gate",
+                    "order_book": "directional sign plus opposing-depth withdrawal scaled to 30%; analytical threshold",
+                    "compression": "per_symbol_ratio; <=0.70 is full-strength compression evidence, 0.70-1.00 scales continuously",
+                    "price": "directional return scaled to 2% and directional persistence; analytical threshold",
                     "btc_derivatives": "context_only_no_hard_gate",
                 },
             }
@@ -306,5 +395,5 @@ class ResearchPatternDetector:
             "1_trade_flow", "2_abnormal_participation", "3_order_book_liquidity",
             "4_volatility_compression", "5_price_behavior", "6_btc_and_derivatives_context",
         ]
-        result["method"] = "six_research_families; 30s_1h_participation_3sigma_is_paper_screen; 3_robust_sigma_taker_flow_is_explicit_operational_cutoff_not_reported_paper_threshold"
+        result["method"] = "six_family_weighted_evidence_index; paper_reported_3sigma_is_full_strength_reference; additional thresholds are explicit analytical design proposals; score_is_not_probability"
         return result
