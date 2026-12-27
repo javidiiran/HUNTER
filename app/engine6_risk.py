@@ -91,34 +91,32 @@ class RiskClassificationEngine:
 
     @classmethod
     def _extreme_participation(cls, values):
-        """Require a genuinely unusual participation burst, not a mild drift."""
-        ratios = [values.get(k) for k in (
-            "relative_volume", "relative_trade_count", "relative_volume_30s",
-            "relative_trade_count_30s", "relative_volume_30s_7h",
-            "relative_trade_count_30s_7h")]
-        ratios = [float(x) for x in ratios if isinstance(x, (int, float)) and x > 0]
-        robust = [values.get(k) for k in (
-            "volume_robust_z_30s", "trade_count_robust_z_30s",
-            "volume_robust_z_30s_7h", "trade_count_robust_z_30s_7h")]
-        robust = [float(x) for x in robust if isinstance(x, (int, float))]
-        rush = values.get("rush_trade_share_1m")
-        rush_notional = values.get("rush_trade_notional_share_1m")
-        strongest_ratio = max(ratios) if ratios else None
-        strongest_z = max(robust) if robust else None
-        # Extreme if a participation measure is >=2.5x its own baseline,
-        # or >=1.8x with a robust >=3 MAD-standardized shock.
-        extreme = bool(
-            (strongest_ratio is not None and strongest_ratio >= 2.5)
-            or (strongest_ratio is not None and strongest_ratio >= 1.8
-                and strongest_z is not None and strongest_z >= 3.0)
-            or ((isinstance(rush, (int, float)) and rush >= 0.15
-                 or isinstance(rush_notional, (int, float)) and rush_notional >= 0.35)
-                and strongest_ratio is not None and strongest_ratio >= 2.0)
+        """Use the published 3-sigma abnormal-volume screen on 30s/1h features.
+
+        No fixed x-times baseline or rush-share percentage is substituted when
+        the research feature is unavailable. Rush-order evidence is accepted
+        only when the full rolling-window trade buffer is present.
+        """
+        volume_z = values.get("literature_1h_volume_z")
+        rush_z = values.get("literature_1h_rush_volume_z")
+        volume_flag = values.get("literature_1h_volume_3sigma") is True
+        rush_flag = (
+            values.get("literature_1h_rush_trade_coverage") is True
+            and values.get("literature_1h_rush_volume_3sigma") is True
         )
-        return extreme, {"strongest_relative_activity": strongest_ratio,
-                         "strongest_robust_z": strongest_z,
-                         "rush_trade_share_1m": rush,
-                         "rush_trade_notional_share_1m": rush_notional}
+        extreme = bool(volume_flag or rush_flag)
+        return extreme, {
+            "method": "Fantazzini_Xiao_2023_30s_chunks_1h_moving_window_3sigma_volume_screen",
+            "threshold_sigma": 3.0,
+            "volume_z_1h": volume_z,
+            "rush_volume_z_1h": rush_z,
+            "trade_count_z_1h": values.get("literature_1h_trades_z"),
+            "volume_3sigma": volume_flag,
+            "rush_volume_3sigma": rush_flag,
+            "rush_trade_coverage": values.get("literature_1h_rush_trade_coverage", False),
+            "legacy_relative_activity": values.get("relative_volume"),
+            "legacy_robust_z": values.get("volume_robust_z"),
+        }
 
     @classmethod
     def _flow_family(cls, values, direction):
