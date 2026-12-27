@@ -164,8 +164,8 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
     compression = {"literature_compression_available": False,
                    "literature_compression_ratio": None,
                    "literature_compression_below_prior_7h_median": False}
-    if len(rows) >= 960:
-        window = rows[-960:]
+    if len(rows) >= 961:
+        window = rows[-961:-1]
         contiguous = all(
             int(b["time"]) - int(a["time"]) == CHUNK_MS
             for a, b in zip(window, window[1:])
