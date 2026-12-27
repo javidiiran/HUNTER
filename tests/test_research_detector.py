@@ -125,3 +125,27 @@ def test_missing_sixth_family_inputs_are_reported_unavailable_not_zero():
     assert families["3_order_book_liquidity"]["status"] == "unavailable"
     assert families["4_volatility_compression"]["status"] == "unavailable"
     assert families["6_btc_and_derivatives_context"]["status"] == "unavailable"
+
+
+def test_numeric_threshold_contract_is_exposed_for_each_symbol_and_direction():
+    result = ResearchPatternDetector().evaluate(
+        {"literature_1h_volume_z": 3.4, "literature_1h_volume_3sigma": True,
+         "literature_1h_trades_z": 2.1, "literature_1h_rush_trade_coverage": False},
+        {"cvd_imbalance_robust_z": 3.6, "buy_sell_ratio_robust_z": 2.7,
+         "notional_imbalance": 0.31, "ofi": 0.2,
+         "order_book_imbalance": 0.1, "ask_depth_change_fraction": -0.08},
+        {"3h": {"net_return": 0.001, "signed_persistence": 0.2,
+               "path_efficiency": 0.1}},
+    )
+    pump = result["pump"]
+    dump = result["dump"]
+    assert pump["eligible"] is True
+    assert dump["eligible"] is False
+    assert pump["families"]["1_trade_flow"]["threshold_aligned_robust_z"] == 3.0
+    assert pump["families"]["2_abnormal_participation"]["volume_threshold_z"] == 3.0
+    assert pump["families"]["2_abnormal_participation"]["trade_count_threshold_z"] == 3.0
+    assert pump["families"]["3_order_book_liquidity"]["thresholds"]["direction_aligned_ofi"] == "> 0"
+    assert pump["families"]["4_volatility_compression"]["thresholds"]["compression_ratio_to_prior_7h_median"] == "<= 1.0"
+    assert pump["families"]["5_price_behavior"]["thresholds"]["direction_aligned_net_return"] == "> 0"
+    assert "not_reported_paper_threshold" in result["method"]
+    assert dump["threshold_policy"]["directional_flow"].startswith("per_symbol")
