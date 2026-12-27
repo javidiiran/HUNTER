@@ -92,3 +92,35 @@ def test_quiet_compression_is_unavailable_when_any_30s_chunk_is_missing():
     out = build_literature_features(rows, [], 962 * 30_000)
     assert out["literature_compression_available"] is False
     assert out["literature_compression_ratio"] is None
+
+
+
+def test_healthy_stream_fills_no_trade_chunks_before_calculating_one_hour_zscore():
+    bars = _bars(121, last_volume=100.0, last_trades=50)
+    bars.pop(60)
+    out = build_literature_features(
+        bars, [], 121 * 30_000, feed_continuous=True,
+        session_started_ms=0,
+    )
+    assert out["literature_1h_complete"] is True
+    assert out["literature_1h_coverage_chunks"] == 120
+    assert out["literature_1h_volume_z"] is not None
+    assert out["literature_1h_volume_z"] > 3.0
+
+
+def test_disconnected_feed_does_not_turn_missing_chunks_into_zero_activity():
+    bars = _bars(121, last_volume=100.0, last_trades=50)
+    bars.pop(60)
+    out = build_literature_features(bars, [], 121 * 30_000)
+    assert out["literature_1h_complete"] is False
+    assert out["literature_1h_volume_z"] is None
+
+
+def test_reconnected_session_does_not_reuse_pre_disconnect_chunks():
+    bars = _bars(200)
+    out = build_literature_features(
+        bars, [], 200 * 30_000, feed_continuous=True,
+        session_started_ms=100 * 30_000,
+    )
+    assert out["literature_1h_complete"] is False
+    assert out["literature_1h_coverage_chunks"] == 100
