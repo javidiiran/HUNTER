@@ -399,3 +399,16 @@ def test_live_candidate_contains_six_family_evidence_vector():
     assert len(candidate["research_families"]) == 6
     assert "5_price_behavior" in candidate["research_families"]
     assert "6_btc_and_derivatives_context" in candidate["research_families"]
+
+
+def test_research_threshold_crossing_alert_does_not_wait_for_price_path_or_move_profile():
+    engine = RiskClassificationEngine()
+    event = _event("PF_PRE_EXPLOSION", 0.0, 1, activity_ratio=3.0, flow=0.65)
+    event.evidence["gradual_move"]["values"]["path_metrics"] = {}
+    candidate = engine._continuation_candidate(event)
+    assert candidate is not None
+    assert candidate["eligible"] is True
+    assert candidate["candidate_stage"] == "pre_move_pressure"
+    assert candidate["price_path_available"] is False
+    assert candidate["alert_trigger"] == "per_symbol_research_threshold_crossing"
+    assert candidate["move_capacity_score"] is None
