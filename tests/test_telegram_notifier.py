@@ -226,3 +226,49 @@ def test_signal_message_displays_all_six_research_family_readings():
                   "۴ فشردگی/نوسان", "۵ رفتار قیمت", "۶ BTC/مشتقات"):
         assert label in message
     assert "3.5" in message and "0.6" in message and "bullish" in message
+
+
+def test_selected_coin_report_shows_both_engine_results():
+    candidate = {
+        "symbol": "PF_TEST",
+        "direction": "up",
+        "ranking_score": 77.0,
+        "engine_reports": {
+            "data_collection": {
+                "data_quality_gate": "usable",
+                "activity_status": "ready",
+                "flow_status": "ready",
+                "derivatives_status": "partial",
+                "price_path_status": "ready",
+            },
+            "coin_discovery": {
+                "status": "qualified",
+                "score": 77.0,
+                "independent_confirmations": 2,
+                "evidence_coverage": 0.8,
+                "pattern_stage": "six_family_evidence_qualified",
+            },
+        },
+    }
+    lines = TelegramNotifier._engine_report_lines(candidate)
+    message = TelegramNotifier.format_message(candidate, 1_000_000)
+    assert any("موتور اول — جمع‌آوری داده" in line for line in lines)
+    assert any("موتور دوم — کاشف" in line for line in lines)
+    assert "قابل استفاده" in message
+    assert "تأییدشده برای هشدار" in message
+    assert "PF_TEST" in message
+
+
+def test_selected_coin_report_marks_discovery_watchlist_without_claiming_qualification():
+    lines = TelegramNotifier._engine_report_lines({
+        "engine_reports": {
+            "data_collection": {"data_quality_gate": "degraded"},
+            "coin_discovery": {
+                "status": "monitoring",
+                "score": 31.5,
+                "rejection_reasons": ["missing_directional_flow_confirmation"],
+            },
+        },
+    })
+    assert any("هنوز واجد هشدار نیست" in line for line in lines)
+    assert any("missing_directional_flow_confirmation" in line for line in lines)
