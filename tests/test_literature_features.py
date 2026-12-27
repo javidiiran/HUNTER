@@ -110,7 +110,7 @@ def test_healthy_stream_fills_no_trade_chunks_before_calculating_one_hour_zscore
 
 def test_rush_trade_coverage_requires_the_entire_prior_hour_buffer():
     bars = _bars(121)
-    trades = [{"timestamp_ms": 30_001, "qty": 1.0}]
+    trades = [{"timestamp_ms": 30_000, "qty": 1.0}]
     out = build_literature_features(bars, trades, 121 * 30_000)
     assert out["literature_1h_complete"] is True
     assert out["literature_1h_rush_trade_coverage"] is False
