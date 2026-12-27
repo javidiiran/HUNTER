@@ -9,22 +9,6 @@ def test_missing_market_depth_is_degraded_not_hard_blocked():
     assert r.values["data_quality_gate"] == "degraded"
 
 
-def test_subscribed_quiet_market_is_degraded_but_not_hard_blocked():
-    snapshot = MarketSnapshot(
-        "PF_QUIETUSD", 1000, price=10, bid=9.99, ask=10.01,
-        bid_depth=50000, ask_depth=50000,
-        source_status={
-            "trades": "subscribed_no_recent_trade",
-            "trade_subscription": "subscribed",
-            "orderbook": "stream_ok_checksum_valid",
-            "stream_status": "connected",
-        },
-    )
-    result = RiskClassificationEngine().evaluate(snapshot)
-    assert "no_recent_trade_event" in result.values["risk_flags"]
-    assert result.values["data_quality_gate"] == "degraded"
-
-
 def _event(symbol, net, path_direction, activity_ratio=2.5, flow=None, retrace=0.02, oi=0.04):
     return ScanEvent(
         symbol=symbol, timestamp_ms=1000, direction="undetermined",
@@ -483,8 +467,9 @@ def test_quiet_but_healthy_trade_subscription_is_not_a_hard_data_block():
         bid_depth=50000, ask_depth=50000,
     )
     result = RiskClassificationEngine().evaluate(snapshot)
-    assert result.values["data_quality_gate"] == "usable"
+    assert result.values["data_quality_gate"] == "degraded"
     assert "no_recent_trade_event" in result.values["risk_flags"]
+    assert result.values["data_quality_gate"] != "blocked"
 
 
 
