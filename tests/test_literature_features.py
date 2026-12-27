@@ -76,7 +76,7 @@ def test_quiet_compression_uses_current_hour_against_prior_seven_hour_median():
             "open": price, "high": price, "low": price,
             "close": price, "volume": 10.0, "trades": 5,
         })
-    out = build_literature_features(rows, [], 960 * 30_000)
+    rows.append({"time": 960 * 30_000, "resolution": "30s",\n                 "open": price * 1.05, "high": price * 1.05,\n                 "low": price * 1.05, "close": price * 1.05,\n                 "volume": 500.0, "trades": 100})\n    out = build_literature_features(rows, [], 961 * 30_000)
     assert out["literature_compression_available"] is True
     assert out["literature_compression_ratio"] == 0.0
     assert out["literature_compression_below_prior_7h_median"] is True
