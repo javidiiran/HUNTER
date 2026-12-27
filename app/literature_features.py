@@ -119,8 +119,25 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
     unique = {int(x["time"]): x for x in rows}
     rows = [unique[k] for k in sorted(unique)]
     if not rows:
-        return {"literature_status": "warming_up", "literature_complete_1h": False,
-                "literature_complete_7h": False}
+        return {
+            "literature_status": "warming_up",
+            "literature_1h_complete": False,
+            "literature_7h_complete": False,
+            "literature_1h_coverage_chunks": 0,
+            "literature_1h_required_chunks": WINDOWS["1h"],
+            "literature_7h_coverage_chunks": 0,
+            "literature_7h_required_chunks": WINDOWS["7h"],
+            "literature_1h_volume_z": None,
+            "literature_1h_trades_z": None,
+            "literature_1h_rush_volume_z": None,
+            "literature_1h_volume_3sigma": False,
+            "literature_1h_trades_3sigma": False,
+            "literature_1h_rush_volume_3sigma": False,
+            "literature_1h_rush_trade_coverage": False,
+            "literature_compression_available": False,
+            "literature_compression_ratio": None,
+            "literature_compression_below_prior_7h_median": False,
+        }
     # The trade channel emits bars only when a trade occurs. During a verified,
     # uninterrupted session, materialize empty 30s intervals as zero activity.
     # This gives the 3-sigma baseline its true time denominator rather than
