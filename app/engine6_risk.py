@@ -496,10 +496,10 @@ class RiskClassificationEngine:
             participation_z = [
                 abs(float(pattern["participation"].get(key)))
                 for key in ("volume_z", "trade_count_z", "rush_volume_z")
-                if _is_finite_number(pattern["participation"].get(key))
+                if isinstance(pattern["participation"].get(key), (int, float)) and not isinstance(pattern["participation"].get(key), bool)
             ]
             flow_z = pattern["directional_flow"].get("selected_aligned_z")
-            final_score = max(participation_z + ([float(flow_z)] if _is_finite_number(flow_z) else [0.0]))
+            final_score = max(participation_z + ([float(flow_z)] if (isinstance(flow_z, (int, float)) and not isinstance(flow_z, bool)) else [0.0]))
             retrace = path.get("retracement_fraction")
             flow = fv.get("notional_imbalance")
             opposing_flow = isinstance(flow, (int, float)) and float(flow) * direction < 0
