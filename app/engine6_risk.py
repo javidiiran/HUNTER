@@ -380,7 +380,8 @@ class RiskClassificationEngine:
             return None
         options = []
         rejection_diagnostics = []
-        research_patterns = ResearchPatternDetector().evaluate(av, fv, mv.get("path_metrics", {}), dv)
+        research_patterns = ResearchPatternDetector().evaluate(av, fv, mv.get("path_metrics", {}), dv, btc_context, rv)
+        evidence["research_family_assessment"] = research_patterns
         for direction, label in ((1, "up"), (-1, "down")):
             market_allowed, market_reason = self._market_regime_allows(btc_context, direction)
             if not market_allowed:
@@ -518,9 +519,11 @@ class RiskClassificationEngine:
                 },
                 "extreme_participation_gate": anomaly_details,
                 "research_pattern_gate": pattern,
+                "research_families": pattern["families"],
+                "research_family_order": research_patterns["family_order"],
                 "pre_main_move_only": initial_move <= 0.05,
                 "move_already_started": initial_move > 0.0,
-                "directional_confirmation_policy": "activity_plus_directional_taker_trade_flow; checksum_valid_OFI_is_optional_independent_corroboration",
+                "directional_confirmation_policy": "six_families_reported; participation_and_directional_taker_flow_are_core_gates; checksum_valid_OFI_and_aligned_price_path_are_independent_corroborations; compression_BTC_and_OI_funding_are_context",
                 "family_scores": {k: round(v, 4) if v is not None else None for k, v in families.items()},
                 "indicator_readings": {
                     "relative_volume": av.get("relative_volume"),
