@@ -171,6 +171,48 @@ class Orchestrator:
             print({"telegram_report_error": "{}:{}".format(type(exc).__name__, exc)}, flush=True)
 
     @staticmethod
+    def _engine_reports_for_event(event, direction, selected_item=None):
+        evidence = event.evidence or {}
+        activity = evidence.get("activity") or {}
+        flow = evidence.get("order_flow") or {}
+        derivatives = evidence.get("derivatives") or {}
+        path = evidence.get("gradual_move") or {}
+        risk = evidence.get("risk") or {}
+        risk_values = risk.get("values") or {}
+        data_report = {
+            "data_quality_gate": risk_values.get("data_quality_gate", "unknown"),
+            "activity_status": activity.get("status", "unknown"),
+            "flow_status": flow.get("status", "unknown"),
+            "derivatives_status": derivatives.get("status", "unknown"),
+            "price_path_status": path.get("status", "unknown"),
+            "risk_flags": risk_values.get("risk_flags") or [],
+            "relative_volume": (activity.get("values") or {}).get("relative_volume"),
+            "relative_trade_count": (activity.get("values") or {}).get("relative_trade_count"),
+            "taker_notional_imbalance": (flow.get("values") or {}).get("notional_imbalance"),
+        }
+        label = "pump" if direction == "up" else "dump"
+        pattern = (evidence.get("research_family_assessment") or {}).get(label) or {}
+        qualified = next((
+            row for row in (evidence.get("research_threshold_candidates") or [])
+            if row.get("direction") == direction and row.get("eligible")
+        ), None)
+        selected_item = selected_item or {}
+        decision = pattern.get("decision_score") or {}
+        is_qualified = bool(qualified or selected_item.get("basket_qualified"))
+        discovery_report = {
+            "status": "qualified" if is_qualified else "monitoring",
+            "score": (qualified or {}).get("ranking_score",
+                     selected_item.get("abnormality_score",
+                     selected_item.get("monitoring_score", decision.get("score")))),
+            "independent_confirmations": pattern.get("independent_confirmations"),
+            "evidence_coverage": decision.get("evidence_coverage"),
+            "pattern_stage": pattern.get("pattern_stage") or selected_item.get("stage"),
+            "rejection_reasons": pattern.get("rejection_reasons") or [],
+            "reason": selected_item.get("market_regime_gate"),
+        }
+        return {"data_collection": data_report, "coin_discovery": discovery_report}
+
+    @staticmethod
     def _format_hot_report(items, timestamp_ms):
         from datetime import datetime
         from zoneinfo import ZoneInfo
@@ -199,6 +241,7 @@ class Orchestrator:
                         readings.get("buy_sell_ratio_robust_z", "-"),
                         readings.get("vpin_robust_z", "-"),
                         item.get("current_move_pct", "-")))
+                lines.extend(TelegramNotifier._engine_report_lines(item))
         if len(lines) == 2:
             lines.append("در این چرخه موردی با شواهد کافی برای فهرست داغ وجود ندارد.")
         return "\n".join(lines)
@@ -304,6 +347,19 @@ class Orchestrator:
         # One global market ranking across all scanned Kraken Futures contracts.
         ranked=self.risk.rank_candidates(events, limit=10)
         monitoring=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
+        events_by_symbol = {event.symbol: event for event in events}
+        for candidate in ranked:
+            source_event = events_by_symbol.get(candidate.get("symbol"))
+            if source_event is not None:
+                candidate["engine_reports"] = self._engine_reports_for_event(
+                    source_event, candidate.get("direction"), candidate
+                )
+        for item in monitoring:
+            source_event = events_by_symbol.get(item.get("symbol"))
+            if source_event is not None:
+                item["engine_reports"] = self._engine_reports_for_event(
+                    source_event, item.get("direction"), item
+                )
         # One visible ten-contract basket: qualified candidates lead; strongest
         # not-yet-qualified anomalies fill any remaining slots. Only qualified
         # members of this basket can reach the Telegram signal path below.
