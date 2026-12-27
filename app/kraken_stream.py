@@ -255,13 +255,44 @@ class KrakenMarketStream:
         self._symbols=clean;self._stop.clear()
         self._thread=threading.Thread(target=self._run,name="kraken-futures-stream",daemon=True);self._thread.start()
 
-    def candles(self,symbol,resolution="1m"):
-        with self._lock:bars=sorted(self._interval_bars.get(symbol,OrderedDict()).values(),key=lambda x:x["time"])
-        bars=[{k:v for k,v in x.items() if k not in ("first_trade_ms","last_trade_ms")} for x in bars]
+    def candles(self,symbol,resolution="1m",now_ms=None):
         widths={"30s":1,"1m":2,"5m":10,"15m":30}
         if resolution not in widths:return []
+        now_ms=int(now_ms if now_ms is not None else time.time()*1000)
+        with self._lock:
+            raw=sorted(self._interval_bars.get(symbol,OrderedDict()).values(),key=lambda x:x["time"])
+            session_started_ms=self.session_started_ms
+        bars=[{k:v for k,v in x.items() if k not in ("first_trade_ms","last_trade_ms")} for x in raw]
+        # A healthy subscribed stream guarantees that an absent trade bucket means
+        # zero executions, not missing feed data. Expand only after this symbol's
+        # first observed trade and only inside the current uninterrupted WS session.
+        if bars and self.symbol_status(symbol)=="connected" and session_started_ms is not None:
+            first_session_bucket=((int(session_started_ms)+29999)//30000)*30000
+            bars=[x for x in bars if int(x["time"])>=first_session_bucket]
+            if bars:
+                by_time={int(x["time"]):x for x in bars}
+                first_bucket=min(by_time)
+                last_completed=(now_ms//30000)*30000-30000
+                expanded=[]
+                last_close=None
+                for bucket in range(first_bucket,last_completed+1,30000):
+                    row=by_time.get(bucket)
+                    if row is not None:
+                        last_close=float(row["close"])
+                        expanded.append(row)
+                    elif last_close is not None:
+                        expanded.append({"time":bucket,"open":last_close,"high":last_close,
+                            "low":last_close,"close":last_close,"volume":0.0,"trades":0,
+                            "synthetic_no_trade_chunk":True})
+                # Preserve a currently forming real-trade bucket; consumers exclude
+                # incomplete intervals by timestamp before calculating features.
+                current_bucket=(now_ms//30000)*30000
+                if current_bucket in by_time:
+                    expanded.append(by_time[current_bucket])
+                bars=expanded
+        if not bars:return []
+        if resolution=="30s":return [{**x,"resolution":"30s"} for x in bars]
         width=widths[resolution]
-        if width==1:return [{**x,"resolution":"30s"} for x in bars]
         grouped={}
         for bar in bars:
             bucket=bar["time"]//(width*30000)*(width*30000);row=grouped.get(bucket)
