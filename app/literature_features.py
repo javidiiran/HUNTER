@@ -12,8 +12,8 @@ not a calibrated probability or a universal guarantee.
 from __future__ import annotations
 
 from collections import defaultdict
-from math import isfinite, pi, sin, cos
-from statistics import fmean, pstdev
+from math import isfinite, pi, sin, cos, log
+from statistics import fmean, pstdev, median
 from typing import Iterable
 
 
@@ -157,6 +157,43 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
                 result[prefix + "_" + suffix] = None
             for suffix in ("volume_3sigma", "trades_3sigma", "rush_volume_3sigma"):
                 result[prefix + "_" + suffix] = False
+
+    # Quiet-compression context: compare the latest complete 1h realized
+    # volatility with the median of the seven immediately preceding 1h blocks.
+    # This is an empirical within-symbol rank, not a universal volatility cutoff.
+    compression = {"literature_compression_available": False,
+                   "literature_compression_ratio": None,
+                   "literature_compression_below_prior_7h_median": False}
+    if len(rows) >= 960:
+        window = rows[-960:]
+        contiguous = all(
+            int(b["time"]) - int(a["time"]) == CHUNK_MS
+            for a, b in zip(window, window[1:])
+        )
+        if contiguous:
+            def realized_vol(block):
+                closes = [float(x.get("close", 0.0)) for x in block]
+                if any(value <= 0 or not isfinite(value) for value in closes):
+                    return None
+                returns = [log(b / a) for a, b in zip(closes, closes[1:])]
+                return (sum(value * value for value in returns) ** 0.5) if returns else None
+            prior_vols = [
+                realized_vol(window[i:i + 120])
+                for i in range(0, 840, 120)
+            ]
+            current_vol = realized_vol(window[840:960])
+            prior_vols = [value for value in prior_vols if value is not None]
+            baseline = median(prior_vols) if len(prior_vols) == 7 else None
+            ratio = current_vol / baseline if current_vol is not None and baseline and baseline > 0 else None
+            compression.update({
+                "literature_compression_available": ratio is not None,
+                "literature_compression_current_1h_realized_volatility": current_vol,
+                "literature_compression_prior_7h_median_realized_volatility": baseline,
+                "literature_compression_ratio": ratio,
+                "literature_compression_below_prior_7h_median": ratio is not None and ratio <= 1.0,
+                "literature_compression_baseline_hours": len(prior_vols),
+            })
+    result.update(compression)
 
     stamp = min((int(t.get("timestamp_ms", t.get("time", as_of_ms)))
                  for t in (trades or ())
