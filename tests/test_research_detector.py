@@ -145,7 +145,8 @@ def test_numeric_threshold_contract_is_exposed_for_each_symbol_and_direction():
     assert pump["families"]["2_abnormal_participation"]["volume_threshold_z"] == 3.0
     assert pump["families"]["2_abnormal_participation"]["trade_count_threshold_z"] == 3.0
     assert pump["families"]["3_order_book_liquidity"]["thresholds"]["direction_aligned_ofi"] == "> 0"
-    assert pump["families"]["4_volatility_compression"]["thresholds"]["compression_ratio_to_prior_7h_median"] == "<=0.70_full_strength; 0.70-1.00_scaled"
+    assert pump["families"]["4_volatility_compression"]["thresholds"]["compression_ratio_to_prior_7h_median"] == "<= 1.0"
+    assert pump["decision_score"]["threshold_contract"]["compression_full_strength_ratio"] == "<= 0.70; 0.70-1.00 scales continuously"
     assert pump["families"]["5_price_behavior"]["thresholds"]["direction_aligned_net_return"] == "> 0"
     assert "not_reported_paper_threshold" in result["method"]
     assert dump["threshold_policy"]["directional_flow"].startswith("per_symbol")
