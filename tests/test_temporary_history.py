@@ -106,8 +106,9 @@ def test_research_threshold_outcomes_are_directional_and_horizon_specific(tmp_pa
         "research_families": {"1_trade_flow": {"selected_aligned_z": 3.4}},
         "research_pattern_gate": {"participation": {"evidence": ["volume_3sigma", "trade_count_3sigma"]},
                                   "directional_flow": {"selected_metric": "cvd_imbalance"}}}
-    assert store.record_research_threshold(candidate, start, 100.0)
-    assert not store.record_research_threshold(candidate, start + 60_000, 100.0)
+    signal_id = store.record_research_threshold(candidate, start, 100.0)
+    assert signal_id
+    assert store.record_research_threshold(candidate, start, 100.0) == signal_id
     for offset, price in ((0, 100.0), (60_000, 112.0), (3*3600000, 108.0),
                           (6*3600000, 106.0), (12*3600000, 105.0)):
         store._db.execute("INSERT OR REPLACE INTO snapshots VALUES (?, ?, ?)",
@@ -142,4 +143,41 @@ def test_dump_mark_to_market_return_uses_inverse_price_ratio(tmp_path):
     matured = store.update_research_outcomes("PF_DUMP", start + 3*3600000, 90.0)
     outcome = next(x for x in matured if x["horizon"] == "3h")
     assert round(outcome["mark_to_market_return"], 6) == round(100/90 - 1, 6)
+    store.close()
+
+
+def test_each_sent_signal_gets_its_own_forward_tracking_record(tmp_path):
+    store = TemporaryHistoryStore(db_path=tmp_path / "signals.sqlite3", retention_seconds=46800)
+    candidate = {
+        "symbol": "PF_SIGNAL", "direction": "down",
+        "threshold_policy": {"flow": "aligned_3_robust_sigma"},
+        "research_pattern_gate": {
+            "participation": {"evidence": ["volume_3sigma"]},
+            "directional_flow": {"selected_metric": "cvd_imbalance"},
+        },
+    }
+    first = store.record_research_threshold(candidate, 1_000_000, 100.0)
+    second = store.record_research_threshold(candidate, 1_600_000, 99.0)
+    assert first and second and first != second
+    rows = store._db.execute(
+        "SELECT COUNT(*), MIN(entry_price), MAX(entry_price) FROM research_thresholds"
+    ).fetchone()
+    assert rows == (2, 99.0, 100.0)
+    store.close()
+
+
+def test_missing_future_price_is_counted_as_unavailable_not_success(tmp_path):
+    import json
+    store = TemporaryHistoryStore(db_path=tmp_path / "missing.sqlite3", retention_seconds=46800)
+    start = int(time.time() * 1000) - 4 * 3600000
+    candidate = {"symbol": "PF_MISSING", "direction": "up",
+                 "threshold_policy": {"participation": "per_symbol_3sigma"}}
+    assert store.record_research_threshold(candidate, start, 100.0)
+    store.save(_snapshot(start + 3 * 3600000 + 400000))
+    matured = store.update_research_outcomes(
+        "PF_MISSING", start + 3 * 3600000 + 400000, 101.5)
+    assert any(x.get("status") == "unavailable_no_snapshot_within_5m" for x in matured)
+    summary = store.threshold_outcome_summary()
+    assert summary[0]["horizons"]["3h"]["unavailable"] == 1
+    assert summary[0]["horizons"]["3h"]["measured"] == 0
     store.close()
