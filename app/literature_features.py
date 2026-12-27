@@ -174,10 +174,13 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
     }
     for label, size in WINDOWS.items():
         prefix = "literature_" + label
+        # Rush-order statistics are complete only if the trade buffer reaches
+        # the first of the size prior chunks (excluding the current chunk).
         rush_coverage = (
             earliest_trade_ms is not None
-            and earliest_trade_ms <= int(rows[-size]["time"])
-        ) if len(rows) >= size else False
+            and len(rows) >= size + 1
+            and earliest_trade_ms <= int(rows[-(size + 1)]["time"])
+        )
         result.update(_window_stats(rows, rush_volume, rush_count, size, prefix, rush_coverage))
         history_window = rows[-(size + 1):]
         history_contiguous = len(history_window) == size + 1 and all(
