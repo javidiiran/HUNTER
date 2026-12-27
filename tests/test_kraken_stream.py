@@ -72,3 +72,39 @@ def test_reconnect_discards_old_order_book_and_subscription_state():
     assert "PF_TESTUSD" not in stream._books
     assert "PF_TESTUSD" not in stream._book_valid
     assert "PF_TESTUSD" not in stream._subscribed["book"]
+
+
+
+def test_book_checksum_failure_clears_pre_gap_ofi_updates():
+    stream = KrakenMarketStream()
+    book = {
+        "bids": {Decimal("99"): Decimal("10")},
+        "asks": {Decimal("101"): Decimal("10")},
+    }
+    snapshot = {
+        "symbol": "PF_GAPUSD",
+        "bids": [{"price": Decimal("99"), "qty": Decimal("10")}],
+        "asks": [{"price": Decimal("101"), "qty": Decimal("10")}],
+        "checksum": stream._checksum(book),
+    }
+    stream._apply_book(snapshot, "snapshot")
+    updated = {
+        "bids": {Decimal("99"): Decimal("12")},
+        "asks": {Decimal("101"): Decimal("10")},
+    }
+    stream._apply_book({
+        "symbol": "PF_GAPUSD",
+        "bids": [{"price": Decimal("99"), "qty": Decimal("12")}],
+        "asks": [],
+        "checksum": stream._checksum(updated),
+        "timestamp": "2026-01-01T00:00:01Z",
+    }, "update")
+    assert len(stream._book_updates["PF_GAPUSD"]) == 1
+    stream._apply_book({
+        "symbol": "PF_GAPUSD",
+        "bids": [{"price": Decimal("99"), "qty": Decimal("13")}],
+        "asks": [],
+        "checksum": 1,
+    }, "update")
+    assert stream._book_valid["PF_GAPUSD"] is False
+    assert len(stream._book_updates["PF_GAPUSD"]) == 0
