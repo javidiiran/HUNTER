@@ -37,6 +37,9 @@ def _participation(activity: dict) -> tuple[bool, list[str], dict]:
         "relative_trade_count_1m": activity.get("relative_trade_count"),
         "rush_trade_share_1m": activity.get("rush_trade_share_1m"),
         "rush_trade_notional_share_1m": activity.get("rush_trade_notional_share_1m"),
+        "median_recent_trade_notional": activity.get("median_recent_trade_notional"),
+        "median_trade_notional_own_baseline": activity.get("median_trade_notional"),
+        "intertrade_seconds_median": activity.get("intertrade_seconds_median"),
     }
 
 
@@ -66,7 +69,8 @@ def _directional_flow(flow: dict, direction: int) -> tuple[bool, dict]:
     }
 
 
-def _liquidity_family(flow: dict, direction: int) -> dict:
+def _liquidity_family(flow: dict, direction: int, risk: dict | None = None) -> dict:
+    risk = risk if isinstance(risk, dict) else {}
     ofi = flow.get("ofi")
     imbalance = flow.get("order_book_imbalance")
     opposing_depth_change = flow.get(
@@ -78,11 +82,15 @@ def _liquidity_family(flow: dict, direction: int) -> dict:
     aligned_ofi = direction * float(ofi) if _number(ofi) else None
     aligned_book = direction * float(imbalance) if _number(imbalance) else None
     return {
-        "status": "available" if any(_number(x) for x in (ofi, imbalance, opposing_depth_change, absorption)) else "unavailable",
+        "status": "available" if any(_number(x) for x in (ofi, imbalance, opposing_depth_change, absorption, risk.get("spread_fraction"), risk.get("minimum_side_depth_quote"))) else "unavailable",
         "ofi": ofi, "direction_aligned_ofi": aligned_ofi,
         "order_book_imbalance": imbalance, "direction_aligned_book_imbalance": aligned_book,
         "opposing_depth_change_fraction": opposing_depth_change,
         "absorption_proxy": absorption,
+        "spread_fraction": risk.get("spread_fraction"),
+        "minimum_side_depth_quote": risk.get("minimum_side_depth_quote"),
+        "data_quality_gate": risk.get("data_quality_gate"),
+        "risk_flags": risk.get("risk_flags", []),
         "directional_confirmation": aligned_ofi > 0 if aligned_ofi is not None else None,
         "role": "independent_L2_confirmation_when_checksum_valid_OFI_is_available; depth/absorption_are_context",
     }
@@ -192,7 +200,7 @@ class ResearchPatternDetector:
         result = {}
         for direction, label in ((1, "pump"), (-1, "dump")):
             flow_ok, flow_details = _directional_flow(flow, direction)
-            liquidity = _liquidity_family(flow, direction)
+            liquidity = _liquidity_family(flow, direction, risk_context)
             volatility = _volatility_family(activity, path_metrics)
             price = _price_family(path_metrics, direction)
             market = _market_family(btc_context, derivatives, direction)
