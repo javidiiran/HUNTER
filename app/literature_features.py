@@ -1,0 +1,164 @@
+"""Research-derived 30-second pump/dump features.
+
+Implements the published short-chunk feature definitions used by
+Fantazzini & Xiao (2023): same-millisecond executions are grouped as
+rush orders; rolling windows summarize rush volume, trade count, volume,
+and close-price statistics. The primary configuration is 30s/60m.
+A 30s/7h window is retained only as a sensitivity comparison.
+
+The 3-sigma flag is the paper's cited abnormal-volume screening rule,
+not a calibrated probability or a universal guarantee.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from math import isfinite, pi, sin, cos
+from statistics import fmean, pstdev
+from typing import Iterable
+
+
+CHUNK_MS = 30_000
+WINDOWS = {"1h": 120, "7h": 840}
+
+
+def _finite(values):
+    return [float(x) for x in values if x is not None and isfinite(float(x))]
+
+
+def _mean_std(values):
+    clean = _finite(values)
+    if not clean:
+        return None, None
+    return fmean(clean), (pstdev(clean) if len(clean) > 1 else 0.0)
+
+
+def _zscore(value, history):
+    mean, std = _mean_std(history)
+    if value is None or mean is None or std is None:
+        return None
+    if std <= 1e-12:
+        return 0.0 if abs(float(value) - mean) <= 1e-12 else None
+    return (float(value) - mean) / std
+
+
+def _rush_orders(trades, as_of_ms):
+    """Return per-30s rush volume/count; executions sharing an exact ms form one rush."""
+    by_ms = defaultdict(float)
+    for trade in trades or ():
+        try:
+            stamp = int(trade.get("timestamp_ms", trade.get("time")))
+            qty = float(trade["qty"])
+            if stamp <= int(as_of_ms) and qty > 0 and isfinite(qty):
+                by_ms[stamp] += qty
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            continue
+    volumes = defaultdict(float)
+    counts = defaultdict(int)
+    for stamp, qty in by_ms.items():
+        bucket = stamp // CHUNK_MS * CHUNK_MS
+        if qty > 0:
+            volumes[bucket] += qty
+            counts[bucket] += 1
+    return volumes, counts
+
+
+def _window_stats(rows, rush_volume, rush_count, size, prefix):
+    selected = rows[-size:]
+    if len(selected) < size:
+        return {prefix + "_coverage_chunks": len(selected),
+                prefix + "_required_chunks": size,
+                prefix + "_complete": False}
+    volumes = [float(x.get("volume", 0.0)) for x in selected]
+    counts = [float(x.get("trades", 0.0)) for x in selected]
+    closes = [float(x.get("close", 0.0)) for x in selected]
+    rush = [float(rush_volume.get(int(x["time"]), 0.0)) for x in selected]
+    rush_n = [float(rush_count.get(int(x["time"]), 0.0)) for x in selected]
+    result = {prefix + "_coverage_chunks": len(selected),
+              prefix + "_required_chunks": size, prefix + "_complete": True}
+    for name, series in (
+        ("rush_volume", rush), ("rush_count", rush_n),
+        ("trades", counts), ("volume", volumes), ("close", closes),
+    ):
+        mean, std = _mean_std(series)
+        result[prefix + "_avg_" + name] = mean
+        result[prefix + "_std_" + name] = std
+    close_mean = result[prefix + "_avg_close"]
+    close_std = result[prefix + "_std_close"]
+    result[prefix + "_std_close_pct"] = (
+        close_std / close_mean if close_mean and close_std is not None else None
+    )
+    return result
+
+
+def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
+                              as_of_ms: int) -> dict:
+    """Calculate causal paper-aligned features using completed 30s chunks only."""
+    rows = sorted(
+        (dict(x) for x in candles or ()
+         if x.get("resolution") == "30s"
+         and isinstance(x.get("time"), (int, float))
+         and int(x["time"]) + CHUNK_MS <= int(as_of_ms)),
+        key=lambda x: int(x["time"]),
+    )
+    # Remove duplicate timestamps deterministically; the latest supplied row wins.
+    unique = {int(x["time"]): x for x in rows}
+    rows = [unique[k] for k in sorted(unique)]
+    if not rows:
+        return {"literature_status": "warming_up", "literature_complete_1h": False,
+                "literature_complete_7h": False}
+    rush_volume, rush_count = _rush_orders(trades, as_of_ms)
+    current = rows[-1]
+    result = {
+        "literature_status": "ready",
+        "literature_chunk_seconds": 30,
+        "literature_current_chunk_ms": int(current["time"]),
+        "literature_current_volume": float(current.get("volume", 0.0)),
+        "literature_current_trades": float(current.get("trades", 0.0)),
+        "literature_current_rush_volume": float(rush_volume.get(int(current["time"]), 0.0)),
+        "literature_current_rush_count": int(rush_count.get(int(current["time"]), 0)),
+    }
+    for label, size in WINDOWS.items():
+        prefix = "literature_" + label
+        result.update(_window_stats(rows, rush_volume, rush_count, size, prefix))
+        if len(rows) >= size + 1:
+            history = rows[-(size + 1):-1]
+            history_rush = [rush_volume.get(int(x["time"]), 0.0) for x in history]
+            history_trades = [float(x.get("trades", 0.0)) for x in history]
+            history_volume = [float(x.get("volume", 0.0)) for x in history]
+            result[prefix + "_volume_z"] = _zscore(current.get("volume", 0.0), history_volume)
+            result[prefix + "_trades_z"] = _zscore(current.get("trades", 0.0), history_trades)
+            result[prefix + "_rush_volume_z"] = _zscore(
+                rush_volume.get(int(current["time"]), 0.0), history_rush
+            )
+            result[prefix + "_volume_3sigma"] = (
+                result[prefix + "_volume_z"] is not None
+                and result[prefix + "_volume_z"] >= 3.0
+            )
+            result[prefix + "_trades_3sigma"] = (
+                result[prefix + "_trades_z"] is not None
+                and result[prefix + "_trades_z"] >= 3.0
+            )
+            result[prefix + "_rush_volume_3sigma"] = (
+                result[prefix + "_rush_volume_z"] is not None
+                and result[prefix + "_rush_volume_z"] >= 3.0
+            )
+        else:
+            for suffix in ("volume_z", "trades_z", "rush_volume_z"):
+                result[prefix + "_" + suffix] = None
+            for suffix in ("volume_3sigma", "trades_3sigma", "rush_volume_3sigma"):
+                result[prefix + "_" + suffix] = False
+
+    stamp = min((int(t.get("timestamp_ms", t.get("time", as_of_ms)))
+                 for t in (trades or ())
+                 if isinstance(t, dict)
+                 and int(t.get("timestamp_ms", t.get("time", as_of_ms))) // CHUNK_MS
+                 == int(current["time"]) // CHUNK_MS), default=int(current["time"]))
+    minute_of_day = (stamp // 60_000) % (24 * 60)
+    angle = 2.0 * pi * minute_of_day / (24 * 60)
+    result["literature_hour_sin"] = sin(angle)
+    result["literature_hour_cos"] = cos(angle)
+    result["literature_minute_sin"] = sin(2.0 * pi * (minute_of_day % 60) / 60.0)
+    result["literature_minute_cos"] = cos(2.0 * pi * (minute_of_day % 60) / 60.0)
+    result["literature_rush_definition"] = "sum of execution quantity sharing the same exchange millisecond"
+    result["literature_primary_window"] = "30s_chunks_rolling_1h"
+    return result
