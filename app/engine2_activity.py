@@ -139,7 +139,9 @@ class ActivityAnomalyEngine:
         long_micro = self._measure(snapshot, "30s", self.long_micro_baseline_bars, self.micro_min_samples)
         trade_features = self._trade_microstructure(snapshot)
         literature = build_literature_features(
-            snapshot.candles, snapshot.trades, snapshot.timestamp_ms
+            snapshot.candles, snapshot.trades, snapshot.timestamp_ms,
+            feed_continuous=snapshot.source_status.get("stream_status") == "connected",
+            session_started_ms=snapshot.source_status.get("stream_session_started_ms"),
         )
         if main is None:
             values = {
