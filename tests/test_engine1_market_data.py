@@ -84,6 +84,16 @@ def test_engine1_excludes_dated_futures_indices_and_non_perpetual_tags():
     assert symbols == ["PF_BTCUSD", "PI_ETHUSD"]
 
 
+def test_engine1_keeps_xaut_perpetual_even_if_exchange_classifies_it_as_tradfi():
+    instrument = {
+        "symbol": "PF_XAUTUSD", "tradeable": True, "tradfi": True,
+    }
+    ticker = {
+        "symbol": "PF_XAUTUSD", "tag": "perpetual", "maturityTime": 0,
+    }
+    assert MarketDataEngine._is_tradeable(instrument, ticker) is True
+
+
 def test_engine1_excludes_tradfi_perpetual_contracts_from_crypto_universe():
     instrument = {
         "symbol": "PF_INTCUSD", "tradeable": True, "tradfi": True,
