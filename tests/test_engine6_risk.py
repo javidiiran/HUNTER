@@ -296,9 +296,9 @@ def test_low_historical_pump_capacity_is_context_until_cutoff_is_calibrated():
                               "capacity_rejection_reasons": ["12h_target_hit_rate_below_5pct"]},
                        "down": {"capacity_score": 0.80, "capacity_eligible": True}},
     }
-    assert engine._continuation_candidate(event) is None
-    assert any(item["reason"] == "historical_directional_move_capacity_low"
-               for item in event.evidence["candidate_rejection_diagnostics"])
+    candidate = engine._continuation_candidate(event)
+    assert candidate is not None
+    assert candidate["move_capacity_score"] == 0.49
 
 
 def test_high_historical_move_capacity_is_a_rank_modifier_not_a_probability():
