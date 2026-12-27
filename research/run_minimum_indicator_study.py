@@ -31,6 +31,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from research import ten_indicator_weighted_replay as base
+from research.classic_ohlcv_indicators import compute_classic_features
+
+CLASSIC_FEATURE_NAMES = (
+    "rsi14", "macd_hist_pct", "obv_change_1h", "vwap24h_deviation",
+    "mfi14", "cmf20", "bb_percent_b", "bb_width20",
+    "adx_alignment14", "supertrend_alignment",
+)
+CLASSIC_CACHE = {}
 
 BAR_MS = 300_000
 MIN_SPLIT_MS = 15 * 60_000
@@ -126,6 +134,34 @@ def hour_values_with_oi(candles, trade_bins, order_bins, end_idx, direction):
     values["baseline_open_interest_delta"] = baseline
     values["open_interest_delta_signed"] = signed
     values["open_interest_delta_pct"] = signed
+    cache_key = id(candles)
+    feature_rows = CLASSIC_CACHE.get(cache_key)
+    if feature_rows is None:
+        feature_rows = compute_classic_features(candles)
+        CLASSIC_CACHE.clear()
+        CLASSIC_CACHE[cache_key] = feature_rows
+    classic = feature_rows[end_idx]
+    sign = 1.0 if direction == "up" else -1.0
+    for name in ("rsi14", "macd_hist_pct", "obv_change_1h", "vwap24h_deviation",
+                 "mfi14", "cmf20", "bb_percent_b", "bb_width20"):
+        value = classic.get(name)
+        if value is not None:
+            if name in ("macd_hist_pct", "obv_change_1h", "vwap24h_deviation", "cmf20"):
+                value *= sign
+            elif name == "rsi14" and sign < 0:
+                value = 100.0 - value
+            elif name == "mfi14" and sign < 0:
+                value = 100.0 - value
+            elif name == "bb_percent_b" and sign < 0:
+                value = 1.0 - value
+            values["classic_" + name] = value
+    adx, plus_di, minus_di = classic.get("adx14"), classic.get("plus_di14"), classic.get("minus_di14")
+    if adx is not None and plus_di is not None and minus_di is not None:
+        aligned = plus_di >= minus_di if sign > 0 else minus_di >= plus_di
+        values["classic_adx_alignment14"] = adx if aligned else -adx
+    st = classic.get("supertrend_direction")
+    if st is not None:
+        values["classic_supertrend_alignment"] = st * sign
     return values
 
 
