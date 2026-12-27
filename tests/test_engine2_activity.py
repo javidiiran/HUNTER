@@ -80,3 +80,35 @@ def test_activity_score_preserves_rank_for_large_anomalies():
     high_score=engine.evaluate(high).values["activity_score"]
     assert high_score>low_score
     assert high_score<100.0
+
+
+def test_activity_exposes_paper_30s_1h_three_sigma_volume_signal():
+    candles = []
+    trades = []
+    for i in range(121):
+        volume = 99.0 if i % 2 else 101.0
+        count = 10
+        if i == 120:
+            volume = 105.0
+            count = 15
+        stamp = i * 30000
+        candles.append({"time": stamp, "open": 1.0, "high": 1.0, "low": 1.0,
+                        "close": 1.0, "volume": volume, "trades": count,
+                        "resolution": "30s"})
+        qty = (0.9 if i % 2 else 1.1) if i < 120 else 10.0
+        if i == 120:
+            trades.extend([
+                {"timestamp_ms": stamp + 100, "qty": 5.0, "price": 1.0, "side": "buy"},
+                {"timestamp_ms": stamp + 100, "qty": 5.0, "price": 1.0, "side": "buy"},
+            ])
+        else:
+            trades.append({"timestamp_ms": stamp + 100, "qty": qty,
+                           "price": 1.0, "side": "buy"})
+    snapshot = MarketSnapshot("PF_TESTUSD", 121 * 30000, candles=candles, trades=trades)
+    result = ActivityAnomalyEngine().evaluate(snapshot)
+    assert result.values["literature_1h_complete"] is True
+    assert result.values["literature_1h_volume_z"] >= 3.0
+    assert result.values["literature_1h_volume_3sigma"] is True
+    assert result.values["literature_1h_rush_trade_coverage"] is True
+    assert result.values["literature_1h_rush_volume_z"] >= 3.0
+    assert "paper_30s_1h_volume_3sigma_anomaly" in result.reasons
