@@ -37,6 +37,8 @@ class KrakenMarketStream:
         if not symbol:return
         with self._lock:
             if kind=="snapshot":
+                # A fresh snapshot starts a new checksum-continuous OFI segment.
+                self._book_updates[symbol].clear()
                 book={"bids":{},"asks":{}}
                 for side in ("bids","asks"):
                     for level in item.get(side,[]) or []:
@@ -45,7 +47,10 @@ class KrakenMarketStream:
                 self._books[symbol]=book
                 valid=item.get("checksum") is not None and self._checksum(book)==int(item["checksum"])
                 self._book_valid[symbol]=valid
-                if not valid:self._books.pop(symbol,None);self._needs_book_resync.add(symbol)
+                if not valid:
+                    self._books.pop(symbol,None)
+                    self._book_updates[symbol].clear()
+                    self._needs_book_resync.add(symbol)
                 return
             if kind!="update":return
             book=self._books.get(symbol)
@@ -61,7 +66,11 @@ class KrakenMarketStream:
             for side,reverse in (("bids",True),("asks",False)):
                 book[side]=dict(sorted(book[side].items(),key=lambda x:x[0],reverse=reverse)[:self.book_depth])
             if item.get("checksum") is None or self._checksum(book)!=int(item["checksum"]):
-                self._book_valid[symbol]=False;self._books.pop(symbol,None);self._needs_book_resync.add(symbol);return
+                self._book_valid[symbol]=False
+                self._books.pop(symbol,None)
+                self._book_updates[symbol].clear()
+                self._needs_book_resync.add(symbol)
+                return
             new_bid=max(book["bids"]) if book["bids"] else None;new_ask=min(book["asks"]) if book["asks"] else None
             new_bid_qty=book["bids"].get(new_bid,Decimal("0")) if new_bid is not None else Decimal("0")
             new_ask_qty=book["asks"].get(new_ask,Decimal("0")) if new_ask is not None else Decimal("0")
