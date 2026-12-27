@@ -142,52 +142,115 @@ class MarketDataEngine:
         snapshot.source_status["enrichment_errors"]=errors
         return snapshot
 
-    def collect(self,enrich=True):
-        instruments=self._items(self.client.instruments(),"instruments")
-        tickers=self._items(self.client.tickers(),"tickers")
-        if not instruments: raise RuntimeError("Kraken returned no instrument records")
-        if not tickers: raise RuntimeError("Kraken returned no ticker records")
-        imap={str(x.get("symbol","")).upper():x for x in instruments if isinstance(x,dict) and x.get("symbol")}
-        tmap={str(x.get("symbol","")).upper():x for x in tickers if isinstance(x,dict) and x.get("symbol")}
-        now=time.time_ns()//1_000_000; snapshots=[]
-        for symbol,instrument in imap.items():
-            ticker=tmap.get(symbol)
-            if ticker is None or not self._is_tradeable(instrument,ticker): continue
-            quote=self._number(ticker,"volumeQuote","quoteVolume")
-            if quote is not None and quote<self.min_quote_volume_usd: continue
-            last_time=ticker.get("lastTime"); age=None
-            if isinstance(last_time,str):
-                try: age=max(0.0,now/1000-datetime.fromisoformat(last_time.replace("Z","+00:00")).timestamp())
-                except ValueError: pass
-            price=self._number(ticker,"last")
+    def enrich_snapshots(self, snapshots):
+        """Enrich a rotating subset after the live WebSocket has already started."""
+        if not snapshots:
+            return snapshots
+        if self.enrichment_limit <= 0:
+            for snapshot in snapshots:
+                snapshot.source_status["rest_enrichment"] = "disabled"
+            return snapshots
+        total = len(snapshots)
+        limit = min(total, self.enrichment_limit)
+        start = self._enrichment_cursor % total
+        indices = [(start + i) % total for i in range(limit)]
+        selected = [snapshots[i] for i in indices]
+        for snapshot in selected:
+            snapshot.source_status["rest_enrichment"] = "in_progress"
+            self._enrich(snapshot)
+            snapshot.source_status["rest_enrichment"] = "complete"
+        self._enrichment_cursor = (start + limit) % total
+        selected_ids = {id(snapshot) for snapshot in selected}
+        for snapshot in snapshots:
+            if id(snapshot) not in selected_ids:
+                snapshot.source_status["rest_enrichment"] = "queued_round_robin"
+        return snapshots
+
+    def refresh_tickers(self, snapshots):
+        """Refresh prices and ticker context after potentially slow REST enrichment."""
+        tickers = self._items(self.client.tickers(), "tickers")
+        if not tickers:
+            raise RuntimeError("Kraken returned no ticker records during refresh")
+        tmap = {str(x.get("symbol", "")).upper(): x for x in tickers
+                if isinstance(x, dict) and x.get("symbol")}
+        now = time.time_ns() // 1_000_000
+        for snapshot in snapshots:
+            ticker = tmap.get(snapshot.symbol.upper())
+            if ticker is None:
+                continue
+            price = self._number(ticker, "last")
             if price is None or price <= 0:
-                price=self._number(ticker,"markPrice","lastPrice")
+                price = self._number(ticker, "markPrice", "lastPrice")
+            if price is not None and price > 0:
+                snapshot.price = price
+            snapshot.quote_volume = self._number(ticker, "volumeQuote", "quoteVolume")
+            snapshot.trade_count = self._number(ticker, "trades", "tradeCount")
+            snapshot.open_interest = self._number(ticker, "openInterest")
+            snapshot.funding_rate = self._number(ticker, "fundingRate")
+            snapshot.bid = self._number(ticker, "bid")
+            snapshot.ask = self._number(ticker, "ask")
+            last_time = ticker.get("lastTime")
+            age = None
+            if isinstance(last_time, str):
+                try:
+                    age = max(0.0, now / 1000 - datetime.fromisoformat(
+                        last_time.replace("Z", "+00:00")).timestamp())
+                except ValueError:
+                    pass
+            snapshot.timestamp_ms = now
+            snapshot.source_status.update({
+                "ticker_exchange_time": last_time, "ticker_age_seconds": age,
+                "tickers_refreshed_after_enrichment": True,
+            })
+        return snapshots
+
+    def collect(self, enrich=True):
+        instruments = self._items(self.client.instruments(), "instruments")
+        tickers = self._items(self.client.tickers(), "tickers")
+        if not instruments:
+            raise RuntimeError("Kraken returned no instrument records")
+        if not tickers:
+            raise RuntimeError("Kraken returned no ticker records")
+        imap = {str(x.get("symbol", "")).upper(): x for x in instruments
+                if isinstance(x, dict) and x.get("symbol")}
+        tmap = {str(x.get("symbol", "")).upper(): x for x in tickers
+                if isinstance(x, dict) and x.get("symbol")}
+        now = time.time_ns() // 1_000_000
+        snapshots = []
+        for symbol, instrument in imap.items():
+            ticker = tmap.get(symbol)
+            if ticker is None or not self._is_tradeable(instrument, ticker):
+                continue
+            quote = self._number(ticker, "volumeQuote", "quoteVolume")
+            if quote is not None and quote < self.min_quote_volume_usd:
+                continue
+            last_time = ticker.get("lastTime")
+            age = None
+            if isinstance(last_time, str):
+                try:
+                    age = max(0.0, now / 1000 - datetime.fromisoformat(
+                        last_time.replace("Z", "+00:00")).timestamp())
+                except ValueError:
+                    pass
+            price = self._number(ticker, "last")
+            if price is None or price <= 0:
+                price = self._number(ticker, "markPrice", "lastPrice")
             if price is not None and price <= 0:
-                price=None
-            snapshots.append(MarketSnapshot(symbol,now,price=price,
-                quote_volume=quote,trade_count=self._number(ticker,"trades","tradeCount"),
-                open_interest=self._number(ticker,"openInterest"),funding_rate=self._number(ticker,"fundingRate"),
-                bid=self._number(ticker,"bid"),ask=self._number(ticker,"ask"),
-                source_status={"instruments":"ok","tickers":"ok","ticker_exchange_time":last_time,
-                    "ticker_age_seconds":age,"trades":"not_streamed","orderbook":"not_requested",
-                    "contract_type":instrument.get("type"),"is_tradeable":instrument.get("tradeable")}))
-        snapshots.sort(key=lambda x:x.quote_volume or 0.0,reverse=True)
-        if enrich and snapshots and self.enrichment_limit > 0:
-            total=len(snapshots)
-            limit=min(total,self.enrichment_limit)
-            start=self._enrichment_cursor % total
-            indices=[(start+i)%total for i in range(limit)]
-            selected=[snapshots[i] for i in indices]
-            for snapshot in selected:
-                snapshot.source_status["rest_enrichment"]="in_progress"
-                self._enrich(snapshot)
-                snapshot.source_status["rest_enrichment"]="complete"
-            self._enrichment_cursor=(start+limit)%total
-            selected_ids={id(snapshot) for snapshot in selected}
-            for snapshot in snapshots:
-                if id(snapshot) not in selected_ids:
-                    snapshot.source_status["rest_enrichment"]="queued_round_robin"
-        elif enrich:
-            for snapshot in snapshots:
-                snapshot.source_status["rest_enrichment"]="disabled"
+                price = None
+            snapshots.append(MarketSnapshot(
+                symbol, now, price=price, quote_volume=quote,
+                trade_count=self._number(ticker, "trades", "tradeCount"),
+                open_interest=self._number(ticker, "openInterest"),
+                funding_rate=self._number(ticker, "fundingRate"),
+                bid=self._number(ticker, "bid"), ask=self._number(ticker, "ask"),
+                source_status={
+                    "instruments": "ok", "tickers": "ok",
+                    "ticker_exchange_time": last_time, "ticker_age_seconds": age,
+                    "trades": "not_streamed", "orderbook": "not_requested",
+                    "contract_type": instrument.get("type"),
+                    "is_tradeable": instrument.get("tradeable"),
+                }))
+        snapshots.sort(key=lambda x: x.quote_volume or 0.0, reverse=True)
+        if enrich:
+            self.enrich_snapshots(snapshots)
         return snapshots
