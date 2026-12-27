@@ -21,9 +21,10 @@ def _bars(n, last_volume=None, last_trades=None):
 
 
 def test_paper_primary_window_requires_120_completed_30s_chunks():
-    out = build_literature_features(_bars(119), [], 119 * 30_000 + 30_000)
+    # as_of_ms points to the boundary immediately after the final completed chunk.
+    out = build_literature_features(_bars(119), [], 119 * 30_000)
     assert out["literature_1h_complete"] is False
-    out = build_literature_features(_bars(120), [], 120 * 30_000 + 30_000)
+    out = build_literature_features(_bars(120), [], 120 * 30_000)
     assert out["literature_1h_complete"] is True
     assert out["literature_1h_avg_volume"] == 10.0
     assert out["literature_1h_std_volume"] == 0.0
