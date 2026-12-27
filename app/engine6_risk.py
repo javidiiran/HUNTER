@@ -490,29 +490,23 @@ class RiskClassificationEngine:
                 self._directional_flow_confirmations(fv, direction)
             )
             confirmations = pattern["independent_confirmations"]
-            weights = {"price_path": 0.27, "activity": 0.21, "order_flow": 0.24,
-                       "liquidity": 0.12, "derivatives": 0.08,
-                       "toxicity_context": 0.03, "bitcoin_market_context": 0.05}
-            denominator = sum(weights[k] for k in available)
-            raw_score = 100.0 * sum(weights[k] * v for k, v in available.items()) / denominator
+            # No hand-weighted composite or arbitrary score cutoff controls eligibility.
+            # Rank qualified candidates by the strongest standardized anomaly; both
+            # independent research families have already passed their own 3-sigma gates.
+            participation_z = [
+                abs(float(pattern["participation"].get(key)))
+                for key in ("volume_z", "trade_count_z", "rush_volume_z")
+                if _is_finite_number(pattern["participation"].get(key))
+            ]
+            flow_z = pattern["directional_flow"].get("selected_aligned_z")
+            final_score = max(participation_z + ([float(flow_z)] if _is_finite_number(flow_z) else [0.0]))
             retrace = path.get("retracement_fraction")
             flow = fv.get("notional_imbalance")
-            opposing_flow = isinstance(flow, (int, float)) and float(flow) * direction < -0.10
+            opposing_flow = isinstance(flow, (int, float)) and float(flow) * direction < 0
             exhaustion = 0.0
             if isinstance(retrace, (int, float)):
-                exhaustion += 0.65 * self._clamp((float(retrace) - 0.03) / 0.20)
-            if opposing_flow:
-                exhaustion += 0.35
-            final_score = raw_score * (1.0 - min(0.65, exhaustion))
-            # High-priority recovery continuation, but never a substitute for anomaly/flow gates.
-            if recovery_result is not None:
-                final_score = min(100.0, final_score + 8.0 * float(recovery_score))
-            if capability_score is not None:
-                final_score *= 0.70 + 0.30 * self._clamp(capability_score)
-            if final_score < max(self.min_candidate_score, 60.0):
-                rejection_diagnostics.append({"direction": label, "reason": "evidence_rank_below_60",
-                    "ranking_score": round(final_score, 2)})
-                continue
+                exhaustion = max(0.0, float(retrace))
+            # The ranking key remains descriptive; it is not a probability.
             options.append({
                 "eligible": True, "direction": label, "ranking_score": round(final_score, 2),
                 "candidate_stage": ("correction_recovery_continuation" if recovery_result is not None
@@ -525,7 +519,7 @@ class RiskClassificationEngine:
                 "initial_move_pct": round(initial_move * 100.0, 3),
                 "entry_window_max_initial_move_pct": None,
                 "worst_counter_move_pct": round(worst_counter_move * 100.0, 3),
-                "score_type": "heuristic_evidence_rank_not_probability",
+                "score_type": "max_standardized_anomaly_z_not_probability",
                 "move_capacity_score": round(float(capability_score), 4) if capability_score is not None else None,
                 "move_capacity_profile": capability_profile,
                 "best_observed_path_horizon": horizon,
@@ -548,7 +542,7 @@ class RiskClassificationEngine:
                     "sell_pressure_absorption_proxy": fv.get("sell_pressure_absorption_proxy"),
                     "buy_pressure_absorption_proxy": fv.get("buy_pressure_absorption_proxy"),
                 },
-                "extreme_participation_gate": anomaly_details,
+                "extreme_participation_gate": anomaly_details,\n                "research_pattern_gate": pattern,
                 "pre_main_move_only": initial_move <= 0.05,
                 "move_already_started": initial_move > 0.0,
                 "directional_confirmation_policy": "activity_plus_directional_taker_trade_flow; checksum_valid_OFI_is_optional_independent_corroboration",
