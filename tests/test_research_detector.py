@@ -108,6 +108,8 @@ def test_detector_exposes_all_six_research_families_for_both_directions():
     assert len(result["family_order"]) == 6
     assert list(pump["families"]) == result["family_order"]
     assert pump["families"]["1_trade_flow"]["passed"] is True
+    assert pump["required_core_families"] == ["1_trade_flow", "2_abnormal_participation"]
+    assert "mandatory" in pump["threshold_policy"]["directional_flow"]
     assert pump["families"]["2_abnormal_participation"]["passed"] is True
     assert pump["families"]["3_order_book_liquidity"]["directional_confirmation"] is True
     assert pump["families"]["4_volatility_compression"]["below_prior_7h_median"] is True
