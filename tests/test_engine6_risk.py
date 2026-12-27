@@ -24,7 +24,13 @@ def _event(symbol, net, path_direction, activity_ratio=2.5, flow=None, retrace=0
             "activity": {"values": {"relative_volume": activity_ratio,
                 "relative_trade_count": activity_ratio,
                 "relative_volume_30s": activity_ratio,
-                "volume_robust_z_30s": 4.0}},
+                "volume_robust_z_30s": 4.0,
+                "literature_1h_volume_z": 4.0,
+                "literature_1h_rush_volume_z": 4.0,
+                "literature_1h_trades_z": 4.0,
+                "literature_1h_volume_3sigma": True,
+                "literature_1h_rush_volume_3sigma": True,
+                "literature_1h_rush_trade_coverage": True}},
             "order_flow": {"values": {"notional_imbalance": flow,
                 "ofi": (1 if path_direction > 0 else -1) if flow is not None else None}},
             "derivatives": {"values": {"open_interest_change_fraction": oi}},
@@ -321,3 +327,37 @@ def test_l2_liquidity_family_rewards_directional_book_imbalance_and_ask_pulling(
     assert up > 0.80
     assert down > 0.80
     assert RiskClassificationEngine._liquidity_family({}, 1) is None
+
+
+def test_extreme_participation_requires_published_three_sigma_feature_not_legacy_multipliers():
+    legacy_only = {
+        "relative_volume": 100.0,
+        "relative_trade_count": 100.0,
+        "rush_trade_share_1m": 0.99,
+        "rush_trade_notional_share_1m": 0.99,
+    }
+    extreme, details = RiskClassificationEngine._extreme_participation(legacy_only)
+    assert extreme is False
+    assert details["threshold_sigma"] == 3.0
+    assert details["method"].startswith("Fantazzini_Xiao_2023")
+
+
+def test_published_volume_three_sigma_flag_qualifies_without_arbitrary_x_multiple():
+    values = {
+        "literature_1h_volume_z": 3.01,
+        "literature_1h_volume_3sigma": True,
+        "literature_1h_rush_trade_coverage": False,
+        "relative_volume": 1.1,
+    }
+    extreme, _ = RiskClassificationEngine._extreme_participation(values)
+    assert extreme is True
+
+
+def test_rush_order_signal_is_ignored_when_full_trade_window_is_missing():
+    values = {
+        "literature_1h_rush_volume_z": 8.0,
+        "literature_1h_rush_volume_3sigma": True,
+        "literature_1h_rush_trade_coverage": False,
+    }
+    extreme, _ = RiskClassificationEngine._extreme_participation(values)
+    assert extreme is False
