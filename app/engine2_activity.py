@@ -183,5 +183,5 @@ class ActivityAnomalyEngine:
             reasons.append("paper_30s_1h_rush_order_volume_3sigma_anomaly")
         if not reasons:
             reasons = ["no_material_participation_anomaly"]
-        values["baseline_design"] = "published 30s chunk rolling mean/std features (1h primary, 7h sensitivity) plus legacy per-contract median/MAD diagnostics"
+        values["baseline_design"] = "per_contract_median_and_MAD diagnostics; published 30s chunk rolling mean/std features (1h primary, 7h sensitivity)"
         return EngineResult("activity", snapshot.symbol, snapshot.timestamp_ms, status, values, reasons)
