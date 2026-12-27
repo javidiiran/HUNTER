@@ -149,7 +149,7 @@ def test_numeric_threshold_contract_is_exposed_for_each_symbol_and_direction():
     assert pump["decision_score"]["threshold_contract"]["compression_full_strength_ratio"] == "<= 0.70; 0.70-1.00 scales continuously"
     assert pump["families"]["5_price_behavior"]["thresholds"]["direction_aligned_net_return"] == "> 0"
     assert "not_reported_paper_threshold" in result["method"]
-    assert dump["threshold_policy"]["directional_flow"].startswith("per_symbol")
+    assert "own_baseline_robust_z" in dump["threshold_policy"]["directional_flow"]
 
 
 def test_six_family_score_can_qualify_without_old_two_hard_gates():
