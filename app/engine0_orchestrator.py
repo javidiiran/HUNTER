@@ -87,7 +87,8 @@ class Orchestrator:
                 "combined_core_thresholds": "عبور هم‌زمان آستانه‌های اصلی",
             }
             indicator = indicator_labels.get(item.get("triggered_indicator"), item.get("triggered_indicator", "نامشخص"))
-            lines.append("\n<b>{} | شاخص: {} | آستانه {}</b>".format(
+            lines.append("\n<b>{} | {} | شاخص: {} | آستانه {}</b>".format(
+                item.get("symbol", "نامشخص"),
                 "PUMP" if item["direction"] == "up" else "DUMP", indicator,
                 item["threshold_fingerprint"]))
             for horizon, metrics in item["horizons"].items():
