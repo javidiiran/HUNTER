@@ -200,7 +200,7 @@ class Orchestrator:
         # Compute BTC's own live activity and taker-flow once per cycle, then
         # expose them as market-wide context to every altcoin's feature interpretation.
         btc_activity_result=self.activity.evaluate(btc) if btc else None
-        btc_flow_result=self.flow.evaluate(btc) if btc else None
+        btc_flow_result=self._evaluate_flow(btc) if btc else None
         btc_market_context={}
         if btc_activity_result and btc_flow_result:
             ba=btc_activity_result.values; bf=btc_flow_result.values
@@ -222,7 +222,7 @@ class Orchestrator:
             activity_result=(btc_activity_result if btc and snapshot.symbol==btc.symbol
                              else self.activity.evaluate(snapshot))
             flow_result=(btc_flow_result if btc and snapshot.symbol==btc.symbol
-                         else self.flow.evaluate(snapshot))
+                         else self._evaluate_flow(snapshot))
             results=[activity_result,flow_result,
                 self.derivatives.evaluate(snapshot,prior),self.gradual.evaluate(snapshot),self.risk.evaluate(snapshot)]
             event=self.risk.classify(snapshot,results)
