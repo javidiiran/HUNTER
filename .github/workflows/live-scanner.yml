@@ -1,9 +1,9 @@
 name: XAUT Direction Live Scanner
 
 on:
+  # Deploy only on an explicit dispatch or the six-hour schedule.
+  # Code pushes must not queue/restart the long-running live scanner.
   workflow_dispatch:
-  push:
-    branches: [main]
   schedule:
     - cron: "0 */6 * * *"
 
