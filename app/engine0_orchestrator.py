@@ -78,8 +78,18 @@ class Orchestrator:
         if not summaries:
             lines.append("هنوز نمونه‌ای از عبور آستانه‌ها ثبت نشده است.")
         for item in summaries:
-            lines.append("\n<b>{} | آستانه {}</b>".format(
-                "PUMP" if item["direction"] == "up" else "DUMP", item["threshold_fingerprint"]))
+            indicator_labels = {
+                "volume_3sigma": "حجم غیرعادی ۳ سیگما",
+                "trade_count_3sigma": "تعداد معاملات ۳ سیگما",
+                "rush_order_volume_3sigma": "حجم سفارش‌های سریع ۳ سیگما",
+                "taker_flow_cvd_imbalance": "جریان CVD",
+                "taker_flow_buy_sell_ratio": "نسبت خرید به فروش",
+                "combined_core_thresholds": "عبور هم‌زمان آستانه‌های اصلی",
+            }
+            indicator = indicator_labels.get(item.get("triggered_indicator"), item.get("triggered_indicator", "نامشخص"))
+            lines.append("\n<b>{} | شاخص: {} | آستانه {}</b>".format(
+                "PUMP" if item["direction"] == "up" else "DUMP", indicator,
+                item["threshold_fingerprint"]))
             for horizon, metrics in item["horizons"].items():
                 n = metrics["matured"]
                 if not n:
