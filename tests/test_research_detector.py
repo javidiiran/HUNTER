@@ -149,3 +149,35 @@ def test_numeric_threshold_contract_is_exposed_for_each_symbol_and_direction():
     assert pump["families"]["5_price_behavior"]["thresholds"]["direction_aligned_net_return"] == "> 0"
     assert "not_reported_paper_threshold" in result["method"]
     assert dump["threshold_policy"]["directional_flow"].startswith("per_symbol")
+
+
+def test_six_family_score_can_qualify_without_old_two_hard_gates():
+    result = ResearchPatternDetector().evaluate(
+        {"literature_1h_volume_z": 1.2},
+        {"cvd_imbalance_robust_z": 2.0, "notional_imbalance": 0.25,
+         "ofi": 4.0, "order_book_imbalance": 0.2,
+         "ask_depth_change_fraction": -0.35},
+        {"3h": {"net_return": 0.025, "signed_persistence": 0.8,
+               "path_efficiency": 0.7, "realized_volatility": 0.03}},
+        {},
+        {"available": True, "relative_strength_residual_1h": 0.012},
+    )
+    pump = result["pump"]
+    assert pump["participation"]["passed"] is False
+    assert pump["directional_flow"]["passed"] is False
+    assert pump["eligible"] is True
+    assert pump["decision_score"]["score"] >= 60
+    assert len(pump["decision_score"]["confirming_families"]) >= 2
+    assert pump["score_type"] == "six_family_weighted_evidence_index_not_probability"
+
+
+def test_six_family_score_does_not_count_btc_as_independent_coin_confirmation():
+    result = ResearchPatternDetector().evaluate(
+        {}, {},
+        {},
+        {},
+        {"available": True, "relative_strength_residual_1h": 0.05},
+    )
+    pump = result["pump"]
+    assert pump["eligible"] is False
+    assert pump["decision_score"]["confirming_families"] == []
