@@ -832,29 +832,42 @@ class RiskClassificationEngine:
         return result
 
     @staticmethod
-    def rank_candidates(events):
-        """Return every candidate that passes the evidence gates; rank without a count cap."""
+    def rank_candidates(events, limit=10):
+        """Build one cross-direction basket of the strongest qualified, distinct contracts."""
         candidates = []
         for event in events:
             threshold_candidates = event.evidence.get("research_threshold_candidates")
-            if threshold_candidates is not None:
-                for candidate in threshold_candidates:
-                    if candidate.get("eligible"):
-                        candidates.append({"symbol": event.symbol, **candidate})
-                continue
-            candidate = event.evidence.get("continuation_candidate", {})
-            if candidate.get("eligible"):
-                candidates.append({"symbol": event.symbol, **candidate})
-        for direction in ("up", "down"):
-            directional = sorted(
-                (x for x in candidates if x.get("direction") == direction),
-                key=lambda x: x["ranking_score"], reverse=True)
-            for rank, candidate in enumerate(directional, 1):
-                candidate["directional_market_rank"] = rank
-                candidate["top_ten_daily_leader"] = rank <= 10
-                candidate["top_five_indicator_leader"] = rank <= 5
-                candidate["qualified_directional_pool_size"] = len(directional)
-        candidates.sort(key=lambda x: (
-            0 if x.get("direction") == "up" else 1,
-            x.get("directional_market_rank", 10**9)))
-        return candidates
+            source = threshold_candidates if threshold_candidates is not None else [
+                event.evidence.get("continuation_candidate", {})
+            ]
+            for candidate in source:
+                if not candidate or not candidate.get("eligible"):
+                    continue
+                item = {"symbol": event.symbol, **candidate}
+                item["ranking_score"] = float(item.get("ranking_score") or 0.0)
+                candidates.append(item)
+
+        # A contract occupies at most one slot; keep its strongest direction.
+        best_by_symbol = {}
+        for candidate in candidates:
+            symbol = candidate.get("symbol")
+            previous = best_by_symbol.get(symbol)
+            key = (candidate["ranking_score"], 1 if candidate.get("direction") == "up" else 0)
+            previous_key = ((previous or {}).get("ranking_score", -1.0),
+                            1 if (previous or {}).get("direction") == "up" else 0)
+            if symbol and (previous is None or key > previous_key):
+                best_by_symbol[symbol] = candidate
+
+        ordered = sorted(best_by_symbol.values(),
+                         key=lambda x: (x["ranking_score"], x.get("symbol", "")),
+                         reverse=True)
+        for rank, candidate in enumerate(ordered, 1):
+            candidate["basket_rank"] = rank
+            candidate["basket_member"] = rank <= max(0, int(limit))
+            candidate["top_ten_daily_leader"] = candidate["basket_member"]
+            candidate["top_five_indicator_leader"] = rank <= 5
+            candidate["directional_market_rank"] = 1 + sum(
+                1 for other in ordered
+                if other.get("direction") == candidate.get("direction")
+                and other["ranking_score"] > candidate["ranking_score"])
+        return ordered[:max(0, int(limit))]
