@@ -323,6 +323,21 @@ class TemporaryHistoryStore(MemoryHistoryStore):
             result.append(item)
         return result
 
+    def latest_research_signals(self, limit=10):
+        rows = self._db.execute(
+            "SELECT id,symbol,direction,timestamp_ms,entry_price,threshold_fingerprint,"
+            "thresholds,payload,outcomes FROM research_thresholds "
+            "ORDER BY timestamp_ms DESC LIMIT ?", (max(0, int(limit)),)
+        ).fetchall()
+        return [{
+            "signal_id": ident, "symbol": symbol, "direction": direction,
+            "timestamp_ms": int(stamp), "entry_price": float(entry),
+            "threshold_fingerprint": fingerprint,
+            "thresholds": json.loads(thresholds or "{}"),
+            "payload": json.loads(payload or "{}"),
+            "outcomes": json.loads(outcomes or "{}"),
+        } for ident, symbol, direction, stamp, entry, fingerprint, thresholds, payload, outcomes in rows]
+
     def record_alert_sent(self, symbol, direction, timestamp_ms):
         super().record_alert_sent(symbol, direction, timestamp_ms)
         self._db.execute(
