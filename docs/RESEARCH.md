@@ -210,7 +210,7 @@ hypothesis, not a threshold reported by Fantazzini & Xiao; it is experimental
 until evaluated on chronological Kraken Futures labels. CVD imbalance and
 buy/sell ratio are correlated views of the same trades and count as one family.
 
-Quiet compression is measured as the latest complete 1-hour realized volatility
+Quiet compression is measured as the immediately preceding complete 1-hour realized volatility
 relative to the median of the seven immediately preceding complete 1-hour blocks.
 A ratio at or below 1.0 is recorded as compression context, not a mandatory
 signal gate. The detector also reports directional absorption proxies, aligned
