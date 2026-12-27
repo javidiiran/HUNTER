@@ -102,13 +102,13 @@ class MarketDataEngine:
         if instrument.get("tradeable") is not True: return False
         if instrument.get("isExpired") is True or instrument.get("expired") is True: return False
         if str(instrument.get("status","")).lower() in {"inactive","delisted","expired","suspended"}: return False
-        # Kraken's PF_/PI_ prefixes and perpetual ticker tag also cover TradFi
-        # contracts. This scanner is crypto-only, so honor the instrument-level
-        # classification instead of admitting equities, FX and commodity markets.
-        if instrument.get("tradfi") is True:
-            return False
         ticker = ticker if isinstance(ticker, dict) else {}
         symbol = str(instrument.get("symbol") or ticker.get("symbol") or "").upper()
+        # PF_/PI_ prefixes and the perpetual tag also cover TradFi markets.
+        # Exclude those markets from the crypto universe, but retain XAUT:
+        # this repository explicitly monitors the Tether Gold perpetual.
+        if instrument.get("tradfi") is True and symbol != "PF_XAUTUSD":
+            return False
         # This scanner targets perpetual crypto contracts only. PF_ is linear
         # perpetual and PI_ is inverse perpetual; fixed-dated contracts, indices,
         # and options must never enter the coin-discovery universe.
