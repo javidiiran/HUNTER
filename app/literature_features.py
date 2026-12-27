@@ -65,10 +65,15 @@ def _rush_orders(trades, as_of_ms):
 
 def _window_stats(rows, rush_volume, rush_count, size, prefix, rush_coverage):
     selected = rows[-size:]
-    if len(selected) < size:
+    contiguous = len(selected) == size and all(
+        int(b["time"]) - int(a["time"]) == CHUNK_MS
+        for a, b in zip(selected, selected[1:])
+    )
+    if len(selected) < size or not contiguous:
         return {prefix + "_coverage_chunks": len(selected),
                 prefix + "_required_chunks": size,
-                prefix + "_complete": False}
+                prefix + "_complete": False,
+                prefix + "_contiguous": contiguous}
     volumes = [float(x.get("volume", 0.0)) for x in selected]
     counts = [float(x.get("trades", 0.0)) for x in selected]
     closes = [float(x.get("close", 0.0)) for x in selected]
@@ -95,8 +100,9 @@ def _window_stats(rows, rush_volume, rush_count, size, prefix, rush_coverage):
 
 
 def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
-                              as_of_ms: int) -> dict:
-    """Calculate causal paper-aligned features using completed 30s chunks only."""
+                              as_of_ms: int, feed_continuous: bool = False,
+                              session_started_ms: int | None = None) -> dict:
+    """Calculate causal features; synthesize zero-trade chunks only during a healthy stream session."""
     rows = sorted(
         (dict(x) for x in candles or ()
          if x.get("resolution") == "30s"
@@ -104,12 +110,40 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
          and int(x["time"]) + CHUNK_MS <= int(as_of_ms)),
         key=lambda x: int(x["time"]),
     )
+    # Ignore pre-session history after a reconnect: a feed outage must never be
+    # mistaken for a sequence of zero-volume market intervals.
+    if session_started_ms is not None:
+        first_full_chunk = ((int(session_started_ms) + CHUNK_MS - 1) // CHUNK_MS) * CHUNK_MS
+        rows = [x for x in rows if int(x["time"]) >= first_full_chunk]
     # Remove duplicate timestamps deterministically; the latest supplied row wins.
     unique = {int(x["time"]): x for x in rows}
     rows = [unique[k] for k in sorted(unique)]
     if not rows:
         return {"literature_status": "warming_up", "literature_complete_1h": False,
                 "literature_complete_7h": False}
+    # The trade channel emits bars only when a trade occurs. During a verified,
+    # uninterrupted session, materialize empty 30s intervals as zero activity.
+    # This gives the 3-sigma baseline its true time denominator rather than
+    # silently treating 120 sparse active bars as one hour.
+    if feed_continuous:
+        latest_completed = (int(as_of_ms) // CHUNK_MS) * CHUNK_MS - CHUNK_MS
+        by_time = {int(x["time"]): x for x in rows}
+        expanded = []
+        last_close = None
+        for bucket in range(int(rows[0]["time"]), latest_completed + 1, CHUNK_MS):
+            row = by_time.get(bucket)
+            if row is not None:
+                last_close = float(row.get("close", 0.0))
+                expanded.append(row)
+            elif last_close is not None:
+                expanded.append({
+                    "time": bucket, "resolution": "30s",
+                    "open": last_close, "high": last_close, "low": last_close,
+                    "close": last_close, "volume": 0.0, "trades": 0,
+                    "synthetic_no_trade_chunk": True,
+                })
+        if expanded:
+            rows = expanded
     rush_volume, rush_count, earliest_trade_ms = _rush_orders(trades, as_of_ms)
     current = rows[-1]
     result = {
@@ -128,7 +162,12 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
             and earliest_trade_ms <= int(rows[-size]["time"])
         ) if len(rows) >= size else False
         result.update(_window_stats(rows, rush_volume, rush_count, size, prefix, rush_coverage))
-        if len(rows) >= size + 1:
+        history_window = rows[-(size + 1):]
+        history_contiguous = len(history_window) == size + 1 and all(
+            int(b["time"]) - int(a["time"]) == CHUNK_MS
+            for a, b in zip(history_window, history_window[1:])
+        )
+        if history_contiguous:
             history = rows[-(size + 1):-1]
             history_rush = ([rush_volume.get(int(x["time"]), 0.0) for x in history]
                             if rush_coverage else [])
