@@ -92,12 +92,16 @@ class Orchestrator:
                 "PUMP" if item["direction"] == "up" else "DUMP", indicator,
                 item["threshold_fingerprint"]))
             for horizon, metrics in item["horizons"].items():
-                n = metrics["matured"]
-                if not n:
-                    lines.append("{}: هنوز بالغ نشده".format(horizon))
+                measured = metrics["measured"]
+                pending = metrics["pending"]
+                unavailable = metrics["unavailable"]
+                if not measured:
+                    lines.append("{}: اندازه‌گیری‌شده={} | در انتظار={} | داده ناموجود={}".format(
+                        horizon, measured, pending, unavailable))
                     continue
-                lines.append("{}: n={} | بازده میانگین={:.2f}% | لمس هدف ۱۰٪={:.1f}% | MFE={:.2f}% | MAE={:.2f}%".format(
-                    horizon, n, metrics["average_mark_return"] * 100,
+                lines.append("{}: اندازه‌گیری‌شده={} | در انتظار={} | داده ناموجود={} | بازده میانگین={:.2f}% | لمس هدف ۱۰٪={:.1f}% | MFE={:.2f}% | MAE={:.2f}%".format(
+                    horizon, measured, pending, unavailable,
+                    metrics["average_mark_return"] * 100,
                     metrics["target_10pct_hit_rate"] * 100,
                     metrics["average_max_favorable_excursion"] * 100,
                     metrics["average_max_adverse_excursion"] * 100))
