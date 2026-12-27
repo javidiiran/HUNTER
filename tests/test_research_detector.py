@@ -167,7 +167,8 @@ def test_six_family_score_can_qualify_without_old_two_hard_gates():
     assert pump["participation"]["passed"] is False
     assert pump["directional_flow"]["passed"] is False
     assert pump["eligible"] is True
-    assert pump["decision_score"]["score"] >= 60
+    assert pump["decision_score"]["score"] >= 50
+    assert pump["decision_score"]["evidence_coverage"] >= 0.55
     assert len(pump["decision_score"]["confirming_families"]) >= 2
     assert pump["score_type"] == "six_family_weighted_evidence_index_not_probability"
 
@@ -182,3 +183,27 @@ def test_six_family_score_does_not_count_btc_as_independent_coin_confirmation():
     pump = result["pump"]
     assert pump["eligible"] is False
     assert pump["decision_score"]["confirming_families"] == []
+
+
+def test_missing_family_weights_are_not_renormalized_into_an_inflated_score():
+    result = ResearchPatternDetector().evaluate(
+        {"literature_1h_volume_z": 3.2, "literature_1h_volume_3sigma": True},
+        {"cvd_imbalance_robust_z": 3.2, "notional_imbalance": 0.4},
+    )
+    score = result["pump"]["decision_score"]
+    assert score["score"] == 55.0
+    assert score["evidence_coverage"] == 0.55
+    assert score["missing_weight_is_not_renormalized"] is True
+
+
+def test_insufficient_family_coverage_blocks_qualification_even_if_available_scores_are_strong():
+    result = ResearchPatternDetector().evaluate(
+        {}, {},
+        {"3h": {"net_return": 0.03, "signed_persistence": 0.9}},
+        {},
+        {"available": True, "relative_strength_residual_1h": 0.02},
+    )
+    score = result["pump"]["decision_score"]
+    assert score["score"] < 50.0
+    assert score["evidence_coverage"] < 0.55
+    assert result["pump"]["eligible"] is False
