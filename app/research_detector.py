@@ -1,13 +1,11 @@
-"""Research-derived, direction-separated early-pressure detector.
+"""Six-family, direction-separated research-pattern detector.
 
-The published 3-sigma abnormal-participation screen is sourced to Fantazzini &
-Xiao (2023). The directional 3-sigma taker-flow threshold is a transparent
-statistical hypothesis applied to each contract's own rolling baseline; it is
-not claimed as a cutoff published by that paper and must be validated on Kraken.
-
-CVD and buy/sell-ratio deviations are one correlated family, never two votes.
-Compression, absorption, price-path and derivatives are reported as contextual
-pattern stages and do not silently become extra independent confirmations.
+The live scanner exposes all six research families independently. Only the
+published short-chunk participation screen (3 sigma) and the explicitly
+experimental own-baseline directional-flow screen (3 robust sigma) are hard
+early-pressure gates. L2, volatility, price response, BTC and derivatives are
+measured and reported without fabricating missing observations or claiming
+unpublished universal thresholds.
 """
 from __future__ import annotations
 
@@ -35,6 +33,10 @@ def _participation(activity: dict) -> tuple[bool, list[str], dict]:
         "threshold_sigma": THREE_SIGMA, "volume_z": volume,
         "trade_count_z": trades, "rush_volume_z": rush,
         "rush_coverage": activity.get("literature_1h_rush_trade_coverage") is True,
+        "relative_volume_1m": activity.get("relative_volume"),
+        "relative_trade_count_1m": activity.get("relative_trade_count"),
+        "rush_trade_share_1m": activity.get("rush_trade_share_1m"),
+        "rush_trade_notional_share_1m": activity.get("rush_trade_notional_share_1m"),
     }
 
 
@@ -58,81 +60,205 @@ def _directional_flow(flow: dict, direction: int) -> tuple[bool, dict]:
         "cvd_imbalance_robust_z": cvd_z,
         "buy_sell_ratio_robust_z": ratio_z,
         "directional_notional_imbalance": signed_imbalance,
+        "cvd_delta": flow.get("cvd_delta"),
+        "buy_sell_notional_ratio": flow.get("buy_sell_notional_ratio"),
         "family": "taker_trade_flow_single_correlated_family",
     }
 
 
+def _liquidity_family(flow: dict, direction: int) -> dict:
+    ofi = flow.get("ofi")
+    imbalance = flow.get("order_book_imbalance")
+    opposing_depth_change = flow.get(
+        "ask_depth_change_fraction" if direction > 0 else "bid_depth_change_fraction"
+    )
+    absorption = flow.get(
+        "sell_pressure_absorption_proxy" if direction > 0 else "buy_pressure_absorption_proxy"
+    )
+    aligned_ofi = direction * float(ofi) if _number(ofi) else None
+    aligned_book = direction * float(imbalance) if _number(imbalance) else None
+    return {
+        "status": "available" if any(_number(x) for x in (ofi, imbalance, opposing_depth_change, absorption)) else "unavailable",
+        "ofi": ofi, "direction_aligned_ofi": aligned_ofi,
+        "order_book_imbalance": imbalance, "direction_aligned_book_imbalance": aligned_book,
+        "opposing_depth_change_fraction": opposing_depth_change,
+        "absorption_proxy": absorption,
+        "directional_confirmation": aligned_ofi > 0 if aligned_ofi is not None else None,
+        "role": "independent_L2_confirmation_when_checksum_valid_OFI_is_available; depth/absorption_are_context",
+    }
+
+
+def _volatility_family(activity: dict, path_metrics: dict) -> dict:
+    ratio = activity.get("literature_compression_ratio")
+    available = activity.get("literature_compression_available") is True and _number(ratio)
+    realized = {
+        horizon: item.get("realized_volatility")
+        for horizon, item in path_metrics.items()
+        if isinstance(item, dict) and _number(item.get("realized_volatility"))
+    }
+    return {
+        "status": "available" if available or realized else "unavailable",
+        "compression_available": available,
+        "compression_ratio_to_prior_7h_median": ratio,
+        "below_prior_7h_median": (
+            activity.get("literature_compression_below_prior_7h_median") is True
+            if available else None
+        ),
+        "realized_volatility_by_horizon": realized,
+        "role": "pre-move_compression_and_volatility_context_not_a_directional_vote",
+    }
+
+
+def _price_family(path_metrics: dict, direction: int) -> dict:
+    aligned = {}
+    for horizon, item in path_metrics.items():
+        if not isinstance(item, dict):
+            continue
+        net = item.get("net_return")
+        persistence = item.get("signed_persistence")
+        if (_number(net) and _number(persistence)
+                and float(net) * direction > 0
+                and float(persistence) * direction > 0):
+            aligned[horizon] = {
+                "net_return": net, "signed_persistence": persistence,
+                "path_efficiency": item.get("path_efficiency"),
+                "retracement_fraction": item.get("retracement_fraction"),
+                "largest_move_share": item.get("largest_move_share"),
+            }
+    return {
+        "status": "available" if path_metrics else "unavailable",
+        "aligned_horizons": aligned,
+        "directional_confirmation": bool(aligned),
+        "role": "price_response_and_path_persistence; descriptive confirmation not forecast",
+    }
+
+
+def _market_family(btc_context: dict, derivatives: dict, direction: int) -> dict:
+    btc = btc_context if isinstance(btc_context, dict) else {}
+    deriv = derivatives if isinstance(derivatives, dict) else {}
+    oi = deriv.get("open_interest_change_fraction")
+    liq_buy = deriv.get("liquidation_buy_notional")
+    liq_sell = deriv.get("liquidation_sell_notional")
+    liq_total = (float(liq_buy or 0) + float(liq_sell or 0)
+                 if _number(liq_buy) or _number(liq_sell) else None)
+    aligned_liquidation = None
+    if liq_total and liq_total > 0:
+        aligned_liquidation = (float(liq_buy or 0) if direction > 0 else float(liq_sell or 0)) / liq_total
+    return {
+        "status": "available" if btc.get("available") or any(
+            _number(deriv.get(k)) for k in (
+                "open_interest_change_5m", "open_interest_change_15m",
+                "open_interest_change_1h", "funding_rate")
+        ) else "unavailable",
+        "btc": {
+            "available": btc.get("available", False),
+            "trend": btc.get("btc_trend"),
+            "return_15m": btc.get("btc_return_15m"),
+            "return_1h": btc.get("btc_return_1h"),
+            "return_4h": btc.get("btc_return_4h"),
+            "return_12h": btc.get("btc_return_12h"),
+            "beta_12h": btc.get("btc_beta_12h"),
+            "correlation_12h": btc.get("btc_correlation_12h"),
+            "relative_strength_residual_1h": btc.get("relative_strength_residual_1h"),
+            "taker_notional_imbalance": btc.get("btc_taker_notional_imbalance"),
+        },
+        "derivatives": {
+            "open_interest_change_5m": deriv.get("open_interest_change_5m"),
+            "open_interest_change_15m": deriv.get("open_interest_change_15m"),
+            "open_interest_change_1h": deriv.get("open_interest_change_1h"),
+            "funding_rate": deriv.get("funding_rate"),
+            "funding_rate_change": deriv.get("funding_rate_change"),
+            "liquidation_buy_notional": liq_buy,
+            "liquidation_sell_notional": liq_sell,
+            "direction_aligned_liquidation_share": aligned_liquidation,
+        },
+        "role": "BTC_transmission_and_derivatives_context; OI/funding_are_not_directional_votes",
+    }
+
+
 class ResearchPatternDetector:
-    """Produces independent Pump and Dump evidence gates from causal live features."""
+    """Expose all six research families for Pump and Dump on every live scan."""
 
     def evaluate(self, activity: dict | None, flow: dict | None,
-                 path_metrics: dict | None = None, derivatives: dict | None = None) -> dict:
+                 path_metrics: dict | None = None, derivatives: dict | None = None,
+                 btc_context: dict | None = None, risk_context: dict | None = None) -> dict:
         activity = activity if isinstance(activity, dict) else {}
         flow = flow if isinstance(flow, dict) else {}
         path_metrics = path_metrics if isinstance(path_metrics, dict) else {}
         derivatives = derivatives if isinstance(derivatives, dict) else {}
+        btc_context = btc_context if isinstance(btc_context, dict) else {}
+        risk_context = risk_context if isinstance(risk_context, dict) else {}
         participation_ok, participation_evidence, participation_details = _participation(activity)
         result = {}
         for direction, label in ((1, "pump"), (-1, "dump")):
             flow_ok, flow_details = _directional_flow(flow, direction)
+            liquidity = _liquidity_family(flow, direction)
+            volatility = _volatility_family(activity, path_metrics)
+            price = _price_family(path_metrics, direction)
+            market = _market_family(btc_context, derivatives, direction)
             absorption_key = "sell_pressure_absorption_proxy" if direction > 0 else "buy_pressure_absorption_proxy"
             absorption = flow.get(absorption_key)
-            aligned_paths = [
-                item for item in path_metrics.values()
-                if isinstance(item, dict)
-                and _number(item.get("net_return"))
-                and _number(item.get("signed_persistence"))
-                and float(item["net_return"]) * direction > 0
-                and float(item["signed_persistence"]) * direction > 0
-            ]
-            oi_change = derivatives.get("open_interest_change_5m")
+            compression_preceded = volatility["below_prior_7h_median"] is True
             missing = []
             if not participation_ok:
                 missing.append("published_1h_participation_anomaly_not_met_or_unavailable")
             if not flow_ok:
                 missing.append("directional_taker_flow_3sigma_not_met_or_unavailable")
-            compression_preceded = (
-                activity.get("literature_compression_available") is True
-                and activity.get("literature_compression_below_prior_7h_median") is True
-            )
             stage = (
-                "prior_quiet_compression_then_abnormal_participation_and_directional_flow"
+                "compression_then_participation_flow_and_price_response"
+                if participation_ok and flow_ok and compression_preceded and price["directional_confirmation"]
+                else "compression_then_participation_and_directional_flow"
                 if participation_ok and flow_ok and compression_preceded
+                else "participation_flow_and_price_response"
+                if participation_ok and flow_ok and price["directional_confirmation"]
                 else "abnormal_participation_and_directional_flow"
                 if participation_ok and flow_ok
                 else "monitoring_incomplete_research_pattern"
             )
+            families = {
+                "1_trade_flow": {
+                    "status": "confirmed" if flow_ok else "not_confirmed",
+                    "passed": flow_ok, **flow_details,
+                },
+                "2_abnormal_participation": {
+                    "status": "confirmed" if participation_ok else "not_confirmed",
+                    "passed": participation_ok, "evidence": participation_evidence,
+                    **participation_details,
+                },
+                "3_order_book_liquidity": liquidity,
+                "4_volatility_compression": volatility,
+                "5_price_behavior": price,
+                "6_btc_and_derivatives_context": market,
+            }
+            l2_vote = liquidity.get("directional_confirmation") is True
+            price_vote = price.get("directional_confirmation") is True
+            confirmations = int(flow_ok) + int(participation_ok) + int(l2_vote) + int(price_vote)
             result[label] = {
                 "pattern_stage": stage,
                 "eligible": participation_ok and flow_ok,
                 "direction": label,
-                "independent_confirmations": int(participation_ok) + int(flow_ok),
-                "participation": {"passed": participation_ok,
-                                  "evidence": participation_evidence, **participation_details},
-                "directional_flow": {"passed": flow_ok, **flow_details},
+                "independent_confirmations": confirmations,
+                "required_core_families": ["1_trade_flow", "2_abnormal_participation"],
+                "families": families,
                 "quiet_compression": {
-                    "available": activity.get("literature_compression_available") is True,
-                    "below_prior_7h_median": activity.get("literature_compression_below_prior_7h_median") is True,
-                    "ratio_to_prior_7h_median": activity.get("literature_compression_ratio"),
+                    "available": volatility["compression_available"],
+                    "below_prior_7h_median": volatility["below_prior_7h_median"],
+                    "ratio_to_prior_7h_median": volatility["compression_ratio_to_prior_7h_median"],
                     "role": "contextual_pattern_not_mandatory_gate",
                 },
                 "absorption": {
                     "proxy": absorption_key, "value": absorption,
                     "observed": _number(absorption) and absorption > 0,
-                    "role": "contextual_pattern_not_mandatory_gate",
+                    "role": "L2/trade-price contextual proxy; not proof of hidden orders",
                 },
-                "price_confirmation": {
-                    "aligned_path_horizons": len(aligned_paths),
-                    "role": "path_gate_is_evaluated_separately",
-                },
-                "derivatives_context": {
-                    "open_interest_change_5m": oi_change,
-                    "open_interest_expanding": _number(oi_change) and oi_change > 0,
-                    "funding_rate": derivatives.get("funding_rate"),
-                    "role": "non_directional_corroboration_only",
-                },
+                "price_confirmation": price,
+                "derivatives_context": market["derivatives"],
                 "rejection_reasons": missing,
-                "score_type": "rule_based_research_evidence_gate_not_probability",
+                "score_type": "six_family_research_evidence_vector_not_probability",
             }
-        result["method"] = "published_30s_1h_participation_3sigma_plus_experimental_own_baseline_taker_flow_3sigma"
+        result["family_order"] = [
+            "1_trade_flow", "2_abnormal_participation", "3_order_book_liquidity",
+            "4_volatility_compression", "5_price_behavior", "6_btc_and_derivatives_context",
+        ]
+        result["method"] = "six_research_families; core_gate=published_30s_1h_participation_3sigma_plus_experimental_own_baseline_taker_flow_3sigma"
         return result
