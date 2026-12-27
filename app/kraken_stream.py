@@ -15,6 +15,7 @@ class KrakenMarketStream:
         self._interval_bars=defaultdict(OrderedDict);self._books={};self._book_valid={}
         self._needs_book_resync=set();self._symbols=[];self._thread=None;self._stop=threading.Event()
         self._ws=None;self.status="stopped";self.last_message_ms=None;self.last_heartbeat_ms=None;self.last_error=None
+        self.session_started_ms=None
         self._subscribed=defaultdict(set);self._subscription_errors={}
 
     @staticmethod
@@ -205,6 +206,7 @@ class KrakenMarketStream:
     def _on_open(self,ws):
         with self._lock:
             self.status="subscribing"
+            self.session_started_ms=int(time.time()*1000)
             self.last_heartbeat_ms=None
             self._subscribed.clear()
             self._subscription_errors.clear()
@@ -294,7 +296,8 @@ class KrakenMarketStream:
                 snapshot.candles=[c for c in snapshot.candles if c.get("resolution")!=resolution]
                 snapshot.candles.extend(merged.values())
         snapshot.source_status.update({"stream_status":self.symbol_status(snapshot.symbol),
-            "stream_global_status":self.status,"stream_last_message_ms":self.last_message_ms,
+            "stream_global_status":self.status,"stream_session_started_ms":self.session_started_ms,
+            "stream_last_message_ms":self.last_message_ms,
             "stream_last_heartbeat_ms":self.last_heartbeat_ms,
             "stream_error":self.last_error,
             "stream_subscription_errors":{
