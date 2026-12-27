@@ -101,3 +101,32 @@ def test_engine1_falls_back_to_positive_mark_price_when_last_is_invalid():
             }]}
     snapshot = MarketDataEngine(InvalidLast(), enrichment_limit=0).collect(enrich=False)[0]
     assert snapshot.price == 50001
+
+
+
+def test_engine1_can_start_live_stream_before_deferred_rest_enrichment():
+    client = FakeKraken()
+    engine = MarketDataEngine(
+        client, enrichment_limit=1, candle_resolutions=("1m",), candle_count=1
+    )
+    snapshots = engine.collect(enrich=False)
+    assert client.calls == []
+    assert snapshots[0].source_status.get("rest_enrichment") is None
+
+    engine.enrich_snapshots(snapshots)
+    assert ("book", "PF_BTCUSD") in client.calls
+    assert ("candle", "PF_BTCUSD", "1m") in client.calls
+    assert snapshots[0].source_status["rest_enrichment"] == "complete"
+
+
+def test_engine1_refreshes_ticker_timestamp_after_deferred_enrichment():
+    client = FakeKraken()
+    engine = MarketDataEngine(client, enrichment_limit=0)
+    snapshots = engine.collect(enrich=False)
+    previous_timestamp = snapshots[0].timestamp_ms
+
+    engine.refresh_tickers(snapshots)
+
+    assert snapshots[0].timestamp_ms >= previous_timestamp
+    assert snapshots[0].price == 50000
+    assert snapshots[0].source_status["tickers_refreshed_after_enrichment"] is True
