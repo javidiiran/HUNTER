@@ -377,6 +377,7 @@ class Orchestrator:
                 "directional_watch_rank": candidate.get("basket_rank"),
                 "own_baseline_deviation": candidate.get("extreme_participation_gate", {}),
                 "family_scores": candidate.get("family_scores", {}),
+                "engine_reports": candidate.get("engine_reports", {}),
                 "indicator_readings": {
                     "relative_volume_1m": (candidate.get("indicator_readings") or {}).get("relative_volume"),
                     "relative_trade_count_1m": (candidate.get("indicator_readings") or {}).get("relative_trade_count"),
