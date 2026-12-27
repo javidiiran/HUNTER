@@ -62,8 +62,13 @@ class Orchestrator:
         bars=sorted([x for x in snapshot.candles if x.get("resolution")=="5m" and
             x.get("time",0)+300000<=snapshot.timestamp_ms],key=lambda x:x["time"])
         if len(bars)<37:return None
-        start=float(bars[-37]["close"]);end=float(bars[-1]["close"])
-        return end/start-1 if start>0 else None
+        window=bars[-37:]
+        if any(int(b["time"])-int(a["time"])!=300000 for a,b in zip(window,window[1:])):
+            return None
+        expected_last_start=(int(snapshot.timestamp_ms)//300000)*300000-300000
+        if int(window[-1]["time"])!=expected_last_start:return None
+        start=float(window[0]["close"]);end=float(window[-1]["close"])
+        return end/start-1 if start>0 and end>0 else None
 
     def _evaluate_flow(self, snapshot):
         if snapshot.symbol not in self._restored_flow_symbols:
