@@ -7,6 +7,7 @@ to isolated bursts. These are features, not standalone pump predictions.
 from statistics import median
 from math import log2, tanh
 from app.models import EngineResult
+from app.literature_features import build_literature_features
 
 
 class ActivityAnomalyEngine:
@@ -137,6 +138,9 @@ class ActivityAnomalyEngine:
         micro = self._measure(snapshot, "30s", self.micro_baseline_bars, self.micro_min_samples)
         long_micro = self._measure(snapshot, "30s", self.long_micro_baseline_bars, self.micro_min_samples)
         trade_features = self._trade_microstructure(snapshot)
+        literature = build_literature_features(
+            snapshot.candles, snapshot.trades, snapshot.timestamp_ms
+        )
         if main is None:
             values = {
                 "activity_score": None, "relative_volume": None, "relative_trade_count": None,
@@ -168,9 +172,16 @@ class ActivityAnomalyEngine:
             if suffix == "30s" and measured["relative_trade_count"] is not None and measured["relative_trade_count"] >= 2:
                 reasons.append("30s_trade_count_anomaly")
         values.update(trade_features)
+        values.update(literature)
         if trade_features["trade_rate_1m"] is not None and trade_features["rush_trade_count_1m"]:
             reasons.append("large_trade_activity_in_latest_minute")
+        if literature.get("literature_1h_volume_3sigma"):
+            reasons.append("paper_30s_1h_volume_3sigma_anomaly")
+        if literature.get("literature_1h_trades_3sigma"):
+            reasons.append("paper_30s_1h_trade_count_3sigma_anomaly")
+        if literature.get("literature_1h_rush_volume_3sigma"):
+            reasons.append("paper_30s_1h_rush_order_volume_3sigma_anomaly")
         if not reasons:
             reasons = ["no_material_participation_anomaly"]
-        values["baseline_design"] = "per_contract_median_and_MAD; 1m plus 30s/1h and 30s/7h context"
+        values["baseline_design"] = "published 30s chunk rolling mean/std features (1h primary, 7h sensitivity) plus legacy per-contract median/MAD diagnostics"
         return EngineResult("activity", snapshot.symbol, snapshot.timestamp_ms, status, values, reasons)
