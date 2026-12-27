@@ -32,14 +32,15 @@ class Orchestrator:
         self._telegram_update_offset=None
         self._telegram_menu_sent=False
     @staticmethod
-    def _mark_trade_freshness(snapshot, max_age_ms=120000, future_tolerance_ms=5000):
-        """Do not let an old buffered trade stream qualify a live alert."""
+    def _mark_trade_freshness(snapshot, max_age_ms=120000, future_tolerance_ms=5000, now_ms=None):
+        """Measure trade freshness against evaluation time, not the earlier REST snapshot time."""
+        reference_ms = int(now_ms if now_ms is not None else time.time() * 1000)
         stamps = [
             int(t["timestamp_ms"]) for t in (snapshot.trades or [])
             if isinstance(t, dict) and isinstance(t.get("timestamp_ms"), (int, float))
         ]
         latest = max(stamps) if stamps else None
-        age_ms = int(snapshot.timestamp_ms) - latest if latest is not None else None
+        age_ms = reference_ms - latest if latest is not None else None
         snapshot.source_status["latest_trade_age_seconds"] = (
             round(age_ms / 1000.0, 3) if age_ms is not None else None
         )
