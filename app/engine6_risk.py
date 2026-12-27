@@ -420,12 +420,9 @@ class RiskClassificationEngine:
             recovery_result = self._correction_recovery_path(mv.get("path_metrics", {}), direction)
             recovery_score, recovery_horizon, recovery_path = (
                 recovery_result if recovery_result is not None else (None, None, {}))
-            # The recovery route may follow a deep correction; it still has to pass
-            # the exact same abnormal-participation and directional-flow gates below.
-            within_entry_window = (
-                (initial_move >= 0.0 and worst_counter_move >= -0.02)
-                or recovery_result is not None
-            )
+            # No arbitrary counter-move percentage is used: the latest path
+            # must be non-negative in the candidate direction, or no candidate is formed.
+            within_entry_window = initial_move >= 0.0
             extreme_participation, anomaly_details = self._extreme_participation(av)
             if not within_entry_window:
                 rejection_diagnostics.append({"direction": label, "reason": "price_path_outside_entry_window",
