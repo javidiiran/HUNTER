@@ -160,9 +160,18 @@ class TemporaryHistoryStore(MemoryHistoryStore):
         thresholds = candidate.get("threshold_policy") or pattern.get("threshold_policy") or {}
         encoded = json.dumps(thresholds, sort_keys=True, separators=(",", ":"))
         fingerprint = hashlib.sha256(encoded.encode()).hexdigest()[:16]
+        participation = pattern.get("participation") or {}
+        flow = pattern.get("directional_flow") or {}
+        triggered_indicators = list(participation.get("evidence") or [])
+        selected_flow = flow.get("selected_metric")
+        if selected_flow:
+            triggered_indicators.append("taker_flow_" + str(selected_flow))
+        if not triggered_indicators:
+            triggered_indicators = ["combined_core_thresholds"]
         payload = {"research_families": candidate.get("research_families") or {},
                    "indicator_readings": candidate.get("indicator_readings") or {},
                    "ranking_score": candidate.get("ranking_score"),
+                   "triggered_indicators": triggered_indicators,
                    "threshold_contract": thresholds}
         ident = hashlib.sha256(f"{symbol}|{direction}|{stamp}|{fingerprint}".encode()).hexdigest()
         self._db.execute(
@@ -231,24 +240,29 @@ class TemporaryHistoryStore(MemoryHistoryStore):
 
     def threshold_outcome_summary(self):
         rows = self._db.execute(
-            "SELECT direction,threshold_fingerprint,thresholds,outcomes FROM research_thresholds ORDER BY timestamp_ms"
+            "SELECT direction,threshold_fingerprint,thresholds,payload,outcomes "
+            "FROM research_thresholds ORDER BY timestamp_ms"
         ).fetchall()
         groups = {}
-        for direction, fingerprint, thresholds, raw in rows:
-            key = (direction, fingerprint)
-            item = groups.setdefault(key, {"direction": direction, "threshold_fingerprint": fingerprint,
-                "thresholds": json.loads(thresholds), "trigger_count": 0,
-                "horizons": {h: [] for h in ("3h", "6h", "12h")}})
-            item["trigger_count"] += 1
-            outcomes = json.loads(raw or "{}")
-            for h in item["horizons"]:
-                if h in outcomes:
-                    item["horizons"][h].append(outcomes[h])
+        for direction, fingerprint, thresholds, raw_payload, raw_outcomes in rows:
+            payload = json.loads(raw_payload or "{}")
+            indicators = payload.get("triggered_indicators") or ["combined_core_thresholds"]
+            outcomes = json.loads(raw_outcomes or "{}")
+            for indicator in indicators:
+                key = (direction, fingerprint, indicator)
+                item = groups.setdefault(key, {"direction": direction,
+                    "triggered_indicator": indicator, "threshold_fingerprint": fingerprint,
+                    "thresholds": json.loads(thresholds), "trigger_count": 0,
+                    "horizons": {h: [] for h in ("3h", "6h", "12h")}})
+                item["trigger_count"] += 1
+                for horizon in item["horizons"]:
+                    if horizon in outcomes:
+                        item["horizons"][horizon].append(outcomes[horizon])
         result = []
         for item in groups.values():
-            for h, values in item["horizons"].items():
+            for horizon, values in item["horizons"].items():
                 n = len(values)
-                item["horizons"][h] = {"matured": n,
+                item["horizons"][horizon] = {"matured": n,
                     "average_mark_return": sum(x["mark_to_market_return"] for x in values) / n if n else None,
                     "target_10pct_hit_rate": sum(bool(x["target_10pct_hit"]) for x in values) / n if n else None,
                     "average_max_favorable_excursion": sum(x["max_favorable_excursion"] for x in values) / n if n else None,
