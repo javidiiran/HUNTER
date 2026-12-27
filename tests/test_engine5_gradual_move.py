@@ -48,3 +48,12 @@ def test_gradual_move_rejects_stale_last_five_minute_bar():
     assert result.status == "warming_up"
     assert result.values["path_metrics"]["3h"] is None
   
+
+
+def test_bullish_retracement_is_normalized_from_the_prior_peak():
+    bars = [
+        {"time": i * 300000, "close": price}
+        for i, price in enumerate((100.0, 110.0, 105.0))
+    ]
+    metrics = GradualMoveEngine._path(bars)
+    assert round(metrics["retracement_fraction"], 6) == round(1 - 105 / 110, 6)
