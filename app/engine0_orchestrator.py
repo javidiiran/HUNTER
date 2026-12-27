@@ -265,8 +265,10 @@ class Orchestrator:
         now=time.monotonic()
         refresh=max(60,int(getattr(self.settings,"watchlist_refresh_seconds",300)))
         enrich=now-self._last_rest_enrichment>=refresh
-        snapshots=self.market_engine.collect(enrich=enrich)
-        if enrich:self._last_rest_enrichment=now
+        # Fetch only the instrument/ticker universe first. Start the live stream
+        # before any per-symbol REST enrichment so slow sequential REST calls can
+        # never consume the scanner's initial market-history warmup.
+        snapshots = self.market_engine.collect(enrich=False)
         self.stream.start([s.symbol for s in snapshots])
         # The first scan otherwise evaluates before the asynchronous socket has
         # delivered its initial trade/book snapshots.
@@ -275,6 +277,12 @@ class Orchestrator:
             while self.stream.status != "connected" and time.monotonic() < deadline:
                 time.sleep(0.25)
             self._stream_startup_waited = True
+        if enrich:
+            self.market_engine.enrich_snapshots(snapshots)
+            # REST enrichment may take several minutes. Refresh ticker prices and
+            # timestamps before evaluation; the WebSocket has collected in parallel.
+            self.market_engine.refresh_tickers(snapshots)
+            self._last_rest_enrichment = time.monotonic()
         for snapshot in snapshots:
             self.stream.apply(snapshot)
             self._mark_trade_freshness(snapshot, now_ms=int(time.time() * 1000))
