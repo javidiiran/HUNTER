@@ -10,11 +10,16 @@ class DerivativesEngine:
     def _change(current, history, field, now_ms, window_ms):
         if current is None:
             return None
+        # Use the closest observation at or before the target horizon, but
+        # reject references that are themselves stale. The history is sampled
+        # about once per minute; two minutes of scheduling tolerance is enough.
+        target_ms = int(now_ms) - int(window_ms)
+        max_reference_lag_ms = 120_000
         eligible = [
             row for row in history
             if row.get(field) is not None
             and isinstance(row.get("timestamp_ms"), (int, float))
-            and row["timestamp_ms"] <= now_ms - window_ms
+            and target_ms - max_reference_lag_ms <= int(row["timestamp_ms"]) <= target_ms
         ]
         if not eligible:
             return None
@@ -37,14 +42,10 @@ class DerivativesEngine:
                                 snapshot.timestamp_ms, duration)
             for label, duration in windows.items()
         }
-        # Preserve a compatibility field, preferring the five-minute change.
+        # Compatibility fields must never substitute an arbitrary recent sample
+        # for a named five-minute measurement.
         oi_change = oi_changes["5m"]
-        if oi_change is None and oi_rows and snapshot.open_interest is not None:
-            old = float(oi_rows[-1]["open_interest"])
-            oi_change = (float(snapshot.open_interest) - old) / old if old > 0 else None
         funding_change = funding_changes["5m"]
-        if funding_change is None and funding_rows and snapshot.funding_rate is not None:
-            funding_change = float(snapshot.funding_rate) - float(funding_rows[-1]["funding_rate"])
 
         liq_buy = liq_sell = 0.0
         have_liq = False
