@@ -152,7 +152,7 @@ def test_numeric_threshold_contract_is_exposed_for_each_symbol_and_direction():
     assert "own_baseline_robust_z" in dump["threshold_policy"]["directional_flow"]
 
 
-def test_six_family_score_can_qualify_without_old_two_hard_gates():
+def test_six_family_score_cannot_bypass_mandatory_primary_gates():
     result = ResearchPatternDetector().evaluate(
         {"literature_1h_volume_z": 1.2},
         {"cvd_imbalance_robust_z": 2.0, "notional_imbalance": 0.25,
@@ -166,10 +166,15 @@ def test_six_family_score_can_qualify_without_old_two_hard_gates():
     pump = result["pump"]
     assert pump["participation"]["passed"] is False
     assert pump["directional_flow"]["passed"] is False
-    assert pump["eligible"] is True
+    assert pump["eligible"] is False
     assert pump["decision_score"]["score"] >= 50
     assert pump["decision_score"]["evidence_coverage"] >= 0.55
-    assert len(pump["decision_score"]["confirming_families"]) >= 2
+    assert pump["decision_score"]["mandatory_primary_gates"] == {
+        "abnormal_participation_3sigma": False,
+        "direction_aligned_taker_flow_3_robust_sigma": False,
+    }
+    assert "published_1h_participation_anomaly_not_met_or_unavailable" in pump["rejection_reasons"]
+    assert "directional_taker_flow_3sigma_not_met_or_unavailable" in pump["rejection_reasons"]
     assert pump["score_type"] == "six_family_weighted_evidence_index_not_probability"
 
 
@@ -206,4 +211,25 @@ def test_insufficient_family_coverage_blocks_qualification_even_if_available_sco
     score = result["pump"]["decision_score"]
     assert score["score"] < 50.0
     assert score["evidence_coverage"] < 0.55
+    assert result["pump"]["eligible"] is False
+
+
+
+def test_participation_gate_alone_cannot_qualify_without_directional_flow():
+    result = ResearchPatternDetector().evaluate(
+        {"literature_1h_volume_z": 4.0, "literature_1h_volume_3sigma": True},
+        {"cvd_imbalance_robust_z": 1.0, "notional_imbalance": 0.5},
+    )
+    assert result["pump"]["participation"]["passed"] is True
+    assert result["pump"]["directional_flow"]["passed"] is False
+    assert result["pump"]["eligible"] is False
+
+
+def test_directional_flow_gate_alone_cannot_qualify_without_participation():
+    result = ResearchPatternDetector().evaluate(
+        {"literature_1h_volume_z": 1.0, "literature_1h_volume_3sigma": False},
+        {"cvd_imbalance_robust_z": 4.0, "notional_imbalance": 0.5},
+    )
+    assert result["pump"]["participation"]["passed"] is False
+    assert result["pump"]["directional_flow"]["passed"] is True
     assert result["pump"]["eligible"] is False
