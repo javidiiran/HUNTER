@@ -271,18 +271,7 @@ class Orchestrator:
         ranked=self.risk.rank_candidates(events)
         self._latest_hot=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
         snapshot_by_symbol = {s.symbol: s for s in snapshots}
-        for candidate in ranked:
-            try:
-                snap = snapshot_by_symbol.get(candidate.get("symbol"))
-                created = self.history.record_research_threshold(
-                    candidate, ranking_timestamp, snap.price if snap else None)
-                if created:
-                    print({"research_threshold_crossing_recorded": {
-                        "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
-                        "timestamp_ms": ranking_timestamp, "threshold_policy": candidate.get("threshold_policy")
-                    }}, flush=True)
-            except Exception as outcome_exc:
-                print({"research_threshold_record_error": f"{type(outcome_exc).__name__}:{outcome_exc}"}, flush=True)
+        ranking_timestamp = events[0].timestamp_ms if events else int(time.time() * 1000)
         rejection_counts=Counter()
         quality_counts=Counter()
         activity_status_counts=Counter()
@@ -301,7 +290,6 @@ class Orchestrator:
             "price_path_status":dict(path_status_counts),
             "stream_status":self.stream.status,"stream_last_error":self.stream.last_error,
             "candidate_rejection_counts":dict(rejection_counts)}},flush=True)
-        ranking_timestamp=events[0].timestamp_ms if events else int(time.time()*1000)
         if self.notifier.enabled:
             cooldown_ms=max(0,int(getattr(self.settings,"telegram_alert_cooldown_seconds",21600)))*1000
             for candidate in ranked:
@@ -318,10 +306,27 @@ class Orchestrator:
                                "error": f"{type(technical_exc).__name__}:{technical_exc}"}, flush=True)
                         candidate["technical_snapshot"] = {}
                     self.notifier.send(candidate,ranking_timestamp)
+                    research_signal_id = None
+                    try:
+                        signal_snapshot = snapshot_by_symbol.get(symbol)
+                        research_signal_id = self.history.record_research_threshold(
+                            candidate, ranking_timestamp,
+                            signal_snapshot.price if signal_snapshot else None)
+                        if research_signal_id:
+                            print({"research_signal_recorded": {
+                                "signal_id": research_signal_id, "symbol": symbol,
+                                "direction": direction, "entry_price": signal_snapshot.price,
+                                "timestamp_ms": ranking_timestamp
+                            }}, flush=True)
+                    except Exception as outcome_exc:
+                        print({"research_signal_record_error": {
+                            "symbol": symbol, "direction": direction,
+                            "error": f"{type(outcome_exc).__name__}:{outcome_exc}"
+                        }}, flush=True)
                     self.history.record_alert_sent(symbol,direction,ranking_timestamp)
                     from datetime import datetime
                     from zoneinfo import ZoneInfo
-                    self.history.save_alert_record({"timestamp_ms": ranking_timestamp, "time_tehran": datetime.fromtimestamp(ranking_timestamp / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%m-%d %H:%M:%S"), "kind": "سیگنال قوی", "symbol": symbol, "direction": direction, "score": candidate.get("ranking_score")})
+                    self.history.save_alert_record({"timestamp_ms": ranking_timestamp, "time_tehran": datetime.fromtimestamp(ranking_timestamp / 1000, tz=ZoneInfo("Asia/Tehran")).strftime("%m-%d %H:%M:%S"), "kind": "سیگنال قوی", "symbol": symbol, "direction": direction, "score": candidate.get("ranking_score"), "research_signal_id": research_signal_id})
                     print({"telegram_alert":"sent","symbol":symbol,"direction":direction},flush=True)
                 except Exception as exc:
                     print({"telegram_alert":"error","symbol":symbol,"direction":direction,
