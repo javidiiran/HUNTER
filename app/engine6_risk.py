@@ -385,7 +385,10 @@ class RiskClassificationEngine:
             return None
         options = []
         rejection_diagnostics = []
-        research_patterns = ResearchPatternDetector().evaluate(av, fv, mv.get("path_metrics", {}), dv, btc_context, rv)
+        research_patterns = ResearchPatternDetector().evaluate(
+            av, fv, mv.get("path_metrics", {}), dv, btc_context, rv,
+            abrupt_spike_flag=mv.get("abrupt_spike_flag"),
+        )
         evidence["research_family_assessment"] = research_patterns
         for direction, label in ((1, "up"), (-1, "down")):
             market_allowed, market_reason = self._market_regime_allows(btc_context, direction)
