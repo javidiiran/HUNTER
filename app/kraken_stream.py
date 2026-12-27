@@ -12,6 +12,7 @@ class KrakenMarketStream:
         self._lock=threading.RLock();self._trades=defaultdict(lambda:deque(maxlen=self.trade_limit))
         self._trade_seen=defaultdict(set);self._trade_seen_order=defaultdict(deque)
         self._book_updates=defaultdict(lambda:deque(maxlen=self.book_update_limit))
+        self._book_generation=defaultdict(int)
         self._interval_bars=defaultdict(OrderedDict);self._books={};self._book_valid={}
         self._needs_book_resync=set();self._symbols=[];self._thread=None;self._stop=threading.Event()
         self._ws=None;self.status="stopped";self.last_message_ms=None;self.last_heartbeat_ms=None;self.last_error=None
@@ -38,6 +39,7 @@ class KrakenMarketStream:
         with self._lock:
             if kind=="snapshot":
                 # A fresh snapshot starts a new checksum-continuous OFI segment.
+                self._book_generation[symbol] += 1
                 self._book_updates[symbol].clear()
                 book={"bids":{},"asks":{}}
                 for side in ("bids","asks"):
@@ -306,6 +308,7 @@ class KrakenMarketStream:
                 snapshot.candles.extend(merged.values())
         snapshot.source_status.update({"stream_status":self.symbol_status(snapshot.symbol),
             "stream_global_status":self.status,"stream_session_started_ms":self.session_started_ms,
+            "book_generation":self._book_generation.get(snapshot.symbol,0),
             "stream_last_message_ms":self.last_message_ms,
             "stream_last_heartbeat_ms":self.last_heartbeat_ms,
             "stream_error":self.last_error,
