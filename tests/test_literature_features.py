@@ -125,14 +125,25 @@ def test_disconnected_feed_does_not_turn_missing_chunks_into_zero_activity():
     assert out["literature_1h_volume_z"] is None
 
 
-def test_reconnected_session_does_not_reuse_pre_disconnect_chunks():
+def test_reconnected_session_preserves_history_when_chunk_sequence_is_contiguous():
+    bars = _bars(121)
+    out = build_literature_features(
+        bars, [], 121 * 30_000, feed_continuous=True,
+        session_started_ms=100 * 30_000,
+    )
+    assert out["literature_1h_complete"] is True
+    assert out["literature_1h_coverage_chunks"] == 120
+
+
+def test_reconnected_session_does_not_bridge_a_real_pre_session_gap():
     bars = _bars(200)
+    bars.pop(99)
     out = build_literature_features(
         bars, [], 200 * 30_000, feed_continuous=True,
         session_started_ms=100 * 30_000,
     )
     assert out["literature_1h_complete"] is False
-    assert out["literature_1h_coverage_chunks"] == 100
+    assert out["literature_1h_volume_z"] is None
 
 
 
