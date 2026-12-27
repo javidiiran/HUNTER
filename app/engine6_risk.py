@@ -870,4 +870,4 @@ class RiskClassificationEngine:
                 1 for other in ordered
                 if other.get("direction") == candidate.get("direction")
                 and other["ranking_score"] > candidate["ranking_score"])
-        return ordered[:max(0, int(limit))]
+        return ordered
