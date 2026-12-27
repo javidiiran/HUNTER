@@ -22,6 +22,7 @@ class Orchestrator:
             candle_count=settings.candle_count,min_quote_volume_usd=settings.min_quote_volume_usd)
         self.activity=ActivityAnomalyEngine(resolution="1m",baseline_bars=60,min_samples=20)
         self.flow=OrderFlowEngine();self.derivatives=DerivativesEngine()
+        self._restored_flow_symbols=set()
         self.gradual=GradualMoveEngine();self.risk=RiskClassificationEngine()
         self.notifier=TelegramNotifier(getattr(settings,"telegram_bot_token",""),getattr(settings,"telegram_chat_id",""))
         if not self.notifier.enabled:print("telegram_status=disabled_missing_TELEGRAM_BOT_TOKEN_or_TELEGRAM_CHAT_ID",flush=True)
@@ -56,6 +57,41 @@ class Orchestrator:
         start=float(bars[-37]["close"]);end=float(bars[-1]["close"])
         return end/start-1 if start>0 else None
 
+    def _evaluate_flow(self, snapshot):
+        if snapshot.symbol not in self._restored_flow_symbols:
+            loader = getattr(self.history, "load_flow_baseline", None)
+            rows = loader(snapshot.symbol, 240) if callable(loader) else []
+            self.flow.restore_baseline(snapshot.symbol, rows)
+            self._restored_flow_symbols.add(snapshot.symbol)
+        result = self.flow.evaluate(snapshot)
+        saver = getattr(self.history, "save_flow_baseline", None)
+        if callable(saver):
+            saver(snapshot.symbol, snapshot.timestamp_ms,
+                  result.values.get("notional_imbalance"),
+                  result.values.get("buy_sell_notional_ratio"))
+        return result
+
+    def _format_threshold_outcomes(self):
+        summaries = getattr(self.history, "threshold_outcome_summary", lambda: [])()
+        lines = ["<b>عملکرد آستانه‌های پژوهشی — بازده فرضی ناخالص</b>",
+                 "بازده از قیمت لحظه عبور آستانه محاسبه شده؛ کارمزد و لغزش لحاظ نشده است."]
+        if not summaries:
+            lines.append("هنوز نمونه‌ای از عبور آستانه‌ها ثبت نشده است.")
+        for item in summaries:
+            lines.append("\\n<b>{} | آستانه {}</b>".format(
+                "PUMP" if item["direction"] == "up" else "DUMP", item["threshold_fingerprint"]))
+            for horizon, metrics in item["horizons"].items():
+                n = metrics["matured"]
+                if not n:
+                    lines.append("{}: هنوز بالغ نشده".format(horizon))
+                    continue
+                lines.append("{}: n={} | بازده میانگین={:.2f}% | لمس هدف ۱۰٪={:.1f}% | MFE={:.2f}% | MAE={:.2f}%".format(
+                    horizon, n, metrics["average_mark_return"] * 100,
+                    metrics["target_10pct_hit_rate"] * 100,
+                    metrics["average_max_favorable_excursion"] * 100,
+                    metrics["average_max_adverse_excursion"] * 100))
+        return "\\n".join(lines)
+
     def _handle_telegram_updates(self, timestamp_ms):
         if not self.notifier.enabled or not hasattr(self.notifier, "get_updates"):
             return
@@ -80,6 +116,8 @@ class Orchestrator:
                     self.notifier.send_report("\n".join(lines))
                 elif command in ("۱۰ ارز برتر", "۱۰ ارز داغ", "ده ارز داغ", "/hot"):
                     self.notifier.send_report(self._format_hot_report(self._latest_hot, timestamp_ms))
+                elif command in ("عملکرد آستانه‌ها", "بازده پامپ دامپ", "/thresholds"):
+                    self.notifier.send_report(self._format_threshold_outcomes())
                 elif command in ("وضعیت کاشف", "/status"):
                     self.notifier.send_report(
                         "<b>وضعیت کاشف</b>\nتعداد ارزهای داغ در آخرین چرخه: {}\n"
@@ -195,7 +233,12 @@ class Orchestrator:
                 )
                 results[-1].values["move_capability_profile"] = profile
                 event = self.risk.classify(snapshot,results)
-            self.history.save(snapshot);self.history.save_event(event);events.append(event)
+            self.history.save(snapshot)
+            matured = getattr(self.history, "update_research_outcomes", lambda *args: [])(
+                snapshot.symbol, snapshot.timestamp_ms, snapshot.price)
+            if matured:
+                print({"research_threshold_outcomes_matured": matured}, flush=True)
+            self.history.save_event(event);events.append(event)
             family_assessment = event.evidence.get("research_family_assessment", {})
             family_status = {
                 side: {
@@ -217,6 +260,18 @@ class Orchestrator:
         ranked=self.risk.rank_candidates(events)
         self._latest_hot=self.risk.rank_hot_watchlist(events, ranked, limit_per_direction=10)
         snapshot_by_symbol = {s.symbol: s for s in snapshots}
+        for candidate in ranked:
+            try:
+                snap = snapshot_by_symbol.get(candidate.get("symbol"))
+                created = self.history.record_research_threshold(
+                    candidate, ranking_timestamp, snap.price if snap else None)
+                if created:
+                    print({"research_threshold_crossing_recorded": {
+                        "symbol": candidate.get("symbol"), "direction": candidate.get("direction"),
+                        "timestamp_ms": ranking_timestamp, "threshold_policy": candidate.get("threshold_policy")
+                    }}, flush=True)
+            except Exception as outcome_exc:
+                print({"research_threshold_record_error": f"{type(outcome_exc).__name__}:{outcome_exc}"}, flush=True)
         rejection_counts=Counter()
         quality_counts=Counter()
         activity_status_counts=Counter()
