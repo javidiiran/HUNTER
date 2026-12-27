@@ -72,7 +72,7 @@ def test_detector_reports_compression_then_ignition_sequence_without_extra_vote(
     )
     pump = result["pump"]
     assert pump["eligible"] is True
-    assert pump["pattern_stage"] == "compression_then_participation_and_directional_flow"
+    assert pump["pattern_stage"] == "six_family_evidence_qualified"
     assert pump["independent_confirmations"] == 2
 
 
