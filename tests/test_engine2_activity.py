@@ -74,8 +74,8 @@ def test_trade_microstructure_measures_large_trade_notional_against_prior_only_b
 
 def test_activity_score_preserves_rank_for_large_anomalies():
     engine=ActivityAnomalyEngine(resolution="5m",baseline_bars=10,min_samples=5)
-    low=make_snapshot(12*300000,[100]*10+[500])
-    high=make_snapshot(12*300000,[100]*10+[2000])
+    low=make_snapshot(11*300000,[100]*10+[500])
+    high=make_snapshot(11*300000,[100]*10+[2000])
     low_score=engine.evaluate(low).values["activity_score"]
     high_score=engine.evaluate(high).values["activity_score"]
     assert high_score>low_score
