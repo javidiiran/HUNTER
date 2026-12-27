@@ -413,10 +413,10 @@ class RiskClassificationEngine:
                 for item in (mv.get("path_metrics") or {}).values()
                 if isinstance(item, dict) and isinstance(item.get("net_return"), (int, float))
             ]
-            if not directional_returns:
-                rejection_diagnostics.append({"direction": label, "reason": "price_path_history_unavailable"})
-                continue
-            initial_move = max(directional_returns)
+            # Early-warning trigger must not wait for a completed price path:
+            # absent path history is reported as unavailable and treated as zero expansion,
+            # while directional participation and taker-flow thresholds remain mandatory.
+            initial_move = max(directional_returns) if directional_returns else 0.0
             worst_counter_move = min(directional_returns) if directional_returns else 0.0
             recovery_result = self._correction_recovery_path(mv.get("path_metrics", {}), direction)
             recovery_score, recovery_horizon, recovery_path = (
@@ -434,22 +434,13 @@ class RiskClassificationEngine:
             # Missing/short history is not treated as zero; it blocks final selection.
             capability_profile = rv.get("move_capability_profile")
             capability_score = None
-            if capability_profile is not None:
-                if capability_profile.get("status") != "available":
-                    rejection_diagnostics.append({
-                        "direction": label, "reason": "historical_move_capability_unavailable",
-                        "profile_status": capability_profile.get("status"),
-                        "history_bars": capability_profile.get("history_bars"),
-                    })
-                    continue
+            if capability_profile is not None and capability_profile.get("status") == "available":
                 directional_profile = (capability_profile.get("directions") or {}).get(label)
                 capability_score = directional_profile.get("capacity_score") if isinstance(directional_profile, dict) else None
                 if not isinstance(capability_score, (int, float)):
-                    rejection_diagnostics.append({
-                        "direction": label, "reason": "historical_move_capability_missing_direction"
-                    })
-                    continue
-                # Historical move capacity is descriptive context until its cutoff is calibrated.\n            # Eligibility is now controlled by explicit research-derived rules:
+                    capability_score = None
+            # Historical move capacity is descriptive context only; it never delays or vetoes
+            # a threshold-crossing early-warning alert.\n            # Eligibility is now controlled by explicit research-derived rules:
             # (1) published one-sided 3-sigma abnormal participation and
             # (2) direction-aligned taker-flow deviation of at least 3 robust sigmas.
             # CVD and buy/sell ratio are one correlated family, never two votes.
@@ -522,6 +513,8 @@ class RiskClassificationEngine:
                 "research_families": pattern["families"],
                 "research_family_order": research_patterns["family_order"],
                 "pre_main_move_only": initial_move <= 0.05,
+                "price_path_available": bool(directional_returns),
+                "alert_trigger": "per_symbol_research_threshold_crossing",
                 "move_already_started": initial_move > 0.0,
                 "directional_confirmation_policy": "six_families_reported; participation_and_directional_taker_flow_are_core_gates; checksum_valid_OFI_and_aligned_price_path_are_independent_corroborations; compression_BTC_and_OI_funding_are_context",
                 "family_scores": {k: round(v, 4) if v is not None else None for k, v in families.items()},
