@@ -233,3 +233,18 @@ def test_directional_flow_gate_alone_cannot_qualify_without_participation():
     assert result["pump"]["participation"]["passed"] is False
     assert result["pump"]["directional_flow"]["passed"] is True
     assert result["pump"]["eligible"] is False
+
+
+
+def test_measured_abrupt_one_bar_move_is_excluded_from_gradual_alerts():
+    result = ResearchPatternDetector().evaluate(
+        {"literature_1h_volume_z": 4.0, "literature_1h_volume_3sigma": True},
+        {"cvd_imbalance_robust_z": 4.0, "notional_imbalance": 0.6},
+        {"3h": {"net_return": 0.03, "signed_persistence": 0.8,
+                "path_efficiency": 0.7, "largest_bar_return": 0.04,
+                "largest_move_share": 0.70}},
+        abrupt_spike_flag=True,
+    )
+    assert result["pump"]["eligible"] is False
+    assert result["pump"]["decision_score"]["abrupt_move_veto"] is True
+    assert "abrupt_one_bar_move_excluded_from_gradual_scanner" in result["pump"]["rejection_reasons"]
