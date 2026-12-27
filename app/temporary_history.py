@@ -193,15 +193,25 @@ class TemporaryHistoryStore(MemoryHistoryStore):
                 if int(now_ms) < target:
                     continue
                 future = self._db.execute(
-                    "SELECT timestamp_ms,price FROM snapshots WHERE symbol=? AND timestamp_ms>=? "
-                    "AND timestamp_ms<=? AND price>0 ORDER BY timestamp_ms LIMIT 1",
+                    "SELECT timestamp_ms,payload FROM snapshots WHERE symbol=? AND timestamp_ms>=? "
+                    "AND timestamp_ms<=? ORDER BY timestamp_ms LIMIT 1",
                     (str(symbol), target, target + 300000)).fetchone()
                 if not future:
                     continue
-                outcome_ms, future_price = int(future[0]), float(future[1])
-                low, high = self._db.execute(
-                    "SELECT MIN(price),MAX(price) FROM snapshots WHERE symbol=? AND timestamp_ms>=? "
-                    "AND timestamp_ms<=? AND price>0", (str(symbol), int(started), outcome_ms)).fetchone()
+                future_payload = json.loads(future[1])
+                future_price = future_payload.get("price")
+                if not isinstance(future_price, (int, float)) or future_price <= 0:
+                    continue
+                outcome_ms = int(future[0])
+                path_rows = self._db.execute(
+                    "SELECT payload FROM snapshots WHERE symbol=? AND timestamp_ms>=? "
+                    "AND timestamp_ms<=? ORDER BY timestamp_ms",
+                    (str(symbol), int(started), outcome_ms)).fetchall()
+                path_prices = [json.loads(row[0]).get("price") for row in path_rows]
+                path_prices = [float(value) for value in path_prices
+                               if isinstance(value, (int, float)) and value > 0]
+                low = min(path_prices) if path_prices else None
+                high = max(path_prices) if path_prices else None
                 if direction == "up":
                     ret, mfe, mae = future_price / float(entry) - 1, (high / float(entry) - 1) if high else None, (low / float(entry) - 1) if low else None
                 else:
