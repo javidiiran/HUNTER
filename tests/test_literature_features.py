@@ -77,7 +77,10 @@ def test_quiet_compression_uses_preceding_hour_and_excludes_current_ignition_chu
             "close": price, "volume": 10.0, "trades": 5,
         })
     rows.append({"time": 960 * 30_000, "resolution": "30s",
-                 "open": price * 1.05, "high": price * 1.05,\n                 "low": price * 1.05, "close": price * 1.05,\n                 "volume": 500.0, "trades": 100})\n    out = build_literature_features(rows, [], 961 * 30_000)
+                 "open": price * 1.05, "high": price * 1.05,
+                 "low": price * 1.05, "close": price * 1.05,
+                 "volume": 500.0, "trades": 100})
+    out = build_literature_features(rows, [], 961 * 30_000)
     assert out["literature_compression_available"] is True
     assert out["literature_compression_ratio"] == 0.0
     assert out["literature_compression_below_prior_7h_median"] is True
