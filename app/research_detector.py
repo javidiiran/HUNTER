@@ -223,24 +223,32 @@ def _six_family_score(flow_ok: bool, flow_details: dict, participation_ok: bool,
     }
     available = [(name, value, weights[name]) for name, value in values.items()
                  if value is not None]
-    denominator = sum(weight for _, _, weight in available)
-    score = (100.0 * sum(value * weight for _, value, weight in available) / denominator
-             if denominator else 0.0)
+    available_weight = sum(weight for _, _, weight in available)
+    # Fixed family weights prevent missing observations from silently inflating
+    # the score. Coverage is exposed and independently gated.
+    total_weight = sum(weights.values())
+    score = (100.0 * sum(value * weight for _, value, weight in available) / total_weight
+             if total_weight else 0.0)
+    coverage = available_weight / total_weight if total_weight else 0.0
     # BTC context can modify ranking but cannot count as a coin-specific confirmation.
     confirmations = [name for name in (
         "trade_flow", "abnormal_participation", "order_book_liquidity",
         "volatility_compression", "price_behavior")
         if values[name] is not None and values[name] >= 0.50]
-    eligible = (score >= 60.0 and len(confirmations) >= 2
+    eligible = (score >= 50.0 and coverage >= 0.55 and len(confirmations) >= 2
                 and any(name in confirmations for name in ("trade_flow", "price_behavior")))
     return {
         "score": round(score, 2), "eligible": eligible,
         "available_families": [name for name, _, _ in available],
+        "evidence_coverage": round(coverage, 4),
+        "available_weight": round(available_weight, 4),
+        "missing_weight_is_not_renormalized": True,
         "confirming_families": confirmations,
         "family_scores": {name: round(value, 4) if value is not None else None
                           for name, value in values.items()},
         "family_weights": weights,
-        "minimum_score": 60.0, "minimum_independent_families": 2,
+        "minimum_score": 50.0, "minimum_evidence_coverage": 0.55,
+        "minimum_independent_families": 2,
         "threshold_class": "analytical_design_proposal_not_paper_reported_probability",
         "threshold_contract": {
             "flow_full_strength_aligned_robust_z": ">= 3.0 with positive signed notional imbalance",
@@ -249,7 +257,7 @@ def _six_family_score(flow_ok: bool, flow_details: dict, participation_ok: bool,
             "compression_full_strength_ratio": "<= 0.70; 0.70-1.00 scales continuously",
             "price_full_strength_directional_return": ">= 2% with aligned persistence",
             "btc_relative_strength_full_strength": ">= 1% direction-aligned residual; contextual modifier only",
-            "qualification": "weighted score >= 60/100 and at least two independent coin-specific families; BTC cannot count as a family",
+            "qualification": "fixed-weight score >= 50/100, >=55% family-weight coverage, and at least two independent coin-specific confirmations; BTC cannot count",
         },
     }
 
