@@ -323,7 +323,8 @@ class ResearchPatternDetector:
 
     def evaluate(self, activity: dict | None, flow: dict | None,
                  path_metrics: dict | None = None, derivatives: dict | None = None,
-                 btc_context: dict | None = None, risk_context: dict | None = None) -> dict:
+                 btc_context: dict | None = None, risk_context: dict | None = None,
+                 abrupt_spike_flag: bool | None = None) -> dict:
         activity = activity if isinstance(activity, dict) else {}
         flow = flow if isinstance(flow, dict) else {}
         path_metrics = path_metrics if isinstance(path_metrics, dict) else {}
@@ -379,10 +380,18 @@ class ResearchPatternDetector:
                 flow_ok, flow_details, participation_ok, participation_details,
                 liquidity, volatility, price, market, direction
             )
+            # This scanner targets gradual continuation, not a one-bar jump.
+            # Missing path data is neutral for early discovery; a measured abrupt
+            # 3h path is an explicit exclusion.
+            decision["abrupt_move_veto"] = abrupt_spike_flag is True
+            if abrupt_spike_flag is True:
+                decision["eligible"] = False
             if decision["eligible"]:
                 stage = "six_family_evidence_qualified"
                 missing = []
             else:
+                if abrupt_spike_flag is True:
+                    missing.append("abrupt_one_bar_move_excluded_from_gradual_scanner")
                 missing.append("six_family_score_or_independent_confirmation_requirement_not_met")
             result[label] = {
                 "pattern_stage": stage,
