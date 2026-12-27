@@ -594,11 +594,8 @@ class RiskClassificationEngine:
                 continue
             participation = pattern.get("participation") or {}
             flow = pattern.get("directional_flow") or {}
-            z_values = [abs(float(participation.get(key))) for key in
-                ("volume_z", "trade_count_z", "rush_volume_z")
-                if isinstance(participation.get(key), (int, float))]
-            flow_z = flow.get("selected_aligned_z")
-            score = max(z_values + ([abs(float(flow_z))] if isinstance(flow_z, (int, float)) else [0.0]))
+            decision_score = pattern.get("decision_score") or {}
+            score = float(decision_score.get("score", 0.0))
             direction = "up" if label == "pump" else "down"
             sign = 1 if direction == "up" else -1
             moves = [float(path.get("net_return")) * sign for path in path_metrics.values()
@@ -617,7 +614,7 @@ class RiskClassificationEngine:
                 "threshold_policy": pattern.get("threshold_policy", {}),
                 "research_families": families,
                 "research_family_order": assessment.get("family_order", []),
-                "family_scores": {},
+                "family_scores": decision_score.get("family_scores", {}),
                 "bitcoin_context": (families.get("6_btc_and_derivatives_context") or {}).get("btc", {}),
                 "indicator_readings": {
                     "volume_z": participation.get("volume_z"),
@@ -626,7 +623,7 @@ class RiskClassificationEngine:
                     "directional_flow_z": flow.get("selected_aligned_z"),
                     "directional_notional_imbalance": flow.get("directional_notional_imbalance"),
                 },
-                "score_type": "research_threshold_strength_not_probability",
+                "score_type": "six_family_weighted_evidence_index_not_probability",
             })
         result.evidence["research_threshold_candidates"] = research_candidates
         return result
