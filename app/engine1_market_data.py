@@ -159,7 +159,12 @@ class MarketDataEngine:
             if isinstance(last_time,str):
                 try: age=max(0.0,now/1000-datetime.fromisoformat(last_time.replace("Z","+00:00")).timestamp())
                 except ValueError: pass
-            snapshots.append(MarketSnapshot(symbol,now,price=self._number(ticker,"last","markPrice","lastPrice"),
+            price=self._number(ticker,"last")
+            if price is None or price <= 0:
+                price=self._number(ticker,"markPrice","lastPrice")
+            if price is not None and price <= 0:
+                price=None
+            snapshots.append(MarketSnapshot(symbol,now,price=price,
                 quote_volume=quote,trade_count=self._number(ticker,"trades","tradeCount"),
                 open_interest=self._number(ticker,"openInterest"),funding_rate=self._number(ticker,"fundingRate"),
                 bid=self._number(ticker,"bid"),ask=self._number(ticker,"ask"),
