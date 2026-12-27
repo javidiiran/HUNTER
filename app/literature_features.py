@@ -158,7 +158,7 @@ def build_literature_features(candles: Iterable[dict], trades: Iterable[dict],
             for suffix in ("volume_3sigma", "trades_3sigma", "rush_volume_3sigma"):
                 result[prefix + "_" + suffix] = False
 
-    # Quiet-compression context: compare the latest complete 1h realized
+    # Quiet-compression context: compare the immediately preceding complete 1h realized
     # volatility with the median of the seven immediately preceding 1h blocks.
     # This is an empirical within-symbol rank, not a universal volatility cutoff.
     compression = {"literature_compression_available": False,
