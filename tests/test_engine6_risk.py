@@ -250,6 +250,8 @@ def test_hot_watchlist_does_not_rank_large_price_move_without_own_baseline_anoma
     engine = RiskClassificationEngine()
     normal_activity = _event("PF_NORMAL", 0.08, 1, activity_ratio=1.0, flow=0.65)
     normal_activity.evidence["activity"]["values"]["volume_robust_z_30s"] = 0.0
+    normal_activity.evidence["order_flow"]["values"]["cvd_imbalance_robust_z"] = 0.0
+    normal_activity.evidence["order_flow"]["values"]["buy_sell_ratio_robust_z"] = 0.0
     hot = engine.rank_hot_watchlist([normal_activity], [], limit_per_direction=10)
     assert hot == []
 
