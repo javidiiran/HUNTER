@@ -1204,6 +1204,29 @@ class NexusFormulaParityTests(unittest.TestCase):
         )
         self.assertEqual(parsed["PF_ETHUSD"][3], 0.3)
 
+    def test_technical_rating_is_report_only_and_not_part_of_all_filter_pass(self):
+        from scanner import summarize_filter_diagnostics
+        diagnostics = {
+            "buy_aligned_rating": {
+                "side": "BUY", "rsi_position": "aligned", "rsi_cross": "formed",
+                "macd_position": "aligned", "technical_rating_position": "aligned",
+            },
+            "buy_opposed_rating": {
+                "side": "BUY", "rsi_position": "aligned", "rsi_cross": "formed",
+                "macd_position": "aligned", "technical_rating_position": "opposed",
+            },
+            "sell_unknown_rating": {
+                "side": "SELL", "rsi_position": "aligned", "rsi_cross": "formed",
+                "macd_position": "aligned", "technical_rating_position": "unknown",
+            },
+        }
+        result = summarize_filter_diagnostics(diagnostics)
+        self.assertEqual(result["BUY"]["technical_rating_aligned"], 1)
+        self.assertEqual(result["BUY"]["technical_rating_opposed"], 1)
+        self.assertEqual(result["BUY"]["all_oscillator_filters_pass"], 2)
+        self.assertEqual(result["SELL"]["technical_rating_unknown"], 1)
+        self.assertEqual(result["SELL"]["all_oscillator_filters_pass"], 1)
+
     def test_technical_rating_direction_is_audited_separately_for_buy_and_sell(self):
         from scanner import hourly_filter_diagnostic
         index = pd.date_range("2026-01-01", periods=5, freq="h", tz="UTC")
