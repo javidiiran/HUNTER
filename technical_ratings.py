@@ -27,7 +27,11 @@ def classify_recommendation(value: Any) -> str | None:
 
 def tradingview_ticker_for_futures_symbol(symbol: str) -> str | None:
     value = str(symbol or "").strip().upper()
-    for prefix in ("PF_", "PI_", "FI_", "FF_"):
+    # TradingView lists Kraken Futures contracts with their product prefix
+    # (for example KRAKEN:PF_XBTUSD), not as the corresponding spot ticker.
+    if value.startswith("PF_"):
+        return f"KRAKEN:{value}" if value.endswith(("USD", "USDT")) else None
+    for prefix in ("PI_", "FI_", "FF_"):
         if value.startswith(prefix):
             value = value[len(prefix):]
             break
