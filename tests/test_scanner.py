@@ -879,15 +879,15 @@ class OscillatorReportTests(unittest.TestCase):
             "zone_low": 101, "zone_high": 103, "rank_score": 0.8,
             "rsi_value": 42.5, "rsi_signal": 48.0,
             "rsi_relation": "RSI پایین‌تر Signal",
-            "macd_value": 0.15, "macd_signal": 0.2,
-            "macd_relation": "MACD پایین‌تر Signal",
+            "macd_value": 0.15, "macd_signal": 0.2, "macd_hist_slope": -0.05,
+            "macd_relation": "شیب هیستوگرام نزولی",
             "trigger_15m": "t15", "trigger_10m": "t5",
         }
         report = format_saved_signal(saved, 1)
         self.assertIn("RSI 42.50", report)
         self.assertIn("RSI پایین‌تر از Signal", report)
-        self.assertIn("MACD 0.150000", report)
-        self.assertIn("MACD پایین‌تر از Signal (همسو SELL)", report)
+        self.assertIn("شیب هیستوگرام -0.050000", report)
+        self.assertIn("شیب نوک میله‌های هیستوگرام منفی (همسو SELL)", report)
         self.assertNotIn("صفر", report)
 
 if __name__ == "__main__":
