@@ -1183,7 +1183,7 @@ def save_state(state):
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2))
 
 
-def save_candidates(candidates):
+def save_candidates(candidates, btc_context=None):
     # Last persistence boundary: never write a row whose current RSI ordering
     # contradicts its BUY/SELL direction (including old in-memory rows).
     valid = [
@@ -1191,7 +1191,8 @@ def save_candidates(candidates):
         if isinstance(item, dict) and candidate_report_eligible(item)
     ]
     snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
-                "filter_diagnostics": getattr(save_candidates, "_diagnostics", {})}
+                "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
+                "btc_context": btc_context or {}}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
 
 
@@ -1350,13 +1351,14 @@ def technical_rating_dot(value):
     return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "⚪"}.get(value, "⚪")
 
 
-def format_candidate_report(snapshot):
+def format_candidate_report(snapshot, now=None):
     candidates = [
         item for item in snapshot.get("candidates", [])
         if isinstance(item, dict) and candidate_report_eligible(item)
     ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
-             f"تعداد واجد شرایط: {len(candidates)}"]
+             f"تعداد واجد شرایط: {len(candidates)}",
+             format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
         fatigue = x.get("hourly_fatigue_score")
@@ -1393,26 +1395,108 @@ def elapsed_duration(timestamp, now=None):
     minutes = remainder // 60
     return f'{hours} ساعت و {minutes} دقیقه' if hours else f'{minutes} دقیقه'
 
+def latest_rsi_cross_index(d):
+    """Return the positional index of the latest adjacent, valid RSI/Signal cross."""
+    if d is None or len(d) < 2 or not {'rsi', 'rsi_sig'}.issubset(d.columns):
+        return None
+    diff = (
+        pd.to_numeric(d['rsi'], errors='coerce')
+        - pd.to_numeric(d['rsi_sig'], errors='coerce')
+    ).to_numpy(dtype=float)
+    for i in range(len(diff) - 1, 0, -1):
+        previous, current = diff[i - 1], diff[i]
+        if not (np.isfinite(previous) and np.isfinite(current)):
+            continue
+        if previous == 0 or current == 0:
+            continue
+        if (previous < 0 < current) or (previous > 0 > current):
+            return i
+    return None
+
+
 def latest_rsi_cross_time(d):
-    if d is None or len(d) < 2 or not {'rsi', 'rsi_sig'}.issubset(d.columns): return None
-    diff = pd.to_numeric(d['rsi'], errors='coerce') - pd.to_numeric(d['rsi_sig'], errors='coerce')
-    signs = np.sign(diff.dropna())
-    if len(signs) < 2: return None
-    crossed = signs.ne(signs.shift(1)) & signs.shift(1).notna() & (signs != 0) & (signs.shift(1) != 0)
-    indexes = signs.index[crossed]
-    return indexes[-1].isoformat() if len(indexes) else None
+    index = latest_rsi_cross_index(d)
+    return d.index[index].isoformat() if index is not None else None
+
 
 def build_btc_signal_context(d, technical_rating=None):
-    result = {'btc_rsi_direction': 'نامشخص', 'btc_rsi_cross_time': None,
-              'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {}}
-    if d is None or d.empty: return result
+    result = {
+        'btc_rsi_direction': 'نامشخص',
+        'btc_rsi_relation': 'نامشخص',
+        'btc_rsi_cross_time': None,
+        'btc_rsi_cross_axis_position': 'نامشخص',
+        'btc_rsi_cross_price': None,
+        'btc_rsi_cross_lr_mid': None,
+        'btc_lr_mid': None,
+        'btc_lr_slope_pct': None,
+        'btc_lr_slope_direction': 'نامشخص',
+        'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {},
+    }
+    if d is None or d.empty:
+        return result
     try:
-        rsi, signal = float(d['rsi'].iloc[-1]), float(d['rsi_sig'].iloc[-1])
-        if np.isfinite(rsi) and np.isfinite(signal) and rsi != signal:
-            result['btc_rsi_direction'] = 'صعودی' if rsi > signal else 'نزولی'
-    except (KeyError, TypeError, ValueError): pass
-    result['btc_rsi_cross_time'] = latest_rsi_cross_time(d)
+        latest = d.iloc[-1]
+        rsi, signal = float(latest['rsi']), float(latest['rsi_sig'])
+        if np.isfinite(rsi) and np.isfinite(signal):
+            result['btc_rsi_relation'] = (
+                'RSI بالاتر از Signal' if rsi > signal
+                else 'RSI پایین‌تر از Signal' if rsi < signal
+                else 'RSI برابر Signal'
+            )
+            if rsi != signal:
+                result['btc_rsi_direction'] = 'صعودی' if rsi > signal else 'نزولی'
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
+        mid, slope = float(latest['lr_mid']), float(latest['lr_slope_pct'])
+        if np.isfinite(mid):
+            result['btc_lr_mid'] = mid
+        if np.isfinite(slope):
+            result['btc_lr_slope_pct'] = slope
+            result['btc_lr_slope_direction'] = (
+                'مثبت و رو به بالا' if slope > 0
+                else 'منفی و رو به پایین' if slope < 0
+                else 'تقریباً افقی'
+            )
+    except (KeyError, TypeError, ValueError):
+        pass
+    cross_index = latest_rsi_cross_index(d)
+    if cross_index is not None:
+        result['btc_rsi_cross_time'] = d.index[cross_index].isoformat()
+        try:
+            cross = d.iloc[cross_index]
+            price, mid = float(cross['close']), float(cross['lr_mid'])
+            if np.isfinite(price) and np.isfinite(mid):
+                result['btc_rsi_cross_price'] = price
+                result['btc_rsi_cross_lr_mid'] = mid
+                result['btc_rsi_cross_axis_position'] = (
+                    'بالای محور میانی' if price > mid
+                    else 'زیر محور میانی' if price < mid
+                    else 'روی محور میانی'
+                )
+        except (KeyError, TypeError, ValueError):
+            pass
     return result
+
+
+def format_btc_signal_context(btc, now=None):
+    btc = btc or {}
+    slope = btc.get('btc_lr_slope_pct')
+    slope_text = (
+        f"{float(slope):+.5f}% ({btc.get('btc_lr_slope_direction', 'نامشخص')})"
+        if isinstance(slope, (int, float)) and np.isfinite(float(slope))
+        else "ناموجود"
+    )
+    cross_position = btc.get('btc_rsi_cross_axis_position', 'نامشخص')
+    cross_price = _display_number(btc.get('btc_rsi_cross_price'), 8)
+    cross_mid = _display_number(btc.get('btc_rsi_cross_lr_mid'), 8)
+    return (
+        "━━ وضعیت بیت‌کوین | 1h ━━\\n"
+        f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
+        f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\\n"
+        f"وضعیت فعلی دو خط RSI: {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\\n"
+        f"شیب محور میانی LogReg: {slope_text}"
+    )
 
 def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
@@ -1446,7 +1530,7 @@ def format_signal_message(entry, btc_context=None, now=None):
         f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
         f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
         f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        f'وضعیت بیت‌کوین 1h: RSI {btc.get("btc_rsi_direction", "نامشخص")} | مدت از آخرین تقاطع RSI: {elapsed_duration(btc.get("btc_rsi_cross_time"), now)} | شش دایره Technical Rating (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+        f'{format_btc_signal_context(btc, now)}\\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
     )
 
 def signal_already_sent(state, symbol, key):
@@ -1997,7 +2081,7 @@ async def main():
             )
             candidates = await refresh_candidate_triggers(session, sem, candidates)
             save_candidates._diagnostics = filter_summary
-            save_candidates(candidates)
+            save_candidates(candidates, btc_hourly)
             snapshot = load_candidates()
             snapshot_signature = "|".join(
                 f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
