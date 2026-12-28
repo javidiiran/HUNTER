@@ -155,11 +155,16 @@ def detect_hourly(frame):
 
 
 def setup_age_hours(setup, now=None):
-    stamp = pd.Timestamp(setup.get("setup_time") or setup.get("hour_candle"))
-    if stamp.tzinfo is None:
-        stamp = stamp.tz_localize("UTC")
-    now = now or pd.Timestamp.now(tz="UTC")
-    return max(0.0, (now - stamp.tz_convert("UTC")).total_seconds() / 3600.0)
+    raw = setup.get("setup_time") or setup.get("hour_candle")
+    if not raw:
+        return 0.0
+    stamp = pd.to_datetime(raw, utc=True, errors="coerce")
+    if pd.isna(stamp):
+        return 0.0
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    return max(0.0, (now.tz_convert("UTC") - stamp).total_seconds() / 3600.0)
 
 
 def update_active_setups(state, detected, symbol, current_price, current_slope, now=None):
@@ -173,6 +178,8 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             setups[symbol] = old
     if not old:
         return None
+    if not old.get("setup_time"):
+        old["setup_time"] = old.get("hour_candle") or (now or pd.Timestamp.now(tz="UTC")).isoformat()
     age = setup_age_hours(old, now)
     if age >= 24.0:
         setups.pop(symbol, None)
@@ -187,7 +194,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     old["age_hours"] = age
     old["grace_active"] = age < 3.0
     old["eligible"] = old["grace_active"] or old["in_zone"]
-    old["zone_valid_until"] = (pd.Timestamp(old.get("setup_time") or old.get("hour_candle")) + pd.Timedelta(hours=24)).isoformat()
+    old["zone_valid_until"] = (pd.Timestamp(old["setup_time"]) + pd.Timedelta(hours=24)).isoformat()
     return old
 
 def closed_candles(frame, timeframe_seconds, now=None):
@@ -363,8 +370,11 @@ def format_candidate_report(snapshot):
              f"تعداد واجد شرایط: {len(candidates)}"]
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        zone_text = (f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
+                     if x.get("zone_low") is not None and x.get("zone_high") is not None
+                     else "سطح SMC هنوز در دسترس نیست؛ مهلت اولیه ۳ساعته")
         lines.append(f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
-                     f"باکس: {float(x.get('zone_low', 0)):.8g} تا {float(x.get('zone_high', 0)):.8g}\n"
+                     f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
                      f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
                      f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}")
     if not candidates:
@@ -655,7 +665,8 @@ async def main():
                         arrow = "🟢 BUY" if c["side"] == "BUY" else "🔴 SELL"
                         lines.append(
                             f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}% | "
-                            f"باکس: {c['zone_low']:.8g} تا {c['zone_high']:.8g}"
+                            f"حریم SMC: "
+                            f"{(f'{c[\"zone_low\"]:.8g} تا {c[\"zone_high\"]:.8g}') if c.get('zone_low') is not None and c.get('zone_high') is not None else 'در مهلت اولیه ۳ساعته، بدون محدودیت باکس'}"
                         )
                     list_sent = await telegram(session, "\n".join(lines), report_menu_keyboard([x["symbol"] for x in candidates]))
                 else:
