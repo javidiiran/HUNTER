@@ -11,7 +11,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,6 +27,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           LOGREG_LENGTH: "300"
           POLL_SECONDS: "45"
+          SCAN_RUNTIME_SECONDS: "180"
         run: python scanner.py
       - name: Persist signal deduplication state
         run: |
