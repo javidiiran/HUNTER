@@ -904,6 +904,85 @@ def rsi_position_description(item):
     return relation
 
 
+def update_top10_reserve(state, ranked_all, current_top10, now=None):
+    """Track up to ten recently displaced Top-10 setups without relaxing eligibility."""
+    now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now_value.tzinfo is None:
+        now_value = now_value.tz_localize("UTC")
+    now_text = now_value.tz_convert("UTC").isoformat()
+
+    def same_setup(left, right):
+        return (
+            left.get("symbol") == right.get("symbol")
+            and left.get("side") == right.get("side")
+            and left.get("setup_time") == right.get("setup_time")
+        )
+
+    ranked_by_symbol = {
+        item.get("symbol"): item for item in ranked_all
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    current_by_symbol = {
+        item.get("symbol"): item for item in current_top10
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    previous_main = state.get("top10_members", [])
+    previous_reserve = state.get("top10_reserve", [])
+    reserve_by_symbol = {}
+
+    # Retain reserve members only while their exact setup remains eligible.
+    for previous in previous_reserve:
+        symbol = previous.get("symbol")
+        latest = ranked_by_symbol.get(symbol)
+        if latest and same_setup(previous, latest) and symbol not in current_by_symbol:
+            reserve_by_symbol[symbol] = {
+                **latest,
+                "last_top10_at": previous.get("last_top10_at"),
+                "displaced_at": previous.get("displaced_at") or now_text,
+            }
+
+    # A former Top-10 member enters reserve only when still eligible but displaced.
+    for previous in previous_main:
+        symbol = previous.get("symbol")
+        latest = ranked_by_symbol.get(symbol)
+        if (symbol and symbol not in current_by_symbol and latest
+                and same_setup(previous, latest) and symbol not in reserve_by_symbol):
+            reserve_by_symbol[symbol] = {
+                **latest,
+                "last_top10_at": previous.get("last_top10_at") or now_text,
+                "displaced_at": now_text,
+            }
+
+    reserve = sorted(
+        reserve_by_symbol.values(),
+        key=lambda item: item.get("displaced_at") or "",
+        reverse=True,
+    )[:TOP_N]
+
+    next_members = []
+    previous_by_symbol = {
+        item.get("symbol"): item for item in previous_main
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    for item in current_top10:
+        symbol = item.get("symbol")
+        previous = previous_by_symbol.get(symbol, {})
+        last_top10_at = (
+            previous.get("last_top10_at")
+            if same_setup(previous, item) else now_text
+        )
+        next_members.append({
+            "symbol": symbol,
+            "side": item.get("side"),
+            "setup_time": item.get("setup_time"),
+            "last_top10_at": last_top10_at or now_text,
+        })
+
+    state["top10_members"] = next_members
+    state["top10_reserve"] = reserve
+    return reserve
+
+
 def rank_candidates(items, limit=TOP_N):
     """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
     valid = []
@@ -1803,7 +1882,13 @@ async def main():
             filter_summary = summarize_filter_diagnostics(state.get("filter_diagnostics", {}))
             for side in ("BUY", "SELL"):
                 logging.info("1h FILTER %s: %s", side, json.dumps(filter_summary[side], ensure_ascii=False))
-            candidates = rank_candidates(hourly, TOP_N)
+            # Rank the complete eligible universe once; only the first ten are displayed.
+            # Former Top-10 members displaced by ranking may enter a separate signal-only reserve.
+            ranked_all = rank_candidates(hourly, limit=max(1, len(hourly)))
+            candidates = ranked_all[:TOP_N]
+            reserve_candidates = update_top10_reserve(
+                state, ranked_all, candidates
+            )
             candidates = await refresh_candidate_triggers(session, sem, candidates)
             save_candidates._diagnostics = filter_summary
             save_candidates(candidates)
@@ -1824,7 +1909,15 @@ async def main():
                 except Exception as exc:
                     logging.warning("Top-10 snapshot publish failed: %s", exc)
             # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
-            entries = await asyncio.gather(*(check_entry(session, sem, c, market_prices) for c in candidates))
+            signal_pool = list(candidates)
+            signal_symbols = {item.get("symbol") for item in signal_pool}
+            signal_pool.extend(
+                item for item in reserve_candidates
+                if item.get("symbol") not in signal_symbols
+            )
+            entries = await asyncio.gather(
+                *(check_entry(session, sem, c, market_prices) for c in signal_pool)
+            )
             for entry in entries:
                 if not entry:
                     continue
