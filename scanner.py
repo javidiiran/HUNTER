@@ -674,6 +674,55 @@ def trigger_10m(frame, side):
     return None
 
 
+
+def trigger_5m(frame, side):
+    """5m entry trigger: prior-three-bar breakout, volume expansion and EMA alignment."""
+    if frame is None or len(frame) < 30:
+        return None
+    d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21"])
+    if len(d) < 22:
+        return None
+    i = len(d) - 1
+    prior = d.iloc[i - 3:i]
+    baseline = float(d.volume.iloc[i - 20:i].mean())
+    volume_ok = baseline <= 0 or d.volume.iloc[i] >= 1.2 * baseline
+    if side == "BUY":
+        breakout = d.close.iloc[i] > prior.high.max()
+        trend = d.close.iloc[i] > d.ema20.iloc[i] and d.ema9.iloc[i] > d.ema21.iloc[i]
+    else:
+        breakout = d.close.iloc[i] < prior.low.min()
+        trend = d.close.iloc[i] < d.ema20.iloc[i] and d.ema9.iloc[i] < d.ema21.iloc[i]
+    return d.index[i].isoformat() if breakout and trend and volume_ok else None
+
+
+async def refresh_candidate_triggers(session, sem, candidates):
+    """Attach current closed-candle 15m and 5m trigger states to top-10 rows."""
+    async def one(candidate):
+        symbol, side = candidate["symbol"], candidate["side"]
+        async with sem:
+            try:
+                frame15, frame5 = await asyncio.gather(
+                    candles(session, symbol, "15m", 100),
+                    candles(session, symbol, "5m", 100),
+                )
+                now = pd.Timestamp.now(tz="UTC")
+                frame15 = closed_candles(frame15, 15 * 60, now)
+                frame5 = closed_candles(frame5, 5 * 60, now)
+                t15, t5 = trigger_15m(frame15, side), trigger_5m(frame5, side)
+                candidate.update({"trigger_15m": t15, "trigger_5m": t5,
+                                  "trigger_15m_pass": bool(t15), "trigger_5m_pass": bool(t5)})
+            except Exception as exc:
+                logging.warning("Top-10 trigger status %s: %s", symbol, exc)
+                candidate.update({"trigger_15m": None, "trigger_5m": None,
+                                  "trigger_15m_pass": False, "trigger_5m_pass": False})
+        return candidate
+    return await asyncio.gather(*(one(c) for c in candidates))
+
+
+def trigger_mark(value):
+    return "✓" if value else "✗"
+
+
 def _percentile_scores(values, higher_is_better):
     """Map a metric to 0..100 percentile scores; tied values share their average rank."""
     count = len(values)
@@ -1124,7 +1173,9 @@ def format_candidate_report(snapshot):
         lines.append(
             f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
             f"خستگی 1h: {fatigue_text}\n"
-            f"Technical Rating: {rating_text}"
+            f"Technical Rating: {rating_text}\\n"
+            f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
+            f"تریگر 5m: {trigger_mark(x.get('trigger_5m_pass', bool(x.get('trigger_5m'))))}"
         )
     if not candidates:
         lines.append("در آخرین چرخه ارز واجد شرایطی پیدا نشد.")
@@ -1170,7 +1221,7 @@ def format_saved_signal(x, n):
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
             f"خستگی جهت‌دار 1h: {x.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {x.get('hourly_fatigue_status', 'نامشخص')}\n"
-            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 10m: {x.get('trigger_10m', '?')}")
+            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
 
 
 async def send_saved_signals(session, state):
@@ -1409,7 +1460,6 @@ async def check_entry(session, sem, candidate, market_prices=None):
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
             frame15 = closed_candles(frame15, 15 * 60, now)
-            frame10 = aggregate_10m_candles(frame5, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -1465,8 +1515,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
             t15 = trigger_15m(frame15, side)
             if not t15:
                 return None
-            t10 = trigger_10m(frame10, side)
-            if not t10:
+            t5 = trigger_5m(frame5, side)
+            if not t5:
                 return None
             # Entry and zone eligibility use the fresh live Kraken ticker snapshot,
             # never the last completed 10m candle close.
@@ -1494,7 +1544,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 "hourly_fatigue_score": fatigue.get("score"),
                 "hourly_fatigue_status": fatigue.get("status"),
                 "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
-                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_10m": t10,
+                "technical_ratings_all": candidate.get("technical_ratings_all", {}),
+                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
                 "rsi_cross": candidate.get("rsi_cross"),
                 "rsi_cross_price": candidate.get("rsi_cross_price"),
                 "rsi_cross_lr_mid": candidate.get("rsi_cross_lr_mid"),
@@ -1657,6 +1708,7 @@ async def main():
             for side in ("BUY", "SELL"):
                 logging.info("1h FILTER %s: %s", side, json.dumps(filter_summary[side], ensure_ascii=False))
             candidates = rank_candidates(hourly, TOP_N)
+            candidates = await refresh_candidate_triggers(session, sem, candidates)
             save_candidates._diagnostics = filter_summary
             save_candidates(candidates)
             snapshot = load_candidates()
@@ -1704,8 +1756,9 @@ async def main():
                     f"تقاطع RSI 1h: قیمت کندل تقاطع {entry['rsi_cross_price']:.8g} | محور همان کندل {entry['rsi_cross_lr_mid']:.8g} | {entry['rsi_cross_axis_position']}\n"
                     f"موقعیت MACD 1h: شیب هیستوگرام {entry.get('macd_hist_slope', float('nan')):+.6g}؛ {macd_position_description(entry)}\n"
                     f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\n"
+                    f"Technical Rating: {' | '.join(f'{tf} {technical_rating_dot((entry.get('technical_ratings_all') or {}).get(tf))}' for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
-                    f"تریگر 10m: {entry['trigger_10m']}\n"
+                    f"تریگر 5m: {entry['trigger_5m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
                     "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است."
                 )
