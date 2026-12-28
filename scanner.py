@@ -655,8 +655,12 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if (not np.isfinite(signed_slope)
             or (old.get("side") == "BUY" and signed_slope <= 0)
             or (old.get("side") == "SELL" and signed_slope >= 0)):
-        setups.pop(symbol, None)
+        # Keep the fixed box in memory for its full 34h lifetime. A temporary
+        # LogReg reversal blocks list eligibility, but must not erase the box
+        # needed for chart rendering and a later return-to-box recheck.
+        old["directional_setup_active"] = False
         return None
+    old["directional_setup_active"] = True
     if not old.get("setup_time"):
         old["setup_time"] = old.get("hour_candle") or (now or pd.Timestamp.now(tz="UTC")).isoformat()
     if not old.get("box_created_at"):
