@@ -1670,7 +1670,7 @@ class AutomaticSignalReportTests(unittest.TestCase):
         lines = message.splitlines()
         self.assertEqual(lines[0], "🟢 سیگنال خودکار")
         self.assertEqual(lines[1], "🟢 🔴 🟡 🟢 🔴 🟢 | PF_ETHUSD | ستاپ BUY")
-        self.assertLess(message.index("🟢 🔴 ⚪ 🟢 🔴 🟢"), message.index("PF_ETHUSD"))
+        self.assertLess(message.index("🟢 🔴 🟡 🟢 🔴 🟢"), message.index("PF_ETHUSD"))
 
     def test_sell_signal_uses_red_automatic_label(self):
         from scanner import format_signal_message
