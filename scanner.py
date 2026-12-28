@@ -476,6 +476,19 @@ def cross_snapshot_from_indicators(d, side, cross_time):
     }
 
 
+def setup_timestamp_age_hours(value, now=None):
+    """Age from the actual 1h RSI crossover, independent of box creation time."""
+    if not value:
+        return float("inf")
+    stamp = pd.to_datetime(value, utc=True, errors="coerce")
+    if pd.isna(stamp):
+        return float("inf")
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    return max(0.0, (now.tz_convert("UTC") - stamp).total_seconds() / 3600.0)
+
+
 def setup_age_hours(setup, now=None):
     raw = setup.get("box_created_at") or setup.get("zone_created_at") or setup.get("setup_time") or setup.get("hour_candle")
     if not raw:
@@ -1349,11 +1362,26 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             )
             if not setup or not setup.get("eligible"):
                 return None
-            # An old retained box is not a fresh 1h RSI setup. Keep its state,
-            # but only let it enter this scan's top-10 while the actual RSI cross
-            # remains inside the latest four CLOSED 1h candles.
-            if detected is None:
-                return None
+            # Keep the RSI-cross setup for three hours even before a box touch.
+            # Afterwards require a live box touch and both directional triggers
+            # on closed 15m/5m candles before it can remain in the ranked universe.
+            cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
+            if detected is None and cross_age >= 3.0:
+                if not setup.get("in_zone"):
+                    return None
+                try:
+                    frame15, frame5 = await asyncio.gather(
+                        candles(session, symbol, "15m", 100),
+                        candles(session, symbol, "5m", 100),
+                    )
+                    trigger_now = pd.Timestamp.now(tz="UTC")
+                    frame15 = closed_candles(frame15, 15 * 60, trigger_now)
+                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
+                    if not trigger_15m(frame15, setup.get("side")) or not trigger_5m(frame5, setup.get("side")):
+                        return None
+                except Exception as exc:
+                    logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
+                    return None
             # Technical Rating is report-only: retain its value and diagnostic
             # classification, but never use it to include/exclude a candidate.
             rating_1h = rating.get("ratings", {}).get("1h")
