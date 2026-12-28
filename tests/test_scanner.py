@@ -1377,14 +1377,24 @@ class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
         from scanner import rsi_cross_axis_matches_side
         self.assertTrue(rsi_cross_axis_matches_side({
             "side": "BUY", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
+            "rsi_cross_rsi": 55.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": 0.2,
         }))
         self.assertTrue(rsi_cross_axis_matches_side({
             "side": "SELL", "rsi_cross_price": 101.0, "rsi_cross_lr_mid": 100.0,
+            "rsi_cross_rsi": 45.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": -0.2,
         }))
         for invalid in (
-            {"side": "BUY", "rsi_cross_price": 101.0, "rsi_cross_lr_mid": 100.0},
-            {"side": "SELL", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0},
-            {"side": "BUY", "rsi_cross_price": 100.0, "rsi_cross_lr_mid": 100.0},
-            {"side": "SELL", "rsi_cross_price": None, "rsi_cross_lr_mid": 100.0},
+            {"side": "BUY", "rsi_cross_price": 101.0, "rsi_cross_lr_mid": 100.0,
+             "rsi_cross_rsi": 55.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": 0.2},
+            {"side": "SELL", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
+             "rsi_cross_rsi": 45.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": -0.2},
+            {"side": "BUY", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
+             "rsi_cross_rsi": 45.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": 0.2},
+            {"side": "SELL", "rsi_cross_price": 101.0, "rsi_cross_lr_mid": 100.0,
+             "rsi_cross_rsi": 55.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": -0.2},
+            {"side": "BUY", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
+             "rsi_cross_rsi": 55.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": -0.2},
+            {"side": "SELL", "rsi_cross_price": None, "rsi_cross_lr_mid": 100.0,
+             "rsi_cross_rsi": 45.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": -0.2},
         ):
             self.assertFalse(rsi_cross_axis_matches_side(invalid))
