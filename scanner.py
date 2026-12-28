@@ -1773,6 +1773,10 @@ async def main():
                     if entry.get("zone_low") is not None and entry.get("zone_high") is not None
                     else "باکس حمایت/مقاومت در دسترس نیست"
                 )
+                rating_text = " | ".join(
+                    f"{tf} {technical_rating_dot((entry.get('technical_ratings_all') or {}).get(tf))}"
+                    for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+                )
                 message = (
                     f"{label} | {entry['symbol']}\n"
                     f"قیمت ورود: {entry['price']:.8g}\n"
@@ -1788,7 +1792,7 @@ async def main():
                     f"تقاطع RSI 1h: قیمت کندل تقاطع {entry['rsi_cross_price']:.8g} | محور همان کندل {entry['rsi_cross_lr_mid']:.8g} | {entry['rsi_cross_axis_position']}\n"
                     f"موقعیت MACD 1h: شیب هیستوگرام {entry.get('macd_hist_slope', float('nan')):+.6g}؛ {macd_position_description(entry)}\n"
                     f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\n"
-                    f"Technical Rating: {' | '.join(f'{tf} {technical_rating_dot((entry.get('technical_ratings_all') or {}).get(tf))}' for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))}\n"
+                    f"Technical Rating: {rating_text}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 5m: {entry['trigger_5m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
