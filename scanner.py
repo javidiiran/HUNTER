@@ -164,7 +164,7 @@ def build_price_zone(frame, side, lr_mid=None):
     }
 
 def detect_hourly(frame):
-    """Find a fresh RSI cross in the last three CLOSED 1h candles with aligned MACD lines."""
+    """Require fresh RSI and MACD crosses in the last three CLOSED 1h candles, aligned with LogReg."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
     d = indicators(frame).dropna(subset=["lr_mid", "lr_slope_pct", "rsi", "rsi_sig", "macd", "macd_sig"])
