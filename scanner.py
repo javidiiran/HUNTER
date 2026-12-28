@@ -769,6 +769,11 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             day_low = float(day_window.low.astype(float).min())
             if current_price is None or not np.isfinite(float(current_price)) or float(current_price) <= 0 or day_low <= 0:
                 return None
+            # Re-score the live directional slope on every scan, not the stale slope at RSI-cross time.
+            directional_slope = current_slope if setup.get("side") == "BUY" else -current_slope
+            if not np.isfinite(directional_slope) or directional_slope <= 0:
+                return None
+            setup["rank_score"] = float(directional_slope)
             distance_from_day_low_pct = max(0.0, (float(current_price) - day_low) / day_low * 100.0)
             setup["day_low_24h"] = day_low
             setup["distance_from_day_low_pct"] = distance_from_day_low_pct
