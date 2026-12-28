@@ -65,40 +65,41 @@ def wt_pair(rows):
     wt1=ema(ci,21)
     return wt1,sma(wt1,4)
 
-def log_channel(rows,length=150,width=1.5,channel_len=100):
-    """BigBeluga Logarithmic Regression Channel-Trend calculation.
-
-    Regression is fitted to log(close) with newest candle at x=1, matching
-    Pine's src[i] ordering. Channel deviation is population stdev(close),
-    added in price space (not residual stdev in log space).
-    """
-    sample=rows[-length:]
-    c=[float(x["close"]) for x in sample]
-    if len(c)<length or min(c)<=0 or channel_len<1:return [],[],[],[],[]
-    # Pine loop: i=0 is the latest close and per=i+1.
-    y=[log(x) for x in reversed(c)]
-    n=len(y)
-    sum_x=n*(n+1)/2
-    sum_x2=n*(n+1)*(2*n+1)/6
-    sum_y=sum(y)
-    sum_xy=sum((i+1)*v for i,v in enumerate(y))
-    den=n*sum_x2-sum_x*sum_x
-    if not den:return [],[],[],[],[]
-    slope=(n*sum_xy-sum_x*sum_y)/den
-    average=sum_y/n
-    intercept=average-slope*sum_x/n+slope
-    start=exp(intercept+slope*n)
-    end=exp(intercept)
-    mean_close=sum(c)/n
-    deviation=(sum((v-mean_close)**2 for v in c)/n)**0.5
-    points=channel_len+1
-    middle=[start+(end-start)*i/channel_len for i in range(points)]
-    inner_up=[v+deviation*width for v in middle]
-    inner_low=[v-deviation*width for v in middle]
-    outer_up=[v+deviation*(width+0.3) for v in middle]
-    outer_low=[v-deviation*(width+0.3) for v in middle]
-    return outer_up,middle,outer_low,inner_up,inner_low
-
+def log_channel(rows, length=300, width=1.5):
+    """NEXUS SMC 300-candle log-regression channel and RSI price overlay."""
+    sample = rows[-length:]
+    closes = [float(row["close"]) for row in sample]
+    if len(closes) < length or any(value <= 0 for value in closes):
+        return [], [], [], [], []
+    logs = [log(value) for value in closes]
+    count = len(logs)
+    xs = list(range(count))
+    mean_x = sum(xs) / count
+    mean_y = sum(logs) / count
+    denominator = sum((x - mean_x) ** 2 for x in xs)
+    slope = (
+        sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, logs)) / denominator
+        if denominator else 0.0
+    )
+    intercept = mean_y - slope * mean_x
+    fitted = [intercept + slope * x for x in xs]
+    residual_std = (
+        sum((value - fit) ** 2 for value, fit in zip(logs, fitted)) / count
+    ) ** 0.5
+    upper = [exp(value + width * residual_std) for value in fitted]
+    middle = [exp(value) for value in fitted]
+    lower = [exp(value - width * residual_std) for value in fitted]
+    rsi, _ = rsi_pair(sample)
+    rsi_signal = sma(rsi, 14)
+    oscillator = [
+        lo + (hi - lo) * (value - 30.0) / 40.0
+        for lo, hi, value in zip(lower, upper, rsi)
+    ]
+    signal = [
+        lo + (hi - lo) * (value - 30.0) / 40.0
+        for lo, hi, value in zip(lower, upper, rsi_signal)
+    ]
+    return upper, middle, lower, oscillator, signal
 def recent_boxes(rows,seconds):
     now=int(datetime.now(timezone.utc).timestamp()*1000)
     candles=candles_from_rows(rows,seconds,now)
@@ -118,16 +119,19 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
     h1=valid(h1); m30=valid(m30); m15=valid(m15); btc_h1=valid(btc_h1)
     if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<40:
         raise ValueError("داده کافی برای ساخت تصویر هم‌فرمت NEXUS موجود نیست")
-    visible=h1[-120:]; calc=h1[-150:]
+    visible=h1[-120:]; calc=h1[-300:]
     im=Image.new("RGB",(W,H),BG); d=ImageDraw.Draw(im)
     d.text((42,24),f"NEXUS FUTURES  |  {symbol}",font=font(34),fill=TEXT)
     d.text((44,72),"1H PRICE / LOG REGRESSION + RSI OVERLAY / 30M-15M SMC / DUAL WAVETREND",font=font(16),fill=MUTED)
     x0,x1,y0,y1=62,W-38,125,600
     d.rounded_rectangle((28,108,W-24,620),radius=18,fill=PANEL)
-    upper,middle,lower,inner_upper,inner_lower=log_channel(calc,length=150,width=1.5,channel_len=100)
+    upper,middle,lower,oscillator,signal=log_channel(calc,length=300,width=1.5)
+    upper,middle,lower,oscillator,signal = (
+        values[-len(visible):] for values in (upper,middle,lower,oscillator,signal)
+    )
     highs=[float(x["high"]) for x in visible]; lows=[float(x["low"]) for x in visible]
     zone_values = [float(zone[k]) for k in ("low","high")] if zone and zone.get("low") is not None and zone.get("high") is not None else []
-    pmin=min(lows+lower+inner_lower+zone_values); pmax=max(highs+upper+inner_upper+zone_values); pad=max((pmax-pmin)*.05,1e-12); pmin-=pad;pmax+=pad
+    pmin=min(lows+lower+zone_values); pmax=max(highs+upper+zone_values); pad=max((pmax-pmin)*.08,1e-12); pmin-=pad;pmax+=pad
     def py(v):return int(y1-(v-pmin)/(pmax-pmin)*(y1-y0))
     step=(x1-x0)/len(visible); bw=max(2,int(step*.58))
     for j in range(5):
@@ -147,42 +151,27 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.text((x0+8, y0+4), f"Box displayed until: {zone.get('valid_until', '34h from creation')}", font=font(13), fill=zcolor)
 
     # regression channel behind candles
-    pts_u=[];pts_m=[];pts_l=[];pts_iu=[];pts_il=[]
-    channel_start=max(0,len(visible)-1-100)
-    for i,(u,m,l,iu,il) in enumerate(zip(upper,middle,lower,inner_upper,inner_lower)):
-        xx=int(x0+(channel_start+i+.5)*step)
+    pts_u=[];pts_m=[];pts_l=[]
+    for i,(u,m,l) in enumerate(zip(upper,middle,lower)):
+        xx=int(x0+(i+.5)*step)
         pts_u.append((xx,py(u)));pts_m.append((xx,py(m)));pts_l.append((xx,py(l)))
-        pts_iu.append((xx,py(iu)));pts_il.append((xx,py(il)))
     layer=Image.new("RGBA",im.size,(0,0,0,0));ld=ImageDraw.Draw(layer)
-    ld.polygon(pts_u+list(reversed(pts_iu)),fill=(126,87,194,35))
-    ld.polygon(pts_il+list(reversed(pts_l)),fill=(126,87,194,35))
+    ld.polygon(pts_u+list(reversed(pts_l)),fill=(126,87,194,25))
     im=Image.alpha_composite(im.convert("RGBA"),layer).convert("RGB");d=ImageDraw.Draw(im)
     d.line(pts_u,fill=PURPLE,width=3);d.line(pts_m,fill=(145,145,165),width=2);d.line(pts_l,fill=PURPLE,width=3)
+    if len(oscillator) > 1 and len(signal) == len(oscillator):
+        osc_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(oscillator)]
+        sig_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(signal)]
+        d.line(osc_points,fill=(178,90,255),width=4)
+        d.line(sig_points,fill=(255,205,65),width=3)
+        d.text((x0+8,y0+8),"LOG REGRESSION CHANNEL (300-CANDLE CALC) | RSI OSC / SMA 14",
+               font=font(15),fill=(210,190,235))
     for i,c in enumerate(visible):
         xx=int(x0+(i+.5)*step);op=float(c["open"]);cl=float(c["close"]);hi=float(c["high"]);lo=float(c["low"])
         col=GREEN if cl>=op else RED
         d.line((xx,py(hi),xx,py(lo)),fill=col,width=2)
         a,b=sorted((py(op),py(cl)));d.rectangle((xx-bw//2,a,xx+bw//2,max(a+2,b)),fill=col)
 
-    # Draw the two RSI lines on the price axis exactly like NEXUS SMC:
-    # RSI(14) and SMA(14) are mapped from 30..70 into the LogReg outer channel.
-    rsi_values, rsi_signal = rsi_logreg_pair(calc)
-    rsi_values = rsi_values[-len(upper):]
-    rsi_signal = rsi_signal[-len(upper):]
-    if len(upper) > 1 and len(rsi_values) == len(upper) and len(rsi_signal) == len(upper):
-        oscillator = [lo + (hi - lo) * (value - 30.0) / 40.0
-                      for lo, hi, value in zip(lower, upper, rsi_values)]
-        signal = [lo + (hi - lo) * (value - 30.0) / 40.0
-                  for lo, hi, value in zip(lower, upper, rsi_signal)]
-        oscillator_points, signal_points = [], []
-        for i, (osc, sig) in enumerate(zip(oscillator, signal)):
-            xx = int(x0 + (channel_start + i + .5) * step)
-            oscillator_points.append((xx, py(osc)))
-            signal_points.append((xx, py(sig)))
-        d.line(oscillator_points, fill=(178,90,255), width=5)
-        d.line(signal_points, fill=(255,205,65), width=4)
-        d.text((x0+8,y0+8),"LOG REGRESSION CHANNEL | RSI OSC / SMA 14",
-               font=font(15),fill=(210,190,235))
     # Latest symbol-specific SMC zones: 10x30m and 7x15m candles.
     htimes=[int(float(x["time"])) for x in visible]
     def cx(stamp):
@@ -214,6 +203,23 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.line([(int(px0+i*(px1-px0)/max(len(iline[-50:])-1,1)),iy(v)) for i,v in enumerate(iline[-50:])],fill=BLUE,width=4)
         d.line([(int(px0+i*(px1-px0)/max(len(isignal[-50:])-1,1)),iy(v)) for i,v in enumerate(isignal[-50:])],fill=YELLOW,width=3)
 
+    def rsi_panel(top,bottom,title,rows):
+        px0,px1,ct,cb=panel(top,bottom,title)
+        rsi,signal=rsi_pair(valid(rows))
+        rsi,signal=rsi[-50:],signal[-50:]
+        if len(rsi)<2 or len(signal)<2:
+            d.text((px0,ct+20),"RSI data unavailable",font=font(16),fill=MUTED)
+            return
+        def ry(value):return int(cb-value/100.0*(cb-ct))
+        for level,color in ((70,RED),(50,GRID),(30,GREEN)):
+            yy=ry(level);d.line((px0,yy,px1,yy),fill=color,width=2 if level!=50 else 1)
+            d.text((px1-42,yy-18),str(level),font=font(14),fill=color)
+        for frac in (.25,.75):
+            yy=int(ct+frac*(cb-ct));d.line((px0,yy,px1,yy),fill=GRID,width=1)
+        d.line([(int(px0+i*(px1-px0)/max(len(rsi)-1,1)),ry(v)) for i,v in enumerate(rsi)],fill=BLUE,width=4)
+        d.line([(int(px0+i*(px1-px0)/max(len(signal)-1,1)),ry(v)) for i,v in enumerate(signal)],fill=YELLOW,width=3)
+        d.text((px1-260,top+2),"RSI(14) ━   SMA9 signal ━",font=font(14),fill=MUTED)
+
     def wt_panel(top,bottom,rows,title):
         px0,px1,ct,cb=panel(top,bottom,title)
         px0,px1=42,W-42
@@ -223,6 +229,8 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.line([(int(px0+i*(px1-px0)/max(len(a)-1,1)),wy(v)) for i,v in enumerate(a)],fill=BLUE,width=5)
         d.line([(int(px0+i*(px1-px0)/max(len(b)-1,1)),wy(v)) for i,v in enumerate(b)],fill=YELLOW,width=4)
         d.text((48,top-4),title+"  •  LAST 40 × 1H",font=font(22),fill=TEXT)
-    wt_panel(820,1040,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
-    wt_panel(1055,1275,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+    # Dedicated 1H RSI panel, matching NEXUS SMC (RSI 14 / SMA 9 signal).
+    rsi_panel(810,955,"1H  •  RSI(14) / SMA9 SIGNAL",calc)
+    wt_panel(970,1115,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
+    wt_panel(1130,1275,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
     out=BytesIO();im.save(out,format="PNG",optimize=True);return out.getvalue()
