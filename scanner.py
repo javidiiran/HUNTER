@@ -999,7 +999,7 @@ def format_filter_report(snapshot):
     lines = [
         "🧪 گزارش فیلترهای اسکن یک‌ساعته",
         f"آخرین چرخه: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
-        f"تعداد کل ارزهای بررسی‌شده: {snapshot.get('scanned_symbols', 'نامشخص')}",
+        f"تعداد ارزهای دارای جهت LogReg: {sum(int(v.get('logreg_direction', 0)) for v in diagnostics.values() if isinstance(v, dict))}",
         "اعداد هر جهت مستقل هستند؛ هر مرحله تعداد عبور/رد/داده نامشخص را نشان می‌دهد.",
     ]
     for side, title in (("BUY", "🟢 BUY | شیب مثبت LogReg"), ("SELL", "🔴 SELL | شیب منفی LogReg")):
