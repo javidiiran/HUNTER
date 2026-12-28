@@ -1,9 +1,0 @@
-services:
-  scanner:
-    build: .
-    container_name: xaut-direction-scanner
-    restart: unless-stopped
-    env_file:
-      - .env
-    stop_grace_period: 30s
-
