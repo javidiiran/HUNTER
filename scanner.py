@@ -611,7 +611,7 @@ def format_candidate_report(snapshot):
         live_price = f"{float(x['last_price']):.8g}" if x.get("last_price") is not None else "ناموجود"
         lines.append(
             f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {float(x.get('average_score', 0)):.1f}/100\n"
-            f"نزدیکی به {'کف' if side == 'BUY' else 'سقف'} ۲۴ساعت: {float(x.get('proximity_score', 0)):.1f}/100 (فاصله {float(x.get('distance_from_24h_extreme_pct', x.get('distance_from_day_low_pct', 0))):.3f}%) | امتیاز شیب: {float(x.get('slope_score', 0)):.1f}/100\n"
+            f"نزدیکی به {'کف' if x.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(x.get('proximity_score', 0)):.1f}/100 (فاصله {float(x.get('distance_from_24h_extreme_pct', x.get('distance_from_day_low_pct', 0))):.3f}%) | امتیاز شیب: {float(x.get('slope_score', 0)):.1f}/100\n"
             f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب جهت‌دار: {float(x.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}%)\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
