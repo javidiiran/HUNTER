@@ -333,9 +333,23 @@ def summarize_filter_diagnostics(per_symbol):
             "rsi_cross_formed": count("rsi_cross", "formed"),
             "rsi_cross_not_formed": count("rsi_cross", "not_formed"),
             "rsi_cross_unknown": count("rsi_cross", "unknown"),
-            "macd_aligned": count("macd_position", "aligned"),
-            "macd_opposed": count("macd_position", "opposed"),
-            "macd_unknown": count("macd_position", "unknown"),
+            # MACD is stage two: count it only for symbols that passed RSI position and cross.
+            "rsi_passed": sum(
+                x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
+                for x in rows
+            ),
+            "macd_aligned": sum(
+                x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
+                and x.get("macd_position") == "aligned" for x in rows
+            ),
+            "macd_opposed": sum(
+                x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
+                and x.get("macd_position") == "opposed" for x in rows
+            ),
+            "macd_unknown": sum(
+                x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
+                and x.get("macd_position") == "unknown" for x in rows
+            ),
             "technical_rating_aligned": count("technical_rating_position", "aligned"),
             "technical_rating_opposed": count("technical_rating_position", "opposed"),
             "technical_rating_unknown": count("technical_rating_position", "unknown"),
@@ -356,7 +370,13 @@ def detect_hourly(frame, calculated=None):
     if d is None or len(d) < 4:
         return None
     diag = hourly_filter_diagnostic(d)
-    if diag["side"] is None or diag["rsi_position"] != "aligned" or diag["macd_position"] != "aligned" or diag["rsi_cross"] != "formed":
+    if diag["side"] is None:
+        return None
+    # Stage 1: the candidate must pass the complete 1h RSI condition.
+    if diag["rsi_position"] != "aligned" or diag["rsi_cross"] != "formed":
+        return None
+    # Stage 2: apply MACD direction alignment only to the RSI-approved candidate.
+    if diag["macd_position"] != "aligned":
         return None
     last = len(d) - 1
     slope = float(d.lr_slope_pct.iloc[last])
@@ -1046,7 +1066,8 @@ def format_filter_report(snapshot):
             f"ارزهای دارای این جهت: {x.get('logreg_direction', 0)}",
             f"RSI آخرین کندل همسو: {x.get('rsi_position_aligned', 0)} | مخالف: {x.get('rsi_position_opposed', 0)} | نامشخص: {x.get('rsi_position_unknown', 0)}",
             f"شرط دو موقعیت RSI در چهار کندل و وضعیت نهایی: قبول {x.get('rsi_cross_formed', 0)} | رد {x.get('rsi_cross_not_formed', 0)} | نامشخص {x.get('rsi_cross_unknown', 0)}",
-            f"MACD همسو: {x.get('macd_aligned', 0)} | مخالف: {x.get('macd_opposed', 0)} | نامشخص: {x.get('macd_unknown', 0)}",
+            f"عبور از مرحله RSI: {x.get('rsi_passed', 0)}",
+            f"مرحله دوم MACD (فقط روی قبول‌شده‌های RSI) — همسو: {x.get('macd_aligned', 0)} | مخالف: {x.get('macd_opposed', 0)} | نامشخص: {x.get('macd_unknown', 0)}",
             f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
             f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
         ])
