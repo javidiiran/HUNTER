@@ -31,6 +31,30 @@ class CrossTests(unittest.TestCase):
         ]
         self.assertEqual([x["symbol"] for x in rank_candidates(rows)], ["PF_B"])
 
+    def test_buy_plan_uses_lowest_of_last_ten_and_30pct_margin_loss(self):
+        from scanner import calculate_trade_plan
+        candles = [{"low": 95.0, "high": 105.0} for _ in range(10)]
+        plan = calculate_trade_plan("BUY", 100.0, candles, 100.0, 0.01)
+        self.assertEqual(plan["stop_loss"], 95.0)
+        self.assertAlmostEqual(plan["leverage"], 6.0)
+        self.assertAlmostEqual(plan["stop_distance_pct"], 5.0)
+        self.assertGreater(plan["tp_24h"], 100.0)
+
+    def test_sell_plan_uses_highest_of_last_ten(self):
+        from scanner import calculate_trade_plan
+        candles = [{"low": 95.0, "high": 105.0} for _ in range(10)]
+        plan = calculate_trade_plan("SELL", 100.0, candles, 100.0, -0.01)
+        self.assertEqual(plan["stop_loss"], 105.0)
+        self.assertAlmostEqual(plan["leverage"], 6.0)
+        self.assertLess(plan["tp_24h"], 100.0)
+
+    def test_trade_plan_rejects_stop_on_wrong_side_or_bad_target(self):
+        from scanner import calculate_trade_plan
+        candles = [{"low": 101.0, "high": 102.0} for _ in range(10)]
+        self.assertIsNone(calculate_trade_plan("BUY", 100.0, candles, 100.0, 0.01))
+        candles = [{"low": 98.0, "high": 99.0} for _ in range(10)]
+        self.assertIsNone(calculate_trade_plan("SELL", 100.0, candles, 100.0, -0.01))
+
 
 if __name__ == "__main__":
     unittest.main()
