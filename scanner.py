@@ -660,7 +660,6 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         # needed for chart rendering and a later return-to-box recheck.
         old["directional_setup_active"] = False
         return None
-    old["directional_setup_active"] = True
     if not old.get("setup_time"):
         old["setup_time"] = old.get("hour_candle") or (now or pd.Timestamp.now(tz="UTC")).isoformat()
     if not old.get("box_created_at"):
@@ -669,6 +668,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if age >= 34.0:
         setups.pop(symbol, None)
         return None
+    old["directional_setup_active"] = True
     side = old.get("side")
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
