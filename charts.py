@@ -212,7 +212,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         sig_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(signal)]
         d.line(osc_points,fill=(178,90,255),width=5)
         d.line(sig_points,fill=(255,205,65),width=4)
-        d.text((x0+8,y0+28),"RSI(14) ━   SIGNAL SMA9 ━",font=font(14),fill=(225,215,240))
+        d.text((x0+8,y0+28),"RSI(14) ━   RSI SIGNAL ━",font=font(14),fill=(225,215,240))
 
     # Latest symbol-specific SMC zones: 10x30m and 7x15m candles.
     htimes=[int(float(x["time"])) for x in visible]
