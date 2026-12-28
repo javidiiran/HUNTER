@@ -343,23 +343,32 @@ def _percentile_scores(values, higher_is_better):
     return scores
 
 
+
+def rsi_position_matches_side(item):
+    """Fail closed unless the latest closed 1h RSI lines agree with the setup side."""
+    try:
+        value = float(item["rsi_value"])
+        signal = float(item["rsi_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    if side == "BUY":
+        return value > signal
+    if side == "SELL":
+        return value < signal
+    return False
+
+
 def rank_candidates(items, limit=TOP_N):
     """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
     valid = []
     for item in items:
         if not item:
             continue
-        # Final selection gate: never rank candidates unless the latest closed
-        # 1h RSI ordering is present and agrees with the candidate direction.
-        try:
-            rsi_value = float(item["rsi_value"])
-            rsi_signal = float(item["rsi_signal"])
-            side = item.get("side")
-            if not (np.isfinite(rsi_value) and np.isfinite(rsi_signal)
-                    and (rsi_value > rsi_signal if side == "BUY"
-                         else rsi_value < rsi_signal if side == "SELL" else False)):
-                continue
-        except (KeyError, TypeError, ValueError):
+        # Final selection gate: reject missing, equal, invalid, or reversed RSI lines.
+        if not rsi_position_matches_side(item):
             continue
         distance = item.get("distance_from_24h_extreme_pct")
         if distance is None:
@@ -510,8 +519,17 @@ def load_candidates():
     try:
         data = json.loads(CANDIDATES_FILE.read_text())
         if isinstance(data, list):
-            return {"updated_at_tehran": "نامشخص", "candidates": data}
-        return data if isinstance(data, dict) else {"candidates": []}
+            snapshot = {"updated_at_tehran": "نامشخص", "candidates": data}
+        else:
+            snapshot = data if isinstance(data, dict) else {"candidates": []}
+        # Telegram reports must never expose stale/legacy rows whose RSI ordering
+        # is missing or now conflicts with their BUY/SELL direction.
+        snapshot["candidates"] = [
+            item for item in snapshot.get("candidates", [])
+            if isinstance(item, dict) and rsi_position_matches_side(item)
+        ]
+        snapshot["count"] = len(snapshot["candidates"])
+        return snapshot
     except (OSError, ValueError):
         return {"candidates": []}
 
@@ -622,7 +640,10 @@ def report_menu_keyboard(symbols=None):
 
 
 def format_candidate_report(snapshot):
-    candidates = snapshot.get("candidates", [])
+    candidates = [
+        item for item in snapshot.get("candidates", [])
+        if isinstance(item, dict) and rsi_position_matches_side(item)
+    ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
              f"تعداد واجد شرایط: {len(candidates)}"]
     for n, x in enumerate(candidates, 1):
@@ -637,7 +658,7 @@ def format_candidate_report(snapshot):
             f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب جهت‌دار: {float(x.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}%)\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-            f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
+            f"جایگاه RSI 1h: {float(x.get('rsi_value', 0)):.2f} {'>' if x.get('side') == 'BUY' else '<'} سیگنال {float(x.get('rsi_signal', 0)):.2f} | تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
@@ -713,6 +734,7 @@ def format_candidate_detail(candidate, snapshot):
         f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
         f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
+        f"جایگاه RSI 1h: {float(candidate.get('rsi_value', 0)):.2f} {'>' if candidate.get('side') == 'BUY' else '<'} سیگنال {float(candidate.get('rsi_signal', 0)):.2f}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
         f"وضعیت MACD یک‌ساعته: {candidate.get('macd_direction', '?')} (MACD {float(candidate.get('macd_value', 0)):.6g} / Signal {float(candidate.get('macd_signal', 0)):.6g})\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
@@ -728,7 +750,8 @@ async def handle_asset_callback(session, state, symbol):
         return
     snapshot = load_candidates()
     candidates = snapshot.get("candidates", [])
-    candidate = next((item for item in candidates if item.get("symbol") == symbol), None)
+    candidate = next((item for item in candidates
+                      if item.get("symbol") == symbol and rsi_position_matches_side(item)), None)
     if candidate is None:
         await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
         return
