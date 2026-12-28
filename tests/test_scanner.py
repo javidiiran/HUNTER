@@ -214,6 +214,60 @@ class CrossTests(unittest.TestCase):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
         self.assertIsNone(result)
 
+    def test_hourly_detection_accepts_macd_alignment_without_a_macd_cross(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
+            "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
+            "macd": [-1.0] * 400, "macd_sig": [-1.5] * 400,
+            "close": [99.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 40.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
+        self.assertIsNotNone(result)
+        self.assertEqual(result["side"], "BUY")
+        self.assertEqual(result["macd_direction"], "BUY")
+        self.assertNotIn("macd_cross", result)
+
+    def test_hourly_detection_rejects_opposite_macd_line_alignment(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
+            "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
+            "macd": [-2.0] * 400, "macd_sig": [-1.5] * 400,
+            "close": [99.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 40.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
+        self.assertIsNone(result)
+
+    def test_active_setup_migrates_legacy_macd_cross_without_resetting_smc_zone(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:rsi-time:macd-time",
+            "rsi_cross": "rsi-time", "macd_cross": "macd-time",
+            "setup_time": "2026-01-01T10:00:00+00:00",
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        detected = {
+            "side": "BUY", "rsi_cross": "rsi-time",
+            "setup_time": "2026-01-01T09:00:00+00:00",
+            "macd_value": -1.0, "macd_signal": -1.5,
+            "macd_direction": "BUY",
+        }
+        migrated = update_active_setups(state, detected, "PF_TEST", 100.0, 0.2, now=now)
+        self.assertEqual(migrated["identity"], "BUY:rsi-time")
+        self.assertEqual(migrated["setup_time"], detected["setup_time"])
+        self.assertEqual((migrated["zone_low"], migrated["zone_high"]), (99.0, 101.0))
+        self.assertNotIn("macd_cross", migrated)
+
     def test_asset_detail_uses_the_saved_top10_candidate(self):
         from scanner import format_candidate_detail
         snapshot = {
