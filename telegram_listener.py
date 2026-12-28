@@ -187,13 +187,16 @@ async def handle_update(session, update):
 
     action = str(callback.get("data") or "")
     notice = "گزارش ذخیره‌شده در حال ارسال است." if action in (
-        "report|top10", "report|filters", "report|signals", "report|clear"
+        "report|top10", "report|filters", "report|signals", "report|clear", "report|btc"
     ) else "جزئیات و نمودار ارز در حال آماده‌سازی است." if action.startswith("asset|") or action.startswith("chart|") else "درخواست دریافت شد."
     await telegram_api(session, "answerCallbackQuery", {
         "callback_query_id": callback["id"], "text": notice
     })
 
-    if action == "report|top10":
+    if action == "report|btc":
+        state = await read_repo_json(session, "state.json", {})
+        await scanner.send_btc_status(session, state)
+    elif action == "report|top10":
         snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
         symbols = [
             x.get("symbol") for x in snapshot.get("candidates", [])
