@@ -771,6 +771,56 @@ class CrossTests(unittest.TestCase):
 
 
 
+class StrictRsiAdmissionTests(unittest.TestCase):
+    def test_buy_and_sell_candidates_are_rejected_immediately_when_live_rsi_lines_reverse(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        for side, rsi, signal in (
+            ("BUY", 49.0, 50.0),
+            ("SELL", 51.0, 50.0),
+            ("BUY", 50.0, 50.0),
+            ("SELL", 50.0, 50.0),
+        ):
+            state = {"active_setups": {"PF_TEST": {
+                "side": side, "identity": f"{side}:existing",
+                "box_created_at": (now - pd.Timedelta(hours=1)).isoformat(),
+                "zone_low": 99.0, "zone_high": 101.0,
+            }}}
+            result = update_active_setups(
+                state, None, "PF_TEST", 100.0, 0.2 if side == "BUY" else -0.2,
+                rsi_value=rsi, rsi_signal=signal, require_rsi=True, now=now,
+            )
+            self.assertIsNone(result, (side, rsi, signal))
+            self.assertNotIn("PF_TEST", state["active_setups"])
+
+    def test_candidate_persistence_and_telegram_report_both_reject_reversed_rsi(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from scanner import save_candidates, load_candidates, format_candidate_report
+        rows = [
+            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50},
+            {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
+            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50},
+            {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
+        ]
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "top10.json"
+            with patch("scanner.CANDIDATES_FILE", path):
+                save_candidates(rows)
+                snapshot = load_candidates()
+            self.assertEqual(
+                [x["symbol"] for x in snapshot["candidates"]],
+                ["PF_GOOD_BUY", "PF_GOOD_SELL"],
+            )
+            report = format_candidate_report(snapshot)
+            self.assertIn("PF_GOOD_BUY", report)
+            self.assertIn("PF_GOOD_SELL", report)
+            self.assertNotIn("PF_BAD_BUY", report)
+            self.assertNotIn("PF_BAD_SELL", report)
+
+
 class OscillatorReportTests(unittest.TestCase):
     def test_indicator_snapshot_reports_rsi_and_macd_relative_to_signal_and_zero(self):
         from scanner import indicator_line_snapshot
