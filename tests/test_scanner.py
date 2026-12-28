@@ -648,18 +648,37 @@ class CrossTests(unittest.TestCase):
         invalid_sell.loc[index[11], "open"] = 13.0
         self.assertIsNone(build_price_zone(invalid_sell, "SELL"))
 
-    def test_15m_trigger_does_not_require_a_new_rsi_cross(self):
+    def test_15m_trigger_requires_histogram_shape_after_the_hourly_rsi_cross(self):
         from unittest.mock import patch
         from scanner import trigger_15m
         index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
         d = pd.DataFrame({
-            "rsi": [60.0] * 50, "rsi_sig": [50.0] * 50,
             "macd": [2.0] * 50, "macd_sig": [1.0] * 50,
-            "macd_hist": [1.0] * 50,
+            "macd_hist": [1.0] * 46 + [0.4, 0.1, 0.2, 0.5],
             "close": [102.0] * 50, "ema20": [100.0] * 50,
         }, index=index)
         with patch("scanner.indicators", return_value=d):
-            self.assertEqual(trigger_15m(pd.DataFrame({"close": [102.0] * 50}), "BUY"), index[-1].isoformat())
+            result = trigger_15m(
+                pd.DataFrame({"close": [102.0] * 50}), "BUY",
+                rsi_cross_time=index[-5].isoformat(),
+            )
+        self.assertEqual(result, index[-2].isoformat())
+
+    def test_15m_trigger_waits_for_four_closed_candles_after_rsi_cross(self):
+        from unittest.mock import patch
+        from scanner import trigger_15m
+        index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
+        d = pd.DataFrame({
+            "macd": [2.0] * 50, "macd_sig": [1.0] * 50,
+            "macd_hist": [1.0] * 46 + [0.4, 0.1, 0.2, 0.5],
+            "close": [102.0] * 50, "ema20": [100.0] * 50,
+        }, index=index)
+        with patch("scanner.indicators", return_value=d):
+            result = trigger_15m(
+                pd.DataFrame({"close": [102.0] * 50}), "BUY",
+                rsi_cross_time=index[-4].isoformat(),
+            )
+        self.assertIsNone(result)
 
     def test_flat_market_rsi_is_neutral(self):
         from scanner import indicators
@@ -1537,7 +1556,7 @@ class SmartEntryTriggerTests(unittest.TestCase):
         self.assertFalse(histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "SELL")[0])
         self.assertFalse(histogram_tip_shape([-0.4, -0.1, -0.2, -0.5], "BUY")[0])
 
-    def test_15m_trigger_can_reuse_a_recent_pre_cross_alignment(self):
+    def test_15m_macd_signal_alignment_cannot_bypass_histogram_shape(self):
         from scanner import trigger_15m
         from unittest.mock import patch
         index = pd.date_range("2026-01-01T00:00:00Z", periods=50, freq="15min")
@@ -1550,8 +1569,11 @@ class SmartEntryTriggerTests(unittest.TestCase):
         d.loc[index[-2], ["macd", "macd_sig", "macd_hist"]] = [0.4, 0.1, 0.3]
         d.loc[index[-1], ["macd", "macd_sig", "macd_hist"]] = [0.5, 0.1, 0.4]
         with patch("scanner.indicators", return_value=d):
-            result = trigger_15m(d, "BUY", now=pd.Timestamp("2026-01-02T00:00:00Z"))
-        self.assertEqual(result, index[-1].isoformat())
+            result = trigger_15m(
+                d, "BUY", now=pd.Timestamp("2026-01-02T00:00:00Z"),
+                rsi_cross_time=index[-5].isoformat(),
+            )
+        self.assertIsNone(result)
 
     def test_5m_trigger_ignores_the_unclosed_latest_candle(self):
         from scanner import trigger_5m
