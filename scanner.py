@@ -290,9 +290,21 @@ async def telegram(session, message, reply_markup=None):
     payload = {"chat_id": chat, "text": message}
     if reply_markup:
         payload["reply_markup"] = reply_markup
-    async with session.post(url, json=payload, timeout=20) as response:
-        response.raise_for_status()
-        return bool((await response.json()).get("ok"))
+    # Telegram can reset transient connections; never let a report outage stop Kraken scanning.
+    for attempt in range(1, 4):
+        try:
+            async with session.post(url, json=payload, timeout=20) as response:
+                response.raise_for_status()
+                result = await response.json()
+                if not result.get("ok"):
+                    logging.warning("Telegram rejected message: %s", result)
+                    return False
+                return True
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            logging.warning("Telegram send attempt %d/3 failed: %s", attempt, exc)
+            if attempt < 3:
+                await asyncio.sleep(attempt)
+    return False
 
 
 def load_state():
