@@ -71,14 +71,24 @@ class CrossTests(unittest.TestCase):
         }
         self.assertIsNone(update_active_setups(state, None, "PF_TEST", 100.0, -0.1))
 
-    def test_report_menu_has_three_requested_actions(self):
+    def test_persistent_report_keyboard_is_always_visible(self):
+        from scanner import persistent_report_keyboard
+        keyboard = persistent_report_keyboard()
+        self.assertTrue(keyboard["is_persistent"])
+        self.assertFalse(keyboard["one_time_keyboard"])
+        labels = [button["text"] for row in keyboard["keyboard"] for button in row]
+        self.assertIn("🏆 ده ارز برتر", labels)
+        self.assertIn("🗂 سیگنال‌های ذخیره‌شده", labels)
+        self.assertIn("🧹 پاک کردن سیگنال‌های ذخیره‌شده", labels)
+
+    def test_report_menu_keeps_chart_shortcuts_separate(self):
         from scanner import report_menu_keyboard
         keyboard = report_menu_keyboard(["PF_TEST"])
-        actions = [button["callback_data"] for row in keyboard["inline_keyboard"] for button in row]
-        self.assertIn("report|top10", actions)
-        self.assertIn("report|signals", actions)
-        self.assertIn("report|clear", actions)
-        self.assertIn("chart|PF_TEST", actions)
+        self.assertEqual(
+            keyboard["inline_keyboard"][0][0]["callback_data"],
+            "chart|PF_TEST",
+        )
+        self.assertIsNone(report_menu_keyboard())
 
     def test_saved_signal_keeps_original_tp_sl_and_deduplicates(self):
         from scanner import archive_signal, format_saved_signal
