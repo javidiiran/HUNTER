@@ -438,12 +438,14 @@ def format_candidate_report(snapshot):
         zone_text = (f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
                      if x.get("zone_low") is not None and x.get("zone_high") is not None
                      else "سطح SMC هنوز در دسترس نیست؛ مهلت اولیه ۳ساعته")
-        lines.append(f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
-                     f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
-                     f"قیمت زنده: {float(x['last_price']):.8g}" if x.get("last_price") is not None else "قیمت زنده: ناموجود"
-                     + f" | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\\n"
-                     f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}\n"
-                     f"اعتبار حریم SMC تا: {x.get('zone_valid_until', 'نامشخص')}")
+        live_price = f"{float(x['last_price']):.8g}" if x.get("last_price") is not None else "ناموجود"
+        lines.append(
+            f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
+            f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
+            f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}\n"
+            f"اعتبار حریم SMC تا: {x.get('zone_valid_until', 'نامشخص')}"
+        )
     if not candidates:
         lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
     return "\n".join(lines)
@@ -500,8 +502,8 @@ def format_candidate_detail(candidate, snapshot):
         f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
         f"شیب LogReg یک‌ساعته: {float(candidate.get('rank_score', 0)):.5f}%\n"
-        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\\n"
-        f"قیمت زنده بازار: {live_price}\\n"
+        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
+        f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
         f"تقاطع MACD: {candidate.get('macd_cross', '?')}\n"
@@ -575,7 +577,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             prior = state.setdefault("active_setups", {}).get(symbol)
             if prior and not str(prior.get("zone_source", "")).startswith("nexus_smc_1h"):
                 refreshed_zone = build_price_zone(
-                    closed, prior.get("side"), float(prior.get("lr_mid", current_price))
+                    closed, prior.get("side"), float(prior.get("lr_mid", float(closed.close.iloc[-1])))
                 )
                 for key in ("zone_low", "zone_high", "zone_level", "zone_created_at"):
                     prior.pop(key, None)
