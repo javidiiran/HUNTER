@@ -1334,6 +1334,76 @@ def format_candidate_report(snapshot):
     return "\n".join(lines)
 
 
+def elapsed_duration(timestamp, now=None):
+    if not timestamp: return 'نامشخص'
+    try:
+        event = pd.Timestamp(timestamp)
+        event = event.tz_localize('UTC') if event.tzinfo is None else event.tz_convert('UTC')
+        current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz='UTC')
+        current = current.tz_localize('UTC') if current.tzinfo is None else current.tz_convert('UTC')
+        seconds = max(0, int((current - event).total_seconds()))
+    except (TypeError, ValueError, OverflowError): return 'نامشخص'
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    return f'{hours} ساعت و {minutes} دقیقه' if hours else f'{minutes} دقیقه'
+
+def latest_rsi_cross_time(d):
+    if d is None or len(d) < 2 or not {'rsi', 'rsi_sig'}.issubset(d.columns): return None
+    diff = pd.to_numeric(d['rsi'], errors='coerce') - pd.to_numeric(d['rsi_sig'], errors='coerce')
+    signs = np.sign(diff.dropna())
+    if len(signs) < 2: return None
+    crossed = signs.ne(signs.shift(1)) & signs.shift(1).notna() & (signs != 0) & (signs.shift(1) != 0)
+    indexes = signs.index[crossed]
+    return indexes[-1].isoformat() if len(indexes) else None
+
+def build_btc_signal_context(d, technical_rating=None):
+    result = {'btc_rsi_direction': 'نامشخص', 'btc_rsi_cross_time': None,
+              'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {}}
+    if d is None or d.empty: return result
+    try:
+        rsi, signal = float(d['rsi'].iloc[-1]), float(d['rsi_sig'].iloc[-1])
+        if np.isfinite(rsi) and np.isfinite(signal) and rsi != signal:
+            result['btc_rsi_direction'] = 'صعودی' if rsi > signal else 'نزولی'
+    except (KeyError, TypeError, ValueError): pass
+    result['btc_rsi_cross_time'] = latest_rsi_cross_time(d)
+    return result
+
+def format_signal_message(entry, btc_context=None, now=None):
+    btc = btc_context or {}
+    side = entry.get('side')
+    side_label = 'BUY' if side == 'BUY' else 'SELL'
+    side_emoji = '🟢' if side == 'BUY' else '🔴'
+    ratings = entry.get('technical_ratings_all') or {}
+    rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
+    btc_ratings = btc.get('btc_technical_ratings_all') or {}
+    btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
+    zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
+                 if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
+    return (
+        f'{side_emoji} سیگنال خودکار\n'
+        f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
+        f'قیمت ورود: {float(entry["price"]):.8g}\n'
+        f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
+        f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
+        f'اهرم محاسباتی: {float(entry["leverage"]):.2f}x (زیان مارجین در استاپ ≈ 30%)\n'
+        f'حد سود تخمینی 24h: {float(entry["tp_24h"]):.8g}\n'
+        f'نسبت سود به زیان: 1:{float(entry["risk_reward"]):.2f}\n'
+        f'شیب علامت‌دار محور میانی LogReg یک‌ساعته: {float(entry["logreg_slope_pct"]):+.5f}%\n'
+        f'باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n'
+        f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
+        f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
+        f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
+        f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
+        f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
+        f'زمان تهران: {tehran_now()}\n'
+        f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
+        f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
+        f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
+        f'وضعیت بیت‌کوین 1h: {btc.get("btc_rsi_direction", "نامشخص")} | مدت از آخرین تقاطع RSI: {elapsed_duration(btc.get("btc_rsi_cross_time"), now)}\n'
+        f'Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}\n'
+        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.'
+    )
+
 def signal_already_sent(state, symbol, key):
     """Deduplicate against both the latest per-symbol key and the full archive."""
     if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
@@ -1877,7 +1947,15 @@ async def main():
             logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
             ratings = await fetch_technical_ratings(session, symbols)
             rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
-            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))
+            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))            btc_hourly = None
+            try:
+                btc_frame = await candles(session, 'PF_XBTUSD', '1h', LOOKBACK + 35)
+                btc_closed = closed_candles(btc_frame, 3600)
+                btc_data = indicators(btc_closed) if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
+                btc_hourly = build_btc_signal_context(btc_data, ratings.get('PF_XBTUSD', {}))
+            except Exception as exc:
+                logging.warning('BTC 1h signal context unavailable: %s', exc)
+                btc_hourly = build_btc_signal_context(None, ratings.get('PF_XBTUSD', {}))
             state["filter_diagnostics"] = {}
             hourly = await asyncio.gather(*(
                 scan_hourly_symbol(session, sem, s, state, market_prices, ratings) for s in symbols
@@ -1927,37 +2005,7 @@ async def main():
                 key = f"{entry['symbol']}:{entry['side']}:{entry['hour_candle']}"
                 if signal_already_sent(state, entry["symbol"], key):
                     continue
-                label = "🟢 BUY" if entry["side"] == "BUY" else "🔴 SELL"
-                zone_text = (
-                    f"{entry['zone_low']:.8g} تا {entry['zone_high']:.8g}"
-                    if entry.get("zone_low") is not None and entry.get("zone_high") is not None
-                    else "باکس حمایت/مقاومت در دسترس نیست"
-                )
-                rating_text = " | ".join(
-                    f"{tf} {technical_rating_dot((entry.get('technical_ratings_all') or {}).get(tf))}"
-                    for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-                )
-                message = (
-                    f"{label} | {entry['symbol']}\n"
-                    f"قیمت ورود: {entry['price']:.8g}\n"
-                    f"حد ضرر: {entry['stop_loss']:.8g}\n"
-                    f"فاصله استاپ: {entry['stop_distance_pct']:.3f}%\n"
-                    f"اهرم محاسباتی: {entry['leverage']:.2f}x (زیان مارجین در استاپ ≈ 30%)\n"
-                    f"حد سود تخمینی 24h: {entry['tp_24h']:.8g}\n"
-                    f"نسبت سود به زیان: 1:{entry['risk_reward']:.2f}\n"
-                    f"شیب علامت‌دار محور میانی LogReg یک‌ساعته: {entry['logreg_slope_pct']:+.5f}%\n"
-                    f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
-                    f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
-                    f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
-                    f"تقاطع RSI 1h: قیمت کندل تقاطع {entry['rsi_cross_price']:.8g} | محور همان کندل {entry['rsi_cross_lr_mid']:.8g} | {entry['rsi_cross_axis_position']}\n"
-                    f"موقعیت MACD 1h: شیب هیستوگرام {entry.get('macd_hist_slope', float('nan')):+.6g}؛ {macd_position_description(entry)}\n"
-                    f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\n"
-                    f"Technical Rating: {rating_text}\n"
-                    f"تریگر 15m: {entry['trigger_15m']}\n"
-                    f"تریگر 5m: {entry['trigger_5m']}\n"
-                    f"زمان تهران: {tehran_now()}\n"
-                    "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است."
-                )
+                message = format_signal_message(entry, btc_hourly)
                 logging.info(message.replace("\n", " | "))
                 delivered = await telegram(session, message, report_menu_keyboard([x.get("symbol") for x in candidates if x.get("symbol")]))
                 if delivered:
