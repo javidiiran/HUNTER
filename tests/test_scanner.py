@@ -334,5 +334,22 @@ class CrossTests(unittest.TestCase):
         self.assertIsNone(setup["last_price"])
 
 
+    def test_ranked_candidates_receive_stable_display_ranks(self):
+        from scanner import rank_candidates
+        rows = [
+            {"symbol": "PF_A", "side": "BUY", "rank_score": 0.4},
+            {"symbol": "PF_B", "side": "SELL", "rank_score": 0.9},
+        ]
+        ranked = rank_candidates(rows)
+        self.assertEqual([x["rank"] for x in ranked], [1, 2])
+
+    def test_signal_dedup_checks_full_saved_history(self):
+        from scanner import signal_already_sent
+        key = "PF_TEST:BUY:2026-01-01T10:00:00+00:00"
+        state = {"saved_signals": [{"signal_key": key}]}
+        self.assertTrue(signal_already_sent(state, "PF_TEST", key))
+        self.assertFalse(signal_already_sent(state, "PF_TEST", key + ":new"))
+
+
 if __name__ == "__main__":
     unittest.main()
