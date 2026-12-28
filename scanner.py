@@ -323,6 +323,16 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             setups[symbol] = old
     if not old:
         return None
+    # Invalidate a stored setup as soon as the signed 1h LogReg slope reverses.
+    try:
+        signed_slope = float(current_slope)
+    except (TypeError, ValueError):
+        signed_slope = float("nan")
+    if (not np.isfinite(signed_slope)
+            or (old.get("side") == "BUY" and signed_slope <= 0)
+            or (old.get("side") == "SELL" and signed_slope >= 0)):
+        setups.pop(symbol, None)
+        return None
     if not old.get("setup_time"):
         old["setup_time"] = old.get("hour_candle") or (now or pd.Timestamp.now(tz="UTC")).isoformat()
     if not old.get("box_created_at"):
@@ -377,6 +387,10 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     old["eligible"] = age < 34.0 and low is not None and high is not None
     old["zone_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=34)).isoformat()
     old["signal_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=24)).isoformat()
+    # Retain the setup outside the fixed box, but publish it only on a live touch.
+    # Returning inside later re-enables it without creating a new box.
+    if not old["in_zone"]:
+        return None
     return old
 
 
@@ -830,8 +844,8 @@ def format_candidate_report(snapshot):
         lines.append(
             f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {float(x.get('average_score', 0)):.1f}/100\n"
             f"نزدیکی به {'کف' if x.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(x.get('proximity_score', 0)):.1f}/100 (فاصله {float(x.get('distance_from_24h_extreme_pct', x.get('distance_from_day_low_pct', 0))):.3f}%) | امتیاز شیب: {float(x.get('slope_score', 0)):.1f}/100\n"
-            f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب جهت‌دار: {float(x.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}%)\n"
-            f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
+            f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب LogReg علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}% | قدرت شیب هم‌جهت: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | وضعیت قیمت: {'داخل باکس' if x.get('in_zone') else 'خارج از باکس'}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
