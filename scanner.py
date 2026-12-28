@@ -562,7 +562,10 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             macd_hist_slope = float(macd_hist_slope)
         except (TypeError, ValueError):
             return None
-        if not np.isfinite(macd_hist_slope) or macd_hist_slope == 0:
+        if not np.isfinite(macd_hist_slope):
+            return None
+        if macd_hist_slope == 0:
+            setups.pop(symbol, None)
             return None
         macd_aligned = macd_hist_slope > 0 if side == "BUY" else macd_hist_slope < 0 if side == "SELL" else False
         if not macd_aligned:
