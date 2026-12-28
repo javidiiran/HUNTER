@@ -1059,3 +1059,65 @@ class OscillatorAlignmentTests(unittest.TestCase):
         result = indicators(frame)
         self.assertTrue(result["rsi"].isna().all())
         self.assertTrue(result["rsi_sig"].isna().all())
+
+
+class HourlyFilterDiagnosticsTests(unittest.TestCase):
+    def _frame(self, slope=0.2):
+        index = pd.date_range("2026-01-01", periods=5, freq="h", tz="UTC")
+        return pd.DataFrame({
+            "lr_mid": [100.0] * 5, "lr_slope_pct": [slope] * 5,
+            "close": [99.0 if slope > 0 else 101.0] * 5,
+            "rsi": [30.0, 30.0, 30.0, 30.0, 40.0 if slope > 0 else 20.0],
+            "rsi_sig": [35.0] * 5,
+            "macd": [-2.0, -2.0, -2.0, -2.0, -1.0 if slope > 0 else -3.0],
+            "macd_sig": [-1.5] * 5,
+        }, index=index)
+
+    def test_buy_diagnostic_counts_direction_position_cross_and_macd(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame(0.2)
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["side"], "BUY")
+        self.assertEqual(result["rsi_position"], "aligned")
+        self.assertEqual(result["rsi_cross"], "formed")
+        self.assertEqual(result["macd_position"], "aligned")
+
+    def test_sell_diagnostic_is_symmetric(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame(-0.2)
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["side"], "SELL")
+        self.assertEqual(result["rsi_position"], "aligned")
+        self.assertEqual(result["rsi_cross"], "formed")
+        self.assertEqual(result["macd_position"], "aligned")
+
+    def test_latest_missing_rsi_or_macd_is_unknown_not_backfilled_from_previous_candle(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame(0.2)
+        d.iloc[-1, d.columns.get_loc("rsi")] = float("nan")
+        d.iloc[-1, d.columns.get_loc("macd")] = float("nan")
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["rsi_position"], "unknown")
+        self.assertEqual(result["macd_position"], "unknown")
+
+    def test_missing_rsi_in_cross_window_is_reported_unknown(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame(0.2)
+        d.iloc[-2, d.columns.get_loc("rsi")] = float("nan")
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["rsi_cross"], "unknown")
+
+    def test_summary_separates_buy_and_sell_filter_counts(self):
+        from scanner import summarize_filter_diagnostics
+        rows = {
+            "A": {"side": "BUY", "rsi_position": "aligned", "rsi_cross": "formed", "macd_position": "aligned"},
+            "B": {"side": "BUY", "rsi_position": "unknown", "rsi_cross": "unknown", "macd_position": "unknown"},
+            "C": {"side": "SELL", "rsi_position": "opposed", "rsi_cross": "not_formed", "macd_position": "aligned"},
+        }
+        summary = summarize_filter_diagnostics(rows)
+        self.assertEqual(summary["BUY"]["logreg_direction"], 2)
+        self.assertEqual(summary["BUY"]["rsi_position_aligned"], 1)
+        self.assertEqual(summary["BUY"]["rsi_position_unknown"], 1)
+        self.assertEqual(summary["BUY"]["macd_unknown"], 1)
+        self.assertEqual(summary["SELL"]["logreg_direction"], 1)
+        self.assertEqual(summary["SELL"]["rsi_cross_not_formed"], 1)
