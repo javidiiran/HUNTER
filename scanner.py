@@ -1426,8 +1426,8 @@ async def check_entry(session, sem, candidate):
                 return None
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
-                "rank_score": candidate["rank_score"], "price": entry,
-                **signal_indicators,
+                "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
+                "price": entry, **signal_indicators,
                 "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_10m": t10,
                 "rsi_cross": candidate.get("rsi_cross"),
                 "rsi_cross_price": candidate.get("rsi_cross_price"),
@@ -1631,7 +1631,7 @@ async def main():
                     f"اهرم محاسباتی: {entry['leverage']:.2f}x (زیان مارجین در استاپ ≈ 30%)\n"
                     f"حد سود تخمینی 24h: {entry['tp_24h']:.8g}\n"
                     f"نسبت سود به زیان: 1:{entry['risk_reward']:.2f}\n"
-                    f"شیب LogReg یک‌ساعته: {entry['rank_score']:.5f}%\n"
+                    f"شیب علامت‌دار محور میانی LogReg یک‌ساعته: {entry['logreg_slope_pct']:+.5f}%\n"
                     f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
                     f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
