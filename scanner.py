@@ -408,8 +408,8 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     old["eligible"] = age < 34.0 and low is not None and high is not None
     old["zone_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=34)).isoformat()
     old["signal_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=24)).isoformat()
-    # Retain the setup outside the fixed box, but publish it only on a live touch.
-    # Returning inside later re-enables it without creating a new box.
+    # Retain the setup outside the fixed box; require_macd is enabled by the live
+    # scanner, so only a live touch is published and a later return re-enables it.
     if require_macd and not old["in_zone"]:
         return None
     return old
