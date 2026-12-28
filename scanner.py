@@ -871,6 +871,7 @@ def format_candidate_report(snapshot):
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
             f"RSI/Signal لحظه تقاطع: {_display_number(x.get('rsi_cross_rsi'), 2)} / {_display_number(x.get('rsi_cross_signal'), 2)}\n"
+            f"تقاطع MACD: {x.get('macd_cross', '?')} | MACD/Signal لحظه تقاطع: {_display_number(x.get('macd_cross_value'), 6)} / {_display_number(x.get('macd_cross_signal'), 6)} ({x.get('macd_cross_zero_position', 'نامشخص')})\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
