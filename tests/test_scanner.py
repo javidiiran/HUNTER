@@ -743,11 +743,11 @@ class CrossTests(unittest.TestCase):
         snapshot = {
             "updated_at_tehran": "2026-12-28 12:00:00",
             "candidates": [
-                {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 56, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2},
+                {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 56, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": True},
                 {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
                 {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
                 {"symbol": "PF_MISSING", "side": "SELL"},
-                {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 44, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2},
+                {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 44, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2, "in_zone": True},
             ],
         }
         with TemporaryDirectory() as directory:
