@@ -118,6 +118,7 @@ class CrossTests(unittest.TestCase):
 
     def test_active_box_survives_temporary_exit_and_allows_reentry(self):
         from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {}
         setup = {
             "side": "BUY", "rank_score": 1.0,
@@ -125,11 +126,11 @@ class CrossTests(unittest.TestCase):
             "zone_created_at": "2026-01-01T10:00:00+00:00",
             "zone_low": 99.0, "zone_high": 101.0, "zone_source": "last_10x1h_support",
         }
-        first = update_active_setups(state, setup, "PF_TEST", 100.0, 1.0)
+        first = update_active_setups(state, setup, "PF_TEST", 100.0, 1.0, now=now)
         self.assertTrue(first["in_zone"])
-        outside = update_active_setups(state, None, "PF_TEST", 102.0, 1.0)
+        outside = update_active_setups(state, None, "PF_TEST", 102.0, 1.0, now=now)
         self.assertFalse(outside["in_zone"])
-        returned = update_active_setups(state, None, "PF_TEST", 100.5, 1.0)
+        returned = update_active_setups(state, None, "PF_TEST", 100.5, 1.0, now=now)
         self.assertTrue(returned["in_zone"])
         self.assertEqual(returned["zone_low"], 99.0)
         self.assertEqual(returned["zone_high"], 101.0)
