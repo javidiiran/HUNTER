@@ -615,6 +615,14 @@ class CrossTests(unittest.TestCase):
         image = Image.open(BytesIO(png))
         self.assertEqual(image.size, (1200, 1340))
         self.assertEqual(image.format, "PNG")
+        from charts import zone_horizontal_bounds
+        from datetime import timedelta
+        start = datetime(2026, 12, 28, 0, tzinfo=timezone.utc)
+        visible = [{"time": int((start + timedelta(hours=i)).timestamp() * 1000)}
+                   for i in range(120)]
+        bounds = zone_horizontal_bounds(visible, 60, 1162, {"created_at": start.isoformat()})
+        # The box's right edge is exactly its 34h expiry, not the chart's 120h edge.
+        self.assertEqual(bounds[1], int(60 + 34 / 120 * (1162 - 60)))
 
     def test_buy_and_sell_boxes_use_extreme_candle_from_last_ten_closed_1h_candles(self):
         from scanner import build_price_zone
