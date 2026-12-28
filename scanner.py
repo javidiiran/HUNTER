@@ -2414,9 +2414,14 @@ async def main():
             entries = await asyncio.gather(
                 *(check_entry(session, sem, c, market_prices) for c in signal_pool)
             )
+            daily_top10_symbols = {
+                item.get("symbol") for item in candidates if item.get("symbol")
+            }
             for entry in entries:
                 if not entry:
                     continue
+                # Preserve the daily Top-10 marker in the archived report metadata.
+                entry["daily_top10"] = entry.get("symbol") in daily_top10_symbols
                 setup_identity = entry.get("setup_time") or entry.get("rsi_cross") or entry["hour_candle"]
                 key = f"{entry['symbol']}:{entry['side']}:{setup_identity}"
                 if signal_already_sent(
