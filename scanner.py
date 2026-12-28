@@ -802,32 +802,28 @@ def histogram_tip_shape(histogram, side, window=4):
     return bool(valid), (pivot + 1 if pivot is not None else len(values) - 1) if valid else None
 
 
-def trigger_15m(frame, side, now=None):
-    """Inspect the latest four closed 15m candles; preserve a still-valid pre-RSI-cross trigger."""
-    if frame is None or len(frame) < 40 or side not in ("BUY", "SELL"):
+def trigger_15m(frame, side, now=None, rsi_cross_time=None):
+    """Require a fresh histogram valley/peak in four closed 15m candles after the 1h RSI cross."""
+    if frame is None or len(frame) < 40 or side not in ("BUY", "SELL") or not rsi_cross_time:
         return None
     frame = closed_candles(frame, 15 * 60, now)
     if frame is None or len(frame) < 40:
         return None
-    d = indicators(frame).dropna(subset=["macd_sig", "ema20", "macd_hist"])
+    try:
+        cross_time = pd.Timestamp(rsi_cross_time)
+        cross_time = cross_time.tz_localize("UTC") if cross_time.tzinfo is None else cross_time.tz_convert("UTC")
+    except (TypeError, ValueError):
+        return None
+    d = indicators(frame).dropna(subset=["ema20", "macd_hist"])
+    d = d[d.index > cross_time]
     if len(d) < 4:
         return None
-    recent, latest = d.iloc[-4:], d.iloc[-1]
-    if side == "BUY":
-        aligned = recent[(recent.macd > recent.macd_sig) & (recent.close > recent.ema20)]
-        price_aligned = latest.close > latest.ema20
-    else:
-        aligned = recent[(recent.macd < recent.macd_sig) & (recent.close < recent.ema20)]
-        price_aligned = latest.close < latest.ema20
+    recent = d.iloc[-4:]
+    latest = recent.iloc[-1]
+    price_aligned = latest.close > latest.ema20 if side == "BUY" else latest.close < latest.ema20
     shape_ok, confirmation = histogram_tip_shape(recent.macd_hist.to_numpy(), side, 4)
-    if len(aligned) and price_aligned:
-        event_time = aligned.index[-1]
-        event_hist = float(d.loc[event_time, "macd_hist"])
-        current_hist = float(latest.macd_hist)
-        if current_hist >= event_hist if side == "BUY" else current_hist <= event_hist:
-            return event_time.isoformat()
     if shape_ok and price_aligned:
-        return d.index[len(d) - 4 + int(confirmation)].isoformat()
+        return recent.index[int(confirmation)].isoformat()
     return None
 
 
@@ -909,7 +905,7 @@ async def refresh_candidate_triggers(session, sem, candidates):
                 now = pd.Timestamp.now(tz="UTC")
                 frame15 = closed_candles(frame15, 15 * 60, now)
                 frame5 = closed_candles(frame5, 5 * 60, now)
-                t15, t5 = trigger_15m(frame15, side), trigger_5m(frame5, side)
+                t15, t5 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross")), trigger_5m(frame5, side)
                 candidate.update({"trigger_15m": t15, "trigger_5m": t5,
                                   "trigger_15m_pass": bool(t15), "trigger_5m_pass": bool(t5)})
             except Exception as exc:
@@ -2090,7 +2086,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                     trigger_now = pd.Timestamp.now(tz="UTC")
                     frame15 = closed_candles(frame15, 15 * 60, trigger_now)
                     frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side")) or not trigger_5m(frame5, setup.get("side")):
+                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
                         return None
                 except Exception as exc:
                     logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
@@ -2248,7 +2244,7 @@ async def check_entry(session, sem, candidate, market_prices=None):
             ):
                 logging.info("%s %s entry rejected: 1h LogReg slope no longer aligned", symbol, side)
                 return None
-            t15 = trigger_15m(frame15, side)
+            t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
             if not t15:
                 return None
             t5 = trigger_5m(frame5, side)
