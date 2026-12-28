@@ -1017,34 +1017,62 @@ class OscillatorAlignmentTests(unittest.TestCase):
         self.assertEqual(result["box_created_at"], original_box_time)
         self.assertEqual((result["zone_low"], result["zone_high"]), (99.0, 101.0))
 
-    def test_active_setup_is_removed_when_live_macd_reverses_or_equals_but_preserved_when_missing(self):
+    def test_active_setup_requires_histogram_and_macd_lines_to_reverse_before_removal(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-12-28T10:00:00Z")
         detected = {"side": "BUY", "rsi_cross": "2026-12-28T09:00:00Z",
                     "setup_time": "2026-12-28T09:00:00Z",
                     "zone_low": 99.0, "zone_high": 101.0}
-        for macd_hist_slope in ((-0.1), (0.0)):
+        # Histogram weakening alone, or a flat histogram, preserves the setup.
+        for hist_slope, macd_value, macd_signal in (
+            (-0.1, 0.8, 0.5), (0.0, 0.8, 0.5),
+        ):
             state = {"active_setups": {}}
             result = update_active_setups(
                 state, detected, "PF_TEST", 100.0, 0.1,
                 rsi_value=60.0, rsi_signal=50.0,
-                macd_hist_slope=macd_hist_slope,
+                macd_value=macd_value, macd_signal=macd_signal,
+                macd_hist_slope=hist_slope,
                 now=now, require_rsi=True, require_macd=True,
             )
-            self.assertIsNone(result)
-            self.assertNotIn("PF_TEST", state["active_setups"])
+            self.assertIsNotNone(result)
+            self.assertIn("PF_TEST", state["active_setups"])
 
+        # A real bearish MACD line reversal plus bearish histogram slope removes BUY.
+        state = {"active_setups": {}}
+        result = update_active_setups(
+            state, detected, "PF_TEST", 100.0, 0.1,
+            rsi_value=60.0, rsi_signal=50.0,
+            macd_value=0.4, macd_signal=0.5, macd_hist_slope=-0.1,
+            now=now, require_rsi=True, require_macd=True,
+        )
+        self.assertIsNone(result)
+        self.assertNotIn("PF_TEST", state["active_setups"])
+
+        # SELL behavior is symmetric.
+        detected_sell = {**detected, "side": "SELL"}
+        state = {"active_setups": {}}
+        result = update_active_setups(
+            state, detected_sell, "PF_TEST", 100.0, -0.1,
+            rsi_value=40.0, rsi_signal=50.0,
+            macd_value=-0.4, macd_signal=-0.5, macd_hist_slope=0.1,
+            now=now, require_rsi=True, require_macd=True,
+        )
+        self.assertIsNone(result)
+        self.assertNotIn("PF_TEST", state["active_setups"])
+
+        # Missing MACD data remains a temporary gap, not a deletion.
         state = {"active_setups": {}}
         update_active_setups(
             state, detected, "PF_TEST", 100.0, 0.1,
             rsi_value=60.0, rsi_signal=50.0,
-            macd_hist_slope=0.1,
+            macd_value=0.8, macd_signal=0.5, macd_hist_slope=0.1,
             now=now, require_rsi=True, require_macd=True,
         )
         result = update_active_setups(
             state, None, "PF_TEST", 100.0, 0.1,
             rsi_value=60.0, rsi_signal=50.0,
-            macd_hist_slope=None,
+            macd_value=None, macd_signal=None, macd_hist_slope=None,
             now=now, require_rsi=True, require_macd=True,
         )
         self.assertIsNone(result)
