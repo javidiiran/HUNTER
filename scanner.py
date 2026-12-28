@@ -326,9 +326,7 @@ def _percentile_scores(values, higher_is_better):
         while end < count and values[order[end]] == value:
             end += 1
         average_rank = (position + end - 1) / 2.0
-        score = 100.0 * average_rank / (count - 1)
-        if not higher_is_better:
-            score = 100.0 - score
+        score = 100.0 - 100.0 * average_rank / (count - 1)
         for offset in range(position, end):
             scores[order[offset]] = score
         position = end
