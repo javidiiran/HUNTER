@@ -1615,6 +1615,15 @@ def build_btc_signal_context(d, technical_rating=None):
         'btc_lr_mid': None,
         'btc_lr_slope_pct': None,
         'btc_lr_slope_direction': 'نامشخص',
+        'btc_last_close': None,
+        'btc_last_close_lr_mid': None,
+        'btc_last_close_axis_position': 'نامشخص',
+        'btc_macd_value': None,
+        'btc_macd_signal': None,
+        'btc_macd_relation': 'نامشخص',
+        'btc_macd_hist': None,
+        'btc_macd_hist_slope': None,
+        'btc_macd_zero_position': 'نامشخص',
         'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {},
     }
     if d is None or d.empty:
@@ -1645,6 +1654,41 @@ def build_btc_signal_context(d, technical_rating=None):
                 else 'منفی و رو به پایین' if slope < 0
                 else 'تقریباً افقی'
             )
+    except (KeyError, TypeError, ValueError):
+        pass
+    # Latest closed 1h candle position versus the current LogReg midline.
+    try:
+        last_close, last_mid = float(latest['close']), float(latest['lr_mid'])
+        if np.isfinite(last_close) and np.isfinite(last_mid):
+            result['btc_last_close'] = last_close
+            result['btc_last_close_lr_mid'] = last_mid
+            result['btc_last_close_axis_position'] = (
+                'بالاتر از خط میانی' if last_close > last_mid
+                else 'پایین‌تر از خط میانی' if last_close < last_mid
+                else 'روی خط میانی'
+            )
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
+        macd_value, macd_signal = float(latest['macd']), float(latest['macd_sig'])
+        hist = float(latest['macd_hist'])
+        previous_hist = float(d['macd_hist'].iloc[-2]) if len(d) >= 2 else float('nan')
+        if all(np.isfinite(v) for v in (macd_value, macd_signal, hist)):
+            result.update({
+                'btc_macd_value': macd_value,
+                'btc_macd_signal': macd_signal,
+                'btc_macd_relation': (
+                    'MACD بالاتر از Signal' if macd_value > macd_signal
+                    else 'MACD پایین‌تر از Signal' if macd_value < macd_signal
+                    else 'MACD برابر Signal'
+                ),
+                'btc_macd_hist': hist,
+                'btc_macd_zero_position': (
+                    'مثبت' if hist > 0 else 'منفی' if hist < 0 else 'صفر'
+                ),
+            })
+            if np.isfinite(previous_hist):
+                result['btc_macd_hist_slope'] = hist - previous_hist
     except (KeyError, TypeError, ValueError):
         pass
     cross_index = latest_rsi_cross_index(d)
@@ -1682,7 +1726,16 @@ def format_btc_signal_context(btc, now=None):
         f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
         f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\n"
         f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\n"
-        f"شیب محور میانی LogReg: {slope_text}"
+        f"موقعیت آخرین کندل بسته‌شده 1h: قیمت {_display_number(btc.get('btc_last_close'), 8)} در برابر خط میانی LogReg {_display_number(btc.get('btc_last_close_lr_mid'), 8)}؛ {btc.get('btc_last_close_axis_position', 'نامشخص')}\n"
+        f"شیب محور میانی LogReg: {slope_text}\n"
+        f"━━ MACD بیت‌کوین | 1h ━━\n"
+        f"MACD: {_display_number(btc.get('btc_macd_value'), 8)} | Signal: {_display_number(btc.get('btc_macd_signal'), 8)}؛ {btc.get('btc_macd_relation', 'نامشخص')}\n"
+        f"هیستوگرام: {_display_number(btc.get('btc_macd_hist'), 8)} ({btc.get('btc_macd_zero_position', 'نامشخص')})"
+        + (
+            f" | تغییر نسبت به کندل قبل: {float(btc['btc_macd_hist_slope']):+.8g}"
+            if isinstance(btc.get('btc_macd_hist_slope'), (int, float))
+            and np.isfinite(float(btc['btc_macd_hist_slope'])) else ""
+        )
     )
 
 async def send_btc_status(session, state=None):
