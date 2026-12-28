@@ -697,9 +697,8 @@ async def main():
         symbols = await instruments(session)
         logging.info("Loaded %d active PF futures contracts", len(symbols))
         state = load_state()
-        # Remove any legacy persistent ReplyKeyboard, then publish the current inline controls.
-        await telegram(session, "منوی قدیمی ربات غیرفعال شد.", {"remove_keyboard": True})
-        await telegram(session, "کنترل‌های ربات فقط زیر آخرین پیام نمایش داده می‌شوند.")
+        # Telegram polling is owned by the independent long-poll listener workflow.
+        # The scanner only publishes snapshots and signal reports; it never competes for getUpdates.
         sem = asyncio.Semaphore(WORKERS)
         cycle = 0
         while time.monotonic() < deadline:
@@ -763,7 +762,6 @@ async def main():
                 if delivered:
                     archive_signal(state, entry, key)
                     state[entry["symbol"]] = key
-            await process_telegram_callbacks(session, state)
             save_state(state)
             remaining = deadline - time.monotonic()
             if remaining > 0:
