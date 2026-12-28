@@ -1,0 +1,1 @@
+aiohttp==3.11.11\nnumpy==2.2.1\npandas==2.2.3\n
