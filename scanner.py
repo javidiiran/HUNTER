@@ -334,19 +334,28 @@ def _percentile_scores(values, higher_is_better):
 
 
 def rank_candidates(items, limit=TOP_N):
-    """Equal-weight ranking: proximity to prior-24h low and directional LogReg slope."""
-    valid = [
-        x for x in items
-        if x
-        and float(x.get("rank_score", 0) or 0) > 0
-        and x.get("distance_from_day_low_pct") is not None
-        and np.isfinite(float(x["distance_from_day_low_pct"]))
-        and float(x["distance_from_day_low_pct"]) >= 0
-    ]
+    """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
+    valid = []
+    for item in items:
+        if not item:
+            continue
+        distance = item.get("distance_from_24h_extreme_pct")
+        if distance is None:
+            # Backward compatibility for existing BUY-only snapshots/tests.
+            distance = item.get("distance_from_day_low_pct")
+        try:
+            distance = float(distance)
+            slope_strength = float(item.get("rank_score", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if not np.isfinite(distance) or distance < 0 or not np.isfinite(slope_strength) or slope_strength <= 0:
+            continue
+        item["distance_from_24h_extreme_pct"] = distance
+        valid.append(item)
     if not valid:
         return []
     proximity_scores = _percentile_scores(
-        [float(x["distance_from_day_low_pct"]) for x in valid],
+        [float(x["distance_from_24h_extreme_pct"]) for x in valid],
         higher_is_better=False,
     )
     slope_scores = _percentile_scores(
@@ -357,7 +366,6 @@ def rank_candidates(items, limit=TOP_N):
         item["proximity_score"] = proximity
         item["slope_score"] = slope
         item["average_score"] = (proximity + slope) / 2.0
-    # The arithmetic mean is the sole ranking key; exact ties keep scan order.
     ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
     for rank, item in enumerate(ranked, 1):
         item["rank"] = rank
@@ -603,8 +611,8 @@ def format_candidate_report(snapshot):
         live_price = f"{float(x['last_price']):.8g}" if x.get("last_price") is not None else "ناموجود"
         lines.append(
             f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {float(x.get('average_score', 0)):.1f}/100\n"
-            f"نزدیکی به کف ۲۴ساعت: {float(x.get('proximity_score', 0)):.1f}/100 (فاصله {float(x.get('distance_from_day_low_pct', 0)):.3f}%) | امتیاز شیب: {float(x.get('slope_score', 0)):.1f}/100\n"
-            f"کف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} | شیب LogReg: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"نزدیکی به {'کف' if side == 'BUY' else 'سقف'} ۲۴ساعت: {float(x.get('proximity_score', 0)):.1f}/100 (فاصله {float(x.get('distance_from_24h_extreme_pct', x.get('distance_from_day_low_pct', 0))):.3f}%) | امتیاز شیب: {float(x.get('slope_score', 0)):.1f}/100\n"
+            f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب جهت‌دار: {float(x.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}%)\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
@@ -677,9 +685,9 @@ def format_candidate_detail(candidate, snapshot):
         f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
         f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
-        f"امتیاز نزدیکی به کف ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله از کف: {float(candidate.get('distance_from_day_low_pct', 0)):.3f}%\n"
-        f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | شیب: {float(candidate.get('rank_score', 0)):.5f}%\n"
-        f"کف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g}\n"
+        f"امتیاز نزدیکی به {'کف' if side == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
+        f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | قدرت شیب جهت‌دار: {float(candidate.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(candidate.get('logreg_slope_pct', 0)):.5f}%)\n"
+        f"کف/سقف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g} / {float(candidate.get('day_high_24h', 0)):.8g}\n"
         f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
         f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
@@ -762,19 +770,34 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             setup = update_active_setups(state, detected, symbol, current_price, current_slope)
             if not setup or not setup.get("eligible"):
                 return None
-            # Distance is measured from the lowest LOW of the last 24 CLOSED 1h candles.
+            # Compare BUYs with the 24h low and SELLs with the 24h high,
+            # using the last 24 CLOSED 1h candles and the live market price.
             day_window = closed.iloc[-24:]
             day_low = float(day_window.low.astype(float).min())
-            if current_price is None or not np.isfinite(float(current_price)) or float(current_price) <= 0 or day_low <= 0:
+            day_high = float(day_window.high.astype(float).max())
+            if (current_price is None or not np.isfinite(float(current_price))
+                    or float(current_price) <= 0 or day_low <= 0 or day_high <= 0):
                 return None
-            # Re-score the live directional slope on every scan, not the stale slope at RSI-cross time.
-            directional_slope = current_slope if setup.get("side") == "BUY" else -current_slope
+            side = setup.get("side")
+            # Convert signed LogReg slope into directional strength: positive BUY
+            # slope, or increasingly negative SELL slope, earns a higher score.
+            directional_slope = current_slope if side == "BUY" else -current_slope
             if not np.isfinite(directional_slope) or directional_slope <= 0:
                 return None
             setup["rank_score"] = float(directional_slope)
-            distance_from_day_low_pct = max(0.0, (float(current_price) - day_low) / day_low * 100.0)
+            setup["logreg_slope_pct"] = float(current_slope)
+            reference_24h = day_low if side == "BUY" else day_high
+            distance_from_extreme_pct = (
+                max(0.0, (float(current_price) - day_low) / day_low * 100.0)
+                if side == "BUY"
+                else max(0.0, (day_high - float(current_price)) / day_high * 100.0)
+            )
             setup["day_low_24h"] = day_low
-            setup["distance_from_day_low_pct"] = distance_from_day_low_pct
+            setup["day_high_24h"] = day_high
+            setup["reference_24h_price"] = reference_24h
+            setup["distance_from_24h_extreme_pct"] = distance_from_extreme_pct
+            # Keep the legacy field populated for older report consumers.
+            setup["distance_from_day_low_pct"] = distance_from_extreme_pct
             return {**setup, "symbol": symbol}
         except Exception as exc:
             logging.warning("1h %s: %s", symbol, exc)
