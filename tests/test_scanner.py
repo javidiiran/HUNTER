@@ -313,6 +313,16 @@ class CrossTests(unittest.TestCase):
         }}}
         broken = update_active_setups(state, None, "PF_TEST", 97.9, -0.1, now=now)
         self.assertIsNone(broken)
+        self.assertIn("PF_TEST", state["active_setups"])
+        self.assertFalse(state["active_setups"]["PF_TEST"]["directional_setup_active"])
+
+        # The same fixed box must be removed exactly at its 34h lifetime,
+        # even while the directional slope remains reversed.
+        expired = update_active_setups(
+            state, None, "PF_TEST", 97.9, -0.1,
+            now=now + pd.Timedelta(hours=4),
+        )
+        self.assertIsNone(expired)
         self.assertNotIn("PF_TEST", state["active_setups"])
 
     def test_latest_message_keyboard_contains_all_report_actions_and_chart_shortcuts(self):
@@ -689,7 +699,8 @@ class CrossTests(unittest.TestCase):
                 pd.DataFrame({"close": [102.0] * 50}), "BUY",
                 rsi_cross_time=index[-2].isoformat(),
             )
-        self.assertEqual(result, index[-1].isoformat())
+        # The valley is at index[-3]; its following candle confirms the pivot.
+        self.assertEqual(result, index[-2].isoformat())
 
     def test_15m_trigger_waits_until_a_closed_15m_candle_after_rsi_cross(self):
         from unittest.mock import patch
