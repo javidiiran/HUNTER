@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 22:06:18",
+  "updated_at_tehran": "2026-12-28 22:11:32",
   "count": 2,
   "candidates": [
     {
@@ -39,23 +39,23 @@
       "box_created_at": "2026-12-28T18:36:15.411464+00:00",
       "last_price": 0.05848,
       "in_zone": false,
-      "age_hours": 1.6305555555555554e-07,
+      "age_hours": 0.08726542638888889,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
       "zone_valid_until": "2026-12-30T04:36:15.411464+00:00",
       "signal_valid_until": "2026-12-29T18:36:15.411464+00:00",
-      "technical_rating_1h": "NEUTRAL",
+      "technical_rating_1h": null,
       "technical_ratings_all": {
-        "5m": "BULLISH",
-        "15m": "NEUTRAL",
-        "30m": "NEUTRAL",
-        "1h": "NEUTRAL",
-        "4h": "NEUTRAL",
-        "1d": "NEUTRAL"
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1h": null,
+        "4h": null,
+        "1d": null
       },
       "technical_rating_source": "TradingView Recommend.All",
-      "technical_rating_status": "ok",
+      "technical_rating_status": "unavailable",
       "rsi_value": 47.009535891487765,
       "rsi_signal": 41.89175982629156,
       "hourly_fatigue_score": 0,
@@ -113,25 +113,25 @@
       "macd_setup_signal": -0.00206187503973983,
       "macd_setup_hist_slope": 5.572163864293487e-05,
       "box_created_at": "2026-12-28T18:36:15.576403+00:00",
-      "last_price": 0.1284,
+      "last_price": 0.12819999999999998,
       "in_zone": false,
-      "age_hours": 1.6805555555555555e-07,
+      "age_hours": 0.08725002805555555,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
       "zone_valid_until": "2026-12-30T04:36:15.576403+00:00",
       "signal_valid_until": "2026-12-29T18:36:15.576403+00:00",
-      "technical_rating_1h": "BEARISH",
+      "technical_rating_1h": null,
       "technical_ratings_all": {
-        "5m": "BULLISH",
-        "15m": "BEARISH",
-        "30m": "BEARISH",
-        "1h": "BEARISH",
-        "4h": "BEARISH",
-        "1d": "BEARISH"
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1h": null,
+        "4h": null,
+        "1d": null
       },
       "technical_rating_source": "TradingView Recommend.All",
-      "technical_rating_status": "ok",
+      "technical_rating_status": "unavailable",
       "rsi_value": 29.18214596085582,
       "rsi_signal": 26.401543161571762,
       "hourly_fatigue_score": 12,
@@ -142,8 +142,8 @@
       "day_low_24h": 0.1273,
       "day_high_24h": 0.138,
       "reference_24h_price": 0.1273,
-      "distance_from_24h_extreme_pct": 0.8641005498821602,
-      "distance_from_day_low_pct": 0.8641005498821602,
+      "distance_from_24h_extreme_pct": 0.7069913589944887,
+      "distance_from_day_low_pct": 0.7069913589944887,
       "symbol": "PF_CRVUSD",
       "proximity_score": 100.0,
       "slope_score": 0.0,
@@ -170,9 +170,9 @@
       "macd_aligned": 4,
       "macd_opposed": 10,
       "macd_unknown": 0,
-      "technical_rating_aligned": 12,
-      "technical_rating_opposed": 83,
-      "technical_rating_unknown": 22,
+      "technical_rating_aligned": 0,
+      "technical_rating_opposed": 0,
+      "technical_rating_unknown": 117,
       "all_oscillator_filters_pass": 4
     },
     "SELL": {
@@ -189,9 +189,9 @@
       "macd_aligned": 0,
       "macd_opposed": 3,
       "macd_unknown": 0,
-      "technical_rating_aligned": 60,
-      "technical_rating_opposed": 3,
-      "technical_rating_unknown": 15,
+      "technical_rating_aligned": 0,
+      "technical_rating_opposed": 0,
+      "technical_rating_unknown": 78,
       "all_oscillator_filters_pass": 0
     }
   },
@@ -217,12 +217,12 @@
     "btc_macd_hist_slope": 9.917671969175728,
     "btc_macd_zero_position": "مثبت",
     "btc_technical_ratings_all": {
-      "5m": "BEARISH",
-      "15m": "NEUTRAL",
-      "30m": "BEARISH",
-      "1h": "BEARISH",
-      "4h": "NEUTRAL",
-      "1d": "BEARISH"
+      "5m": null,
+      "15m": null,
+      "30m": null,
+      "1h": null,
+      "4h": null,
+      "1d": null
     }
   }
 }
