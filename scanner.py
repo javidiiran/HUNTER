@@ -9,6 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from charts import render_chart
 from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
+from technical_ratings import fetch_technical_ratings
 
 import aiohttp
 import numpy as np
@@ -207,13 +208,14 @@ def build_price_zone(frame, side, lr_mid=None):
         "zone_created_at": pd.Timestamp.now(tz="UTC").isoformat(),
     }
 
-def hourly_filter_diagnostic(d):
+def hourly_filter_diagnostic(d, technical_rating=None):
     """Return auditable 1h filter states without dropping rows with missing oscillators."""
     result = {
         "side": None, "slope": None,
         "rsi_position": "unknown", "rsi_cross": "unknown",
         "macd_position": "unknown", "rsi_value": None, "rsi_signal": None,
         "macd_value": None, "macd_signal": None, "rsi_cross_time": None,
+        "technical_rating_1h": None, "technical_rating_status": "unknown", "technical_rating_position": "unknown",
     }
     if d is None or d.empty:
         return result
@@ -226,6 +228,12 @@ def hourly_filter_diagnostic(d):
         return result
     side = "BUY" if slope > 0 else "SELL"
     result.update({"side": side, "slope": slope})
+    rating = (technical_rating or {}).get("ratings", {}).get("1h")
+    result["technical_rating_1h"] = rating
+    result["technical_rating_status"] = (technical_rating or {}).get("status", "unavailable")
+    if rating in ("BULLISH", "BEARISH", "NEUTRAL"):
+        expected = "BULLISH" if side == "BUY" else "BEARISH"
+        result["technical_rating_position"] = "aligned" if rating == expected else "opposed"
 
     def pair_status(a, b, aligned):
         try:
@@ -300,10 +308,14 @@ def summarize_filter_diagnostics(per_symbol):
             "macd_aligned": count("macd_position", "aligned"),
             "macd_opposed": count("macd_position", "opposed"),
             "macd_unknown": count("macd_position", "unknown"),
+            "technical_rating_aligned": count("technical_rating_position", "aligned"),
+            "technical_rating_opposed": count("technical_rating_position", "opposed"),
+            "technical_rating_unknown": count("technical_rating_position", "unknown"),
             "all_oscillator_filters_pass": sum(
                 x.get("rsi_position") == "aligned"
                 and x.get("rsi_cross") == "formed"
-                and x.get("macd_position") == "aligned" for x in rows
+                and x.get("macd_position") == "aligned"
+                and x.get("technical_rating_position") == "aligned" for x in rows
             ),
         }
     return summary
@@ -1123,7 +1135,7 @@ async def handle_report_callback(session, state, action):
         await telegram(session, "عملیات پاک کردن لغو شد.", report_menu_keyboard())
 
 
-async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
+async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, technical_ratings=None):
     async with sem:
         try:
             frame = await candles(session, symbol, "1h", LOOKBACK + 35)
@@ -1135,7 +1147,8 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             d = indicators(closed)
             if d.empty or not np.isfinite(pd.to_numeric(pd.Series([d.lr_slope_pct.iloc[-1]]), errors="coerce").iloc[0]):
                 return None
-            state.setdefault("filter_diagnostics", {})[symbol] = hourly_filter_diagnostic(d)
+            rating = (technical_ratings or {}).get(symbol, {})
+            state.setdefault("filter_diagnostics", {})[symbol] = hourly_filter_diagnostic(d, rating)
             # Keep the 1h close for signal math; use the live ticker only for zone eligibility.
             current_price = (
                 (market_prices or {}).get(symbol)
@@ -1160,6 +1173,18 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             )
             if not setup or not setup.get("eligible"):
                 return None
+            # TradingView Recommend.All 1h must agree with LogReg direction.
+            # Unknown ratings do not delete the persisted setup.
+            rating_1h = rating.get("ratings", {}).get("1h")
+            expected_rating = "BULLISH" if setup.get("side") == "BUY" else "BEARISH"
+            if rating_1h != expected_rating:
+                state.setdefault("filter_diagnostics", {})[symbol]["technical_rating_position"] = (
+                    "unknown" if rating_1h is None else "opposed"
+                )
+                return None
+            setup["technical_rating_1h"] = rating_1h
+            setup["technical_rating_source"] = rating.get("source", "TradingView Recommend.All")
+            setup["technical_rating_status"] = rating.get("status", "unavailable")
             # Backfill cross-candle values for setups created before those report
             # fields existed; recover only from the exact stored closed-candle timestamp.
             if setup.get("rsi_cross") and not setup.get("rsi_cross_price"):
@@ -1446,9 +1471,12 @@ async def main():
             logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
             market_prices = await current_market_prices(session)
             logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
+            ratings = await fetch_technical_ratings(session, symbols)
+            rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
+            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))
             state["filter_diagnostics"] = {}
             hourly = await asyncio.gather(*(
-                scan_hourly_symbol(session, sem, s, state, market_prices) for s in symbols
+                scan_hourly_symbol(session, sem, s, state, market_prices, ratings) for s in symbols
             ))
             filter_summary = summarize_filter_diagnostics(state.get("filter_diagnostics", {}))
             for side in ("BUY", "SELL"):
