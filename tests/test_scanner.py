@@ -41,6 +41,58 @@ class CrossTests(unittest.TestCase):
             ["PF_SELL", "PF_BUY"],
         )
 
+    def test_first_three_hours_allow_triggers_outside_smc_zone(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:r:m",
+            "setup_time": (now - pd.Timedelta(hours=2)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        setup = update_active_setups(state, None, "PF_TEST", 110.0, 1.0, now=now)
+        self.assertTrue(setup["grace_active"])
+        self.assertTrue(setup["eligible"])
+        self.assertFalse(setup["in_zone"])
+
+    def test_after_three_hours_requires_price_inside_stored_zone(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        base = {
+            "side": "SELL", "identity": "SELL:r:m",
+            "setup_time": (now - pd.Timedelta(hours=4)).isoformat(),
+            "zone_low": 109.0, "zone_high": 111.0,
+        }
+        state = {"active_setups": {"PF_TEST": dict(base)}}
+        outside = update_active_setups(state, None, "PF_TEST", 100.0, -1.0, now=now)
+        self.assertFalse(outside["grace_active"])
+        self.assertFalse(outside["eligible"])
+        state["active_setups"]["PF_TEST"] = dict(base)
+        inside = update_active_setups(state, None, "PF_TEST", 110.0, -1.0, now=now)
+        self.assertTrue(inside["in_zone"])
+        self.assertTrue(inside["eligible"])
+
+    def test_setup_and_smc_zone_expire_after_24_hours(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-02T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:r:m",
+            "setup_time": (now - pd.Timedelta(hours=24)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        self.assertIsNone(update_active_setups(state, None, "PF_TEST", 100.0, 1.0, now=now))
+        self.assertNotIn("PF_TEST", state["active_setups"])
+
+    def test_missing_smc_zone_does_not_block_initial_three_hour_grace(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:r:m",
+            "setup_time": (now - pd.Timedelta(minutes=40)).isoformat(),
+        }}}
+        setup = update_active_setups(state, None, "PF_TEST", 100.0, 1.0, now=now)
+        self.assertTrue(setup["eligible"])
+        self.assertIsNone(setup.get("zone_low"))
+
     def test_active_zone_survives_temporary_exit_and_allows_reentry(self):
         from scanner import update_active_setups
         state = {}
@@ -155,7 +207,9 @@ class CrossTests(unittest.TestCase):
             return rows
 
         png = render_chart("PF_TESTUSD", bars(3600000), bars(1800000),
-                           bars(900000), bars(3600000))
+                           bars(900000), bars(3600000),
+                           zone={"side": "BUY", "low": 99.0, "high": 101.0,
+                                 "source": "nexus_smc_1h_internal", "valid_until": "24h"})
         image = Image.open(BytesIO(png))
         self.assertEqual(image.size, (1200, 1340))
         self.assertEqual(image.format, "PNG")
