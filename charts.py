@@ -123,6 +123,33 @@ def recent_boxes(rows,seconds):
     events.sort(key=lambda x:-x["time"])
     return events[:1]
 
+def zone_horizontal_bounds(visible, x0, x1, zone):
+    """Map a fixed 34h support/resistance box to its visible candle-time span."""
+    if not visible or not zone:
+        return None
+    try:
+        created = zone.get("created_at")
+        if not created:
+            created = (datetime.fromisoformat(str(zone["valid_until"]).replace("Z", "+00:00"))
+                       - timedelta(hours=34)).isoformat()
+        stamp = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        start_ms = stamp.timestamp() * 1000.0
+        times = [float(row["time"]) for row in visible]
+        times = [v if v > 10_000_000_000 else v * 1000.0 for v in times]
+        chart_start, chart_end = times[0], times[-1] + 3_600_000.0
+        left_time = max(chart_start, start_ms)
+        right_time = min(chart_end, start_ms + 34.0 * 3_600_000.0)
+        if right_time <= left_time or chart_end <= chart_start:
+            return None
+        left = max(x0, int(x0 + (left_time-chart_start)/(chart_end-chart_start)*(x1-x0)))
+        right = min(x1, int(x0 + (right_time-chart_start)/(chart_end-chart_start)*(x1-x0)))
+        return (left, right) if right > left else None
+    except (TypeError, ValueError, KeyError, OverflowError):
+        return None
+
+
 def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
     h1=valid(h1); m30=valid(m30); m15=valid(m15); btc_h1=valid(btc_h1)
     if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<40:
@@ -146,38 +173,21 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         yy=y0+j*(y1-y0)//4; d.line((x0,yy,x1,yy),fill=GRID,width=1)
     # Stored 10x1h support/resistance box: preserve the original level on every chart.
     if zone and zone_values:
-        # Draw the fixed box only from creation through +34h.
-        try:
-            created = zone.get("created_at")
-            if not created:
-                created = (datetime.fromisoformat(str(zone["valid_until"]).replace("Z", "+00:00"))
-                           - timedelta(hours=34)).isoformat()
-            created_dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
-            if created_dt.tzinfo is None:
-                created_dt = created_dt.replace(tzinfo=timezone.utc)
-            start_ms = created_dt.timestamp() * 1000.0
-            times = [float(row["time"]) for row in visible]
-            times = [v if v > 10_000_000_000 else v * 1000.0 for v in times]
-            chart_start, chart_end = times[0], times[-1] + 3_600_000.0
-            box_end = start_ms + 34.0 * 3_600_000.0
-            left_time, right_time = max(chart_start, start_ms), min(chart_end, box_end)
-            if right_time > left_time and chart_end > chart_start:
-                zleft = max(x0, int(x0 + (left_time-chart_start)/(chart_end-chart_start)*(x1-x0)))
-                zright = min(x1, int(x0 + (right_time-chart_start)/(chart_end-chart_start)*(x1-x0)))
-                if zright > zleft:
-                    zlow, zhigh = sorted((float(zone["low"]), float(zone["high"])))
-                    zcolor = GREEN if zone.get("side") == "BUY" else RED
-                    ztop, zbottom = py(zhigh), py(zlow)
-                    overlay = Image.new("RGBA", im.size, (0,0,0,0))
-                    od = ImageDraw.Draw(overlay)
-                    od.rectangle((zleft, ztop, zright, zbottom), fill=(*zcolor, 34), outline=(*zcolor, 235), width=3)
-                    im = Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
-                    d = ImageDraw.Draw(im)
-                    label = "10x1H SUPPORT BOX" if zone.get("side") == "BUY" else "10x1H RESISTANCE BOX"
-                    d.text((zleft+8, max(y0, min(y1-22, ztop+4))), f"{label}  {zlow:.8g} - {zhigh:.8g}", font=font(15), fill=zcolor)
-                    d.text((zleft+8, y0+4), f"Box displayed until: {zone.get('valid_until', '34h from creation')}", font=font(13), fill=zcolor)
-        except (TypeError, ValueError, KeyError, OverflowError):
-            pass
+        # The fixed box is visible for 34h from its original creation timestamp.
+        box_span = zone_horizontal_bounds(visible, x0, x1, zone)
+        if box_span:
+            zleft, zright = box_span
+            zlow, zhigh = sorted((float(zone["low"]), float(zone["high"])))
+            zcolor = GREEN if zone.get("side") == "BUY" else RED
+            ztop, zbottom = py(zhigh), py(zlow)
+            overlay = Image.new("RGBA", im.size, (0,0,0,0))
+            od = ImageDraw.Draw(overlay)
+            od.rectangle((zleft, ztop, zright, zbottom), fill=(*zcolor, 34), outline=(*zcolor, 235), width=3)
+            im = Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
+            d = ImageDraw.Draw(im)
+            label = "10x1H SUPPORT BOX" if zone.get("side") == "BUY" else "10x1H RESISTANCE BOX"
+            d.text((zleft+8, max(y0, min(y1-22, ztop+4))), f"{label}  {zlow:.8g} - {zhigh:.8g}", font=font(15), fill=zcolor)
+            d.text((zleft+8, y0+4), f"Box displayed until: {zone.get('valid_until', '34h from creation')}", font=font(13), fill=zcolor)
 
     # regression channel behind candles
     pts_u=[];pts_m=[];pts_l=[]
