@@ -1,6 +1,12 @@
 name: XAUT Direction - Independent Telegram Listener
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scanner.py'
+      - 'telegram_listener.py'
+      - '.github/workflows/telegram-listener.yml'
   workflow_dispatch:
 
 permissions:
@@ -9,7 +15,7 @@ permissions:
 
 concurrency:
   group: xaut-direction-telegram-listener
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   listener:
