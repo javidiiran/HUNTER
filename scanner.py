@@ -45,7 +45,9 @@ def indicators(frame):
     gain = delta.clip(lower=0).ewm(alpha=1 / RSI_LENGTH, adjust=False, min_periods=RSI_LENGTH).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1 / RSI_LENGTH, adjust=False, min_periods=RSI_LENGTH).mean()
     rs = gain / loss.replace(0, np.nan)
-    rsi = (100 - 100 / (1 + rs)).fillna(100)
+    rsi = 100 - 100 / (1 + rs)
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
+    rsi = rsi.mask((gain == 0) & (loss == 0), 50.0).fillna(50.0)
     rsi_sig = rsi.rolling(RSI_SIGNAL_LENGTH).mean()
 
     ema_fast = c.ewm(span=MACD_FAST, adjust=False).mean()
@@ -200,9 +202,13 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
-    old["last_price"] = float(current_price)
+    # last_price is a live ticker-derived market price, not the last 1h candle close.
+    old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
-    old["in_zone"] = low is not None and high is not None and float(low) <= current_price <= float(high)
+    old["in_zone"] = (
+        old["last_price"] is not None and low is not None and high is not None
+        and float(low) <= old["last_price"] <= float(high)
+    )
     old["age_hours"] = age
     old["grace_active"] = age < 3.0
     old["eligible"] = old["grace_active"] or old["in_zone"]
@@ -298,6 +304,43 @@ async def instruments(session):
         and item.get("tradeable", True)
         and item.get("suspended", False) is False
     })
+
+
+def ticker_market_price(ticker, now=None):
+    """Use a fresh last fill; fall back to the live bid/ask midpoint or mark price."""
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    last = pd.to_numeric(ticker.get("last"), errors="coerce")
+    stamp = pd.to_datetime(ticker.get("lastTime"), utc=True, errors="coerce")
+    if pd.notna(last) and float(last) > 0 and pd.notna(stamp):
+        age = (now.tz_convert("UTC") - stamp).total_seconds()
+        if -30 <= age <= 120:
+            return float(last)
+    bid = pd.to_numeric(ticker.get("bid"), errors="coerce")
+    ask = pd.to_numeric(ticker.get("ask"), errors="coerce")
+    if pd.notna(bid) and pd.notna(ask) and 0 < float(bid) <= float(ask):
+        return (float(bid) + float(ask)) / 2.0
+    mark = pd.to_numeric(ticker.get("markPrice"), errors="coerce")
+    return float(mark) if pd.notna(mark) and float(mark) > 0 else None
+
+
+async def current_market_prices(session):
+    """Fetch one batch of live Kraken Futures prices for all PF contracts."""
+    try:
+        data = await get_json(session, BASE + "/derivatives/api/v3/tickers")
+    except Exception as exc:
+        logging.warning("Live ticker snapshot unavailable: %s", exc)
+        return {}
+    prices = {}
+    for ticker in data.get("tickers", []):
+        symbol = str(ticker.get("symbol") or "").upper()
+        if not symbol.startswith("PF_"):
+            continue
+        price = ticker_market_price(ticker)
+        if price is not None:
+            prices[symbol] = price
+    return prices
 
 
 async def candles(session, symbol, timeframe, count):
@@ -397,7 +440,8 @@ def format_candidate_report(snapshot):
                      else "سطح SMC هنوز در دسترس نیست؛ مهلت اولیه ۳ساعته")
         lines.append(f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
                      f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
-                     f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
+                     f"قیمت زنده: {float(x['last_price']):.8g}" if x.get("last_price") is not None else "قیمت زنده: ناموجود"
+                     + f" | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\\n"
                      f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}\n"
                      f"اعتبار حریم SMC تا: {x.get('zone_valid_until', 'نامشخص')}")
     if not candidates:
@@ -451,11 +495,13 @@ def format_candidate_detail(candidate, snapshot):
     side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
     low, high = candidate.get("zone_low"), candidate.get("zone_high")
     zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "در مهلت اولیه ۳ساعته؛ بدون الزام باکس"
+    live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
     return (
         f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
         f"شیب LogReg یک‌ساعته: {float(candidate.get('rank_score', 0)):.5f}%\n"
-        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('last_price', candidate.get('price', 0))):.8g}\n"
+        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\\n"
+        f"قیمت زنده بازار: {live_price}\\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
         f"تقاطع MACD: {candidate.get('macd_cross', '?')}\n"
@@ -507,7 +553,7 @@ async def handle_report_callback(session, state, action):
         await telegram(session, "عملیات پاک کردن لغو شد.", report_menu_keyboard())
 
 
-async def scan_hourly_symbol(session, sem, symbol, state):
+async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
     async with sem:
         try:
             frame = await candles(session, symbol, "1h", LOOKBACK + 35)
@@ -519,7 +565,11 @@ async def scan_hourly_symbol(session, sem, symbol, state):
             d = indicators(closed).dropna(subset=["lr_mid"])
             if d.empty:
                 return None
-            current_price = float(closed.close.iloc[-1])
+            # Keep the 1h close for signal math; use the live ticker only for zone eligibility.
+            current_price = (
+                (market_prices or {}).get(symbol)
+                if market_prices is not None else float(closed.close.iloc[-1])
+            )
             current_slope = float(d.lr_slope_pct.iloc[-1])
             # Migrate persisted legacy pivot zones to the NEXUS SMC 1h OB source.
             prior = state.setdefault("active_setups", {}).get(symbol)
@@ -707,7 +757,11 @@ async def main():
             cycle += 1
             # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
             logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
-            hourly = await asyncio.gather(*(scan_hourly_symbol(session, sem, s, state) for s in symbols))
+            market_prices = await current_market_prices(session)
+            logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
+            hourly = await asyncio.gather(*(
+                scan_hourly_symbol(session, sem, s, state, market_prices) for s in symbols
+            ))
             candidates = rank_candidates(hourly, TOP_N)
             save_candidates(candidates)
             signature = "|".join(f"{c['symbol']}:{c['side']}" for c in candidates)
