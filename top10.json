@@ -1,34 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 14:07:39",
-  "count": 1,
-  "candidates": [
-    {
-      "side": "BUY",
-      "rank_score": 0.15111785525656618,
-      "rsi_cross": "2026-12-28T09:00:00+00:00",
-      "macd_value": -0.00011528407780877353,
-      "macd_signal": -0.0002549527645862893,
-      "macd_direction": "BUY",
-      "hour_candle": "2026-12-28T09:00:00+00:00",
-      "setup_time": "2026-12-28T09:00:00+00:00",
-      "price": 0.0454,
-      "lr_mid": 0.047919880663746396,
-      "lr_slope_log": 0.0015100378712942413,
-      "zone_low": 0.04345,
-      "zone_high": 0.04501,
-      "zone_level": 0.044230000000000005,
-      "zone_source": "nexus_smc_1h_internal",
-      "zone_created_at": "2026-12-28T04:00:00+00:00",
-      "identity": "BUY:2026-12-28T09:00:00+00:00",
-      "created_at": "2026-12-28 13:30:04",
-      "last_price": 0.045895,
-      "in_zone": false,
-      "age_hours": 1.6265321955555556,
-      "grace_active": true,
-      "eligible": true,
-      "zone_valid_until": "2026-12-29T09:00:00+00:00",
-      "symbol": "PF_CATIUSD",
-      "rank": 1
-    }
-  ]
+  "updated_at_tehran": "2026-12-28 — پاک‌سازی داده‌های قدیمی؛ منتظر اسکن تازه با فیلتر اجباری RSI",
+  "count": 0,
+  "candidates": []
 }
