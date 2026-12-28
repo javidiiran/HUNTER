@@ -48,7 +48,9 @@ def indicators(frame):
     rs = gain / loss.replace(0, np.nan)
     rsi = 100 - 100 / (1 + rs)
     rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
-    rsi = rsi.mask((gain == 0) & (loss == 0), 50.0)
+    # A perfectly flat/no-movement history has no directional RSI evidence.
+    # Keep it NaN rather than fabricating a neutral 50 that can create a false filter pass.
+    rsi = rsi.mask((gain == 0) & (loss == 0), np.nan)
     rsi_sig = rsi.rolling(RSI_SIGNAL_LENGTH).mean()
 
     ema_fast = c.ewm(span=MACD_FAST, adjust=False).mean()
@@ -114,27 +116,29 @@ def _display_number(value, precision=2):
 
 
 def indicator_line_snapshot(frame):
-    """Latest closed 1h RSI/MACD line values and explicit relative positions."""
-    unknown = {
+    """Read latest closed RSI and MACD pairs independently; one missing pair must not hide the other."""
+    result = {
         "rsi_value": None, "rsi_signal": None, "rsi_relation": "نامشخص",
         "macd_value": None, "macd_signal": None, "macd_relation": "نامشخص",
     }
     if frame is None or frame.empty:
-        return unknown.copy()
+        return result
     row = frame.iloc[-1]
-    try:
-        rsi, rsi_signal = float(row["rsi"]), float(row["rsi_sig"])
-        macd, macd_signal = float(row["macd"]), float(row["macd_sig"])
-    except (KeyError, TypeError, ValueError):
-        return unknown.copy()
-    if not all(np.isfinite(v) for v in (rsi, rsi_signal, macd, macd_signal)):
-        return unknown.copy()
-    return {
-        "rsi_value": rsi, "rsi_signal": rsi_signal,
-        "rsi_relation": f"RSI {_relative_position(rsi, rsi_signal)} Signal",
-        "macd_value": macd, "macd_signal": macd_signal,
-        "macd_relation": f"MACD {_relative_position(macd, macd_signal)} Signal",
-    }
+    for prefix, value_key, signal_key, value_col, signal_col in (
+        ("rsi", "rsi_value", "rsi_signal", "rsi", "rsi_sig"),
+        ("macd", "macd_value", "macd_signal", "macd", "macd_sig"),
+    ):
+        try:
+            value, signal = float(row[value_col]), float(row[signal_col])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (np.isfinite(value) and np.isfinite(signal)):
+            continue
+        result[value_key], result[signal_key] = value, signal
+        result[f"{prefix}_relation"] = (
+            f"{prefix.upper()} {_relative_position(value, signal)} Signal"
+        )
+    return result
 
 
 def build_price_zone(frame, side, lr_mid=None):
