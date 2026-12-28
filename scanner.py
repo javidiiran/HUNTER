@@ -81,6 +81,46 @@ def crossed_down(a, b, i):
     return a.iloc[i - 1] >= b.iloc[i - 1] and a.iloc[i] < b.iloc[i]
 
 
+def build_price_zone(frame, side, lr_mid):
+    """Find a nearby confirmed 1h pivot support/resistance zone around LogReg midline."""
+    d = indicators(frame).dropna(subset=["lr_mid"])
+    if len(d) < 30:
+        return None
+    recent = d.iloc[-120:]
+    tr = pd.concat([
+        recent.high - recent.low,
+        (recent.high - recent.close.shift()).abs(),
+        (recent.low - recent.close.shift()).abs(),
+    ], axis=1).max(axis=1)
+    atr = float(tr.rolling(14, min_periods=5).mean().iloc[-1])
+    if not np.isfinite(atr) or atr <= 0:
+        return None
+    # Confirmed pivots: two candles on either side; exclude the latest two unconfirmed bars.
+    pivots = []
+    highs, lows = recent.high.to_numpy(), recent.low.to_numpy()
+    for i in range(2, len(recent) - 2):
+        if side == "BUY" and lows[i] <= min(lows[i-2:i+3]):
+            pivots.append(float(lows[i]))
+        elif side == "SELL" and highs[i] >= max(highs[i-2:i+3]):
+            pivots.append(float(highs[i]))
+    if not pivots:
+        return None
+    # Keep structural levels close to the LogReg centerline, then choose the nearest one.
+    max_distance = max(1.75 * atr, float(lr_mid) * 0.012)
+    eligible = [p for p in pivots if abs(p - float(lr_mid)) <= max_distance]
+    if not eligible:
+        return None
+    level = min(eligible, key=lambda p: abs(p - float(lr_mid)))
+    half_width = max(0.22 * atr, level * 0.0008)
+    return {
+        "zone_low": float(level - half_width),
+        "zone_high": float(level + half_width),
+        "zone_level": float(level),
+        "zone_atr": float(atr),
+        "zone_source": "confirmed_1h_pivot",
+    }
+
+
 def detect_hourly(frame):
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
@@ -101,27 +141,51 @@ def detect_hourly(frame):
 
     last = len(d) - 1
     slope = float(d.lr_slope_pct.iloc[last])
-    if slope > 0 and buy_rsi is not None and buy_macd is not None:
-        return {
-            "side": "BUY", "rank_score": slope,
-            "rsi_cross": d.index[buy_rsi].isoformat(),
-            "macd_cross": d.index[buy_macd].isoformat(),
-            "hour_candle": d.index[last].isoformat(),
-            "price": float(d.close.iloc[last]),
-            "lr_mid": float(d.lr_mid.iloc[last]),
-            "lr_slope_log": float(np.log1p(slope / 100.0)),
-        }
-    if slope < 0 and sell_rsi is not None and sell_macd is not None:
-        return {
-            "side": "SELL", "rank_score": abs(slope),
-            "rsi_cross": d.index[sell_rsi].isoformat(),
-            "macd_cross": d.index[sell_macd].isoformat(),
-            "hour_candle": d.index[last].isoformat(),
-            "price": float(d.close.iloc[last]),
-            "lr_mid": float(d.lr_mid.iloc[last]),
-            "lr_slope_log": float(np.log1p(slope / 100.0)),
-        }
-    return None
+    side = "BUY" if slope > 0 and buy_rsi is not None and buy_macd is not None else (
+        "SELL" if slope < 0 and sell_rsi is not None and sell_macd is not None else None
+    )
+    if side is None:
+        return None
+    zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last]))
+    if zone is None:
+        return None
+    rsi_cross = buy_rsi if side == "BUY" else sell_rsi
+    macd_cross = buy_macd if side == "BUY" else sell_macd
+    return {
+        "side": side, "rank_score": abs(slope),
+        "rsi_cross": d.index[rsi_cross].isoformat(),
+        "macd_cross": d.index[macd_cross].isoformat(),
+        "hour_candle": d.index[last].isoformat(),
+        "price": float(d.close.iloc[last]),
+        "lr_mid": float(d.lr_mid.iloc[last]),
+        "lr_slope_log": float(np.log1p(slope / 100.0)),
+        **zone,
+    }
+
+
+def update_active_setups(state, detected, symbol, current_price, current_slope):
+    """Persist each valid cross and its original zone; allow price to leave and revisit."""
+    setups = state.setdefault("active_setups", {})
+    old = setups.get(symbol)
+    if detected:
+        identity = f"{detected['side']}:{detected['rsi_cross']}:{detected['macd_cross']}"
+        if not old or old.get("identity") != identity:
+            old = {**detected, "identity": identity, "created_at": tehran_now()}
+            setups[symbol] = old
+    if not old:
+        return None
+    side = old.get("side")
+    slope_ok = current_slope > 0 if side == "BUY" else current_slope < 0
+    # Invalidate only on a decisive structural break, loss of trend direction, or opposite setup.
+    broken = current_price < old["zone_low"] - old["zone_atr"] if side == "BUY" else (
+        current_price > old["zone_high"] + old["zone_atr"]
+    )
+    if not slope_ok or broken or (detected and detected.get("side") != side):
+        setups.pop(symbol, None)
+        return None
+    old["last_price"] = float(current_price)
+    old["in_zone"] = old["zone_low"] <= current_price <= old["zone_high"]
+    return old
 
 
 def closed_candles(frame, timeframe_seconds, now=None):
@@ -246,16 +310,25 @@ def save_candidates(candidates):
     CANDIDATES_FILE.write_text(json.dumps(candidates, ensure_ascii=False, indent=2))
 
 
-async def scan_hourly_symbol(session, sem, symbol):
+async def scan_hourly_symbol(session, sem, symbol, state):
     async with sem:
         try:
             frame = await candles(session, symbol, "1h", LOOKBACK + 35)
             if frame is None:
                 return None
-            candidate = detect_hourly(frame)
-            if candidate:
-                candidate["symbol"] = symbol
-            return candidate
+            closed = closed_candles(frame, 3600)
+            if closed is None or len(closed) < LOOKBACK:
+                return None
+            d = indicators(closed).dropna(subset=["lr_mid"])
+            if d.empty:
+                return None
+            current_price = float(closed.close.iloc[-1])
+            current_slope = float(d.lr_slope_pct.iloc[-1])
+            detected = detect_hourly(closed)
+            setup = update_active_setups(state, detected, symbol, current_price, current_slope)
+            if not setup or not setup.get("in_zone"):
+                return None
+            return {**setup, "symbol": symbol}
         except Exception as exc:
             logging.warning("1h %s: %s", symbol, exc)
             return None
@@ -302,6 +375,8 @@ async def check_entry(session, sem, candidate):
             if not t5 or frame1 is None or len(frame1) < 10:
                 return None
             entry = float(frame5.close.iloc[-1])
+            if not (float(candidate["zone_low"]) <= entry <= float(candidate["zone_high"])):
+                return None
             last10 = frame1.iloc[-10:].to_dict("records")
             plan = calculate_trade_plan(side, entry, last10, candidate["lr_mid"], candidate["lr_slope_log"])
             if not plan:
@@ -390,8 +465,8 @@ async def main():
         cycle = 0
         while time.monotonic() < deadline:
             cycle += 1
-            logging.info("Cycle %d: scanning 1h setups", cycle)
-            hourly = await asyncio.gather(*(scan_hourly_symbol(session, sem, s) for s in symbols))
+            logging.info("Cycle %d: scanning 1h crosses and persistent support/resistance zones", cycle)
+            hourly = await asyncio.gather(*(scan_hourly_symbol(session, sem, s, state) for s in symbols))
             candidates = rank_candidates(hourly, TOP_N)
             save_candidates(candidates)
             signature = "|".join(f"{c['symbol']}:{c['side']}" for c in candidates)
@@ -400,7 +475,10 @@ async def main():
                     lines = ["🏆 فهرست ۱۰ ارز برتر آماده پایش (رتبه‌بندی بر اساس شیب LogReg):"]
                     for n, c in enumerate(candidates, 1):
                         arrow = "🟢 BUY" if c["side"] == "BUY" else "🔴 SELL"
-                        lines.append(f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}%")
+                        lines.append(
+                            f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}% | "
+                            f"باکس: {c['zone_low']:.8g} تا {c['zone_high']:.8g}"
+                        )
                     list_sent = await telegram(session, "\n".join(lines), chart_keyboard([x["symbol"] for x in candidates]))
                 else:
                     list_sent = await telegram(session, "فهرست ده ارز برتر فعلاً خالی است؛ هیچ ارز واجد شرایط یک‌ساعته نیست.")
