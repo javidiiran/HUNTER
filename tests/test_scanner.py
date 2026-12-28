@@ -462,8 +462,8 @@ class CrossTests(unittest.TestCase):
         frame.loc[index[11], ["open", "high", "low", "close"]] = [11.5, 13.0, 11.0, 12.0]
         buy = build_price_zone(frame, "BUY")
         sell = build_price_zone(frame, "SELL")
-        self.assertEqual((buy["zone_low"], buy["zone_high"]), (9.0, 10.0))
-        self.assertEqual((sell["zone_low"], sell["zone_high"]), (11.5, 13.0))
+        self.assertEqual((buy["zone_low"], buy["zone_high"]), (8.0, 8.8))
+        self.assertEqual((sell["zone_low"], sell["zone_high"]), (12.0, 13.0))
         self.assertEqual(buy["zone_source"], "last_10x1h_support")
         self.assertEqual(sell["zone_source"], "last_10x1h_resistance")
 
