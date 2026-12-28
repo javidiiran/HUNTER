@@ -199,7 +199,7 @@ def setup_age_hours(setup, now=None):
     return max(0.0, (now.tz_convert("UTC") - stamp).total_seconds() / 3600.0)
 
 
-def update_active_setups(state, detected, symbol, current_price, current_slope, now=None):
+def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, now=None):
     """Keep each RSI-confirmed 10-candle level visible for 34h; allow touch-trigger entries for 24h."""
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
@@ -230,6 +230,21 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
+    # Revalidate the live CLOSED-1h RSI line ordering on every scan cycle.
+    # A BUY setup is valid only while RSI > its signal; SELL only while RSI < signal.
+    if rsi_value is not None and rsi_signal is not None:
+        try:
+            rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
+            rsi_aligned = (
+                rsi_value > rsi_signal if side == "BUY"
+                else rsi_value < rsi_signal if side == "SELL"
+                else False
+            )
+        except (TypeError, ValueError):
+            rsi_aligned = False
+        if not rsi_aligned:
+            setups.pop(symbol, None)
+            return None
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
@@ -763,7 +778,11 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
                     prior.update(refreshed_zone)
                     prior["box_created_at"] = refreshed_zone["zone_created_at"]
             detected = detect_hourly(closed)
-            setup = update_active_setups(state, detected, symbol, current_price, current_slope)
+            setup = update_active_setups(
+                state, detected, symbol, current_price, current_slope,
+                rsi_value=float(d.rsi.iloc[-1]) if pd.notna(d.rsi.iloc[-1]) else None,
+                rsi_signal=float(d.rsi_sig.iloc[-1]) if pd.notna(d.rsi_sig.iloc[-1]) else None,
+            )
             if not setup or not setup.get("eligible"):
                 return None
             # Compare BUYs with the 24h low and SELLs with the 24h high,
