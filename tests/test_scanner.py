@@ -4,6 +4,30 @@ import pandas as pd
 from scanner import crossed_up, crossed_down, rank_candidates
 
 
+class SMCFreshBreakoutTests(unittest.TestCase):
+    def test_only_latest_closed_candle_can_be_a_fresh_first_breakout(self):
+        from smc_breakout import Candle, OrderBlock, first_post_creation_breakout
+        block = OrderBlock(bar_high=101.0, bar_low=99.0, bias=1,
+                           source_index=0, created_index=0)
+        candles = [
+            Candle(1, 100, 101, 99, 100),
+            Candle(2, 101, 103, 100, 102),
+            Candle(3, 102, 104, 101, 103),
+        ]
+        self.assertIsNone(first_post_creation_breakout(block, candles))
+        self.assertEqual(first_post_creation_breakout(block, candles[:2]), (1, "BUY"))
+
+    def test_sell_first_breakout_on_latest_closed_candle_is_fresh(self):
+        from smc_breakout import Candle, OrderBlock, first_post_creation_breakout
+        block = OrderBlock(bar_high=101.0, bar_low=99.0, bias=-1,
+                           source_index=0, created_index=0)
+        candles = [
+            Candle(1, 100, 101, 99, 100),
+            Candle(2, 100, 100, 97, 98),
+        ]
+        self.assertEqual(first_post_creation_breakout(block, candles), (1, "SELL"))
+
+
 class CrossTests(unittest.TestCase):
     def test_up(self):
         self.assertTrue(crossed_up(pd.Series([20, 31]), pd.Series([25, 25]), 1))

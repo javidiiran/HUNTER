@@ -358,10 +358,14 @@ def first_post_creation_breakout(
     low, high = ob_price_bounds(block)
     for index in range(block.created_index + 1, len(candles)):
         candle = candles[index]
-        if block.bias == 1 and candle.close > high:
-            return (index, "BUY")
-        if block.bias == -1 and candle.close < low:
-            return (index, "SELL")
+        direction = (
+            "BUY" if block.bias == 1 and candle.close > high
+            else "SELL" if block.bias == -1 and candle.close < low
+            else None
+        )
+        if direction is not None:
+            # A historical first breakout is not a fresh event in this scan.
+            return (index, direction) if index == len(candles) - 1 else None
 
     return None
 
