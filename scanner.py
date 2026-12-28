@@ -164,7 +164,7 @@ def build_price_zone(frame, side, lr_mid=None):
     }
 
 def detect_hourly(frame):
-    """Require fresh RSI and MACD crosses in the last three CLOSED 1h candles, aligned with LogReg."""
+    """Require a fresh directional RSI cross and current 1h MACD line alignment with LogReg."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
     d = indicators(frame).dropna(subset=["lr_mid", "lr_slope_pct", "rsi", "rsi_sig", "macd", "macd_sig"])
@@ -177,27 +177,16 @@ def detect_hourly(frame):
         return None
     side = "BUY" if slope > 0 else "SELL"
 
-    # MACD must have a fresh directionally correct crossover in the same
-    # three-closed-candle window. BUY crosses while MACD is below zero;
-    # SELL crosses while MACD is above zero.
+    # MACD is a directional 1h filter only: no fresh crossover and no
+    # relationship to the zero line is required.
     macd_value = float(d.macd.iloc[last])
     macd_signal = float(d.macd_sig.iloc[last])
     macd_aligned = (
         macd_value > macd_signal
         if side == "BUY"
-        else macd_signal > macd_value
+        else macd_value < macd_signal
     )
     if not macd_aligned:
-        return None
-
-    start = max(1, len(d) - 3)
-    macd_crosses = []
-    for i in range(start, len(d)):
-        if side == "BUY" and crossed_up(d.macd, d.macd_sig, i) and float(d.macd.iloc[i]) < 0:
-            macd_crosses.append(i)
-        elif side == "SELL" and crossed_down(d.macd, d.macd_sig, i) and float(d.macd.iloc[i]) > 0:
-            macd_crosses.append(i)
-    if not macd_crosses:
         return None
 
     # RSI must satisfy BOTH conditions: a directionally correct fresh cross
@@ -232,10 +221,8 @@ def detect_hourly(frame):
         return None
 
     rsi_cross = rsi_crosses[-1]
-    macd_cross = macd_crosses[-1]
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
-    macd_cross_time = d.index[macd_cross].isoformat()
     cross_close = float(d.close.iloc[rsi_cross])
     cross_mid = float(d.lr_mid.iloc[rsi_cross])
     cross_rsi = float(d.rsi.iloc[rsi_cross])
@@ -243,10 +230,6 @@ def detect_hourly(frame):
     return {
         "side": side, "rank_score": abs(slope),
         "rsi_cross": rsi_cross_time,
-        "macd_cross": macd_cross_time,
-        "macd_cross_value": float(d.macd.iloc[macd_cross]),
-        "macd_cross_signal": float(d.macd_sig.iloc[macd_cross]),
-        "macd_cross_zero_position": "زیر صفر" if side == "BUY" else "بالای صفر",
         "rsi_cross_price": cross_close,
         "rsi_cross_lr_mid": cross_mid,
         "rsi_cross_rsi": cross_rsi,
@@ -321,8 +304,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         if old and old.get("side") == detected["side"] and old.get("rsi_cross") == detected["rsi_cross"]:
             old["identity"] = identity
             old["setup_time"] = detected["setup_time"]
-            for field in ("macd_cross", "macd_cross_value", "macd_cross_signal", "macd_cross_zero_position",
-                          "macd_value", "macd_signal", "macd_direction"):
+            for field in ("macd_value", "macd_signal", "macd_direction"):
                 if field in detected:
                     old[field] = detected[field]
             # Refresh cross-candle evidence for legacy setups without resetting
@@ -356,10 +338,6 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["box_created_at"] = old.get("zone_created_at") or old["setup_time"]
     age = setup_age_hours(old, now)
     if age >= 34.0:
-        setups.pop(symbol, None)
-        return None
-    # Live scanner admission requires a recorded, directionally valid MACD cross.
-    if require_macd and not old.get("macd_cross"):
         setups.pop(symbol, None)
         return None
     side = old.get("side")
@@ -533,28 +511,11 @@ def oscillator_positions_match_side(item):
     return rsi_position_matches_side(item) and macd_position_matches_side(item)
 
 
-def macd_cross_evidence_matches_side(item):
-    """Require a recorded MACD crossover with the expected line order and zero-side."""
-    try:
-        value = float(item["macd_cross_value"])
-        signal = float(item["macd_cross_signal"])
-        side = item.get("side")
-        stamp = item.get("macd_cross")
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not stamp or not (np.isfinite(value) and np.isfinite(signal)):
-        return False
-    if side == "BUY":
-        return value > signal and value < 0
-    if side == "SELL":
-        return value < signal and value > 0
-    return False
-
-
 def candidate_report_eligible(item):
+    # The latest closed 1h RSI and MACD line ordering must agree with the side;
+    # only RSI needs a fresh crossover. MACD crossover timing/zero-side is irrelevant.
     return (item.get("in_zone") is True
-            and oscillator_positions_match_side(item)
-            and macd_cross_evidence_matches_side(item))
+            and oscillator_positions_match_side(item))
 
 
 def macd_position_description(item):
@@ -895,7 +856,6 @@ def format_candidate_report(snapshot):
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
             f"RSI/Signal لحظه تقاطع: {_display_number(x.get('rsi_cross_rsi'), 2)} / {_display_number(x.get('rsi_cross_signal'), 2)}\n"
-            f"تقاطع MACD: {x.get('macd_cross', '?')} | MACD/Signal لحظه تقاطع: {_display_number(x.get('macd_cross_value'), 6)} / {_display_number(x.get('macd_cross_signal'), 6)} ({x.get('macd_cross_zero_position', 'نامشخص')})\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
