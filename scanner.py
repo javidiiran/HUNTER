@@ -597,7 +597,7 @@ def format_saved_signal(x, n):
     zone_text = (
         f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
         if x.get("zone_low") is not None and x.get("zone_high") is not None
-        else "در مهلت اولیه ۳ساعته بدون محدودیت باکس"
+        else "باکس حمایت/مقاومت در دسترس نیست"
     )
     return (f"{n}. {side} | {x.get('symbol', '?')} | {x.get('created_at_tehran', '?')} تهران\n"
             f"ورود: {float(x.get('price', 0)):.8g} | SL: {float(x.get('stop_loss', 0)):.8g} | "
@@ -625,7 +625,7 @@ async def send_saved_signals(session, state):
 def format_candidate_detail(candidate, snapshot):
     side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
     low, high = candidate.get("zone_low"), candidate.get("zone_high")
-    zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "در مهلت اولیه ۳ساعته؛ بدون الزام باکس"
+    zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "باکس حمایت/مقاومت در دسترس نیست"
     live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
     return (
         f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
@@ -636,7 +636,7 @@ def format_candidate_detail(candidate, snapshot):
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
         f"وضعیت MACD یک‌ساعته: {candidate.get('macd_direction', '?')} (MACD {float(candidate.get('macd_value', 0)):.6g} / Signal {float(candidate.get('macd_signal', 0)):.6g})\n"
-        f"حریم NEXUS SMC: {zone}\n"
+        f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
         f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
     )
@@ -970,7 +970,7 @@ async def main():
                     f"حد سود تخمینی 24h: {entry['tp_24h']:.8g}\n"
                     f"نسبت سود به زیان: 1:{entry['risk_reward']:.2f}\n"
                     f"شیب LogReg یک‌ساعته: {entry['rank_score']:.5f}%\n"
-                    f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
+                    f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 5m: {entry['trigger_5m']}\n"
