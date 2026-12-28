@@ -1055,7 +1055,8 @@ class OscillatorAlignmentTests(unittest.TestCase):
 
     def test_rsi_matches_nexus_smma_seed_and_signal_sma(self):
         from scanner import indicators
-        frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 101.0, 103.0]})
+        closes = [100.0 + ((i * 7) % 11) * 0.23 - i * 0.015 for i in range(40)]
+        frame = pd.DataFrame({"close": closes})
         result = indicators(frame)
         gains, losses = [0.0], [0.0]
         for a, b in zip(frame.close.iloc[:-1], frame.close.iloc[1:]):
@@ -1070,7 +1071,7 @@ class OscillatorAlignmentTests(unittest.TestCase):
         expected = [50.0 if g + loss == 0 else 100.0 if loss == 0
                     else 100.0 - 100.0 / (1.0 + g / loss) for g, loss in zip(ag, al)]
         self.assertAlmostEqual(result.rsi.iloc[-1], expected[-1], places=10)
-        self.assertTrue(result.rsi_sig.isna().all())
+        self.assertAlmostEqual(result.rsi_sig.iloc[-1], sum(expected[-9:]) / 9, places=10)
 
 
 class HourlyFilterDiagnosticsTests(unittest.TestCase):
