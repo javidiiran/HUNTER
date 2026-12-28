@@ -511,7 +511,7 @@ class CrossTests(unittest.TestCase):
             "stop_loss": 95.0, "tp_24h": 112.0,
             "stop_distance_pct": 5.0, "leverage": 6.0,
             "risk_reward": 2.4, "zone_low": 99.0, "zone_high": 101.0,
-            "rank_score": 0.8, "trigger_15m": "t15", "trigger_10m": "t5",
+            "rank_score": 0.8, "trigger_15m": "t15", "trigger_5m": "t5",
         }
         self.assertTrue(archive_signal(state, signal, "unique-key"))
         self.assertFalse(archive_signal(state, signal, "unique-key"))
@@ -893,7 +893,7 @@ class OscillatorReportTests(unittest.TestCase):
             "rsi_relation": "RSI پایین‌تر Signal",
             "macd_value": 0.15, "macd_signal": 0.2, "macd_hist_slope": -0.05,
             "macd_relation": "شیب هیستوگرام نزولی",
-            "trigger_15m": "t15", "trigger_10m": "t5",
+            "trigger_15m": "t15", "trigger_5m": "t5",
         }
         report = format_saved_signal(saved, 1)
         self.assertIn("RSI 42.50", report)
@@ -1375,9 +1375,9 @@ class TenMinuteTriggerTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result.index[0], pd.Timestamp('2026-01-01T00:00:00Z'))
 
-    def test_ten_minute_trigger_is_available(self):
-        from scanner import trigger_10m
-        self.assertTrue(callable(trigger_10m))
+    def test_five_minute_trigger_is_available(self):
+        from scanner import trigger_5m
+        self.assertTrue(callable(trigger_5m))
 
 
 class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
@@ -1473,12 +1473,14 @@ class CompactTopTenReportTests(unittest.TestCase):
                     "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                     "1h": None, "4h": "BULLISH", "1d": "BEARISH",
                 },
+                "trigger_15m_pass": True, "trigger_5m_pass": False,
             }],
         })
         self.assertIn("🟢 BUY PF_ETHUSD", report)
         self.assertIn("امتیاز میانگین: 82.4/100", report)
         self.assertIn("خستگی 1h: 24/100", report)
         self.assertIn("5m 🟢 | 15m 🔴 | 30m ⚪ | 1h ⚪ | 4h 🟢 | 1d 🔴", report)
+        self.assertIn("تریگر 15m: ✓ | تریگر 5m: ✗", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("MACD", report)
         self.assertNotIn("LogReg", report)
