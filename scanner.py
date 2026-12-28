@@ -287,7 +287,10 @@ def trigger_5m(frame, side):
 
 def rank_candidates(items, limit=TOP_N):
     valid = [x for x in items if x and x.get("rank_score", 0) > 0]
-    return sorted(valid, key=lambda x: x["rank_score"], reverse=True)[:limit]
+    ranked = sorted(valid, key=lambda x: x["rank_score"], reverse=True)[:limit]
+    for rank, item in enumerate(ranked, 1):
+        item["rank"] = rank
+    return ranked
 
 
 async def get_json(session, url, params=None):
@@ -449,6 +452,13 @@ def format_candidate_report(snapshot):
     if not candidates:
         lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
     return "\n".join(lines)
+
+
+def signal_already_sent(state, symbol, key):
+    """Deduplicate against both the latest per-symbol key and the full archive."""
+    if state.get(symbol) == key:
+        return True
+    return any(item.get("signal_key") == key for item in state.get("saved_signals", []))
 
 
 def archive_signal(state, entry, key):
@@ -639,15 +649,21 @@ async def check_entry(session, sem, candidate):
             # must be inside the same stored NEXUS SMC zone; setups expire at 24h.
             if not entry_zone_allowed(candidate, entry, now):
                 return None
+            latest_lr = indicators(frame1).dropna(subset=["lr_mid", "lr_slope_pct"])
+            if latest_lr.empty:
+                return None
+            signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
+            signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
             last10 = frame1.iloc[-10:].to_dict("records")
-            plan = calculate_trade_plan(side, entry, last10, candidate["lr_mid"], candidate["lr_slope_log"])
+            # Project the next 24h from the regression state at signal time, not the old discovery candle.
+            plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
             if not plan:
                 logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
                 return None
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "price": entry,
-                "lr_mid": candidate["lr_mid"], "trigger_15m": t15, "trigger_5m": t5,
+                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
                 "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
                 "zone_source": candidate.get("zone_source", "unavailable_during_grace"),
                 "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
@@ -791,7 +807,7 @@ async def main():
                 if not entry:
                     continue
                 key = f"{entry['symbol']}:{entry['side']}:{entry['hour_candle']}"
-                if state.get(entry["symbol"]) == key:
+                if signal_already_sent(state, entry["symbol"], key):
                     continue
                 label = "🟢 BUY" if entry["side"] == "BUY" else "🔴 SELL"
                 zone_text = (
