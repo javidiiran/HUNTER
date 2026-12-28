@@ -450,15 +450,15 @@ def format_candidate_detail(candidate, snapshot):
     low, high = candidate.get("zone_low"), candidate.get("zone_high")
     zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "در مهلت اولیه ۳ساعته؛ بدون الزام باکس"
     return (
-        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\\n"
-        f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\\n"
-        f"شیب LogReg یک‌ساعته: {float(candidate.get('rank_score', 0)):.5f}%\\n"
-        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('last_price', candidate.get('price', 0))):.8g}\\n"
-        f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\\n"
-        f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\\n"
-        f"تقاطع MACD: {candidate.get('macd_cross', '?')}\\n"
-        f"حریم NEXUS SMC: {zone}\\n"
-        f"اعتبار ستاپ تا: {candidate.get('zone_valid_until', 'نامشخص')}\\n"
+        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
+        f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
+        f"شیب LogReg یک‌ساعته: {float(candidate.get('rank_score', 0)):.5f}%\n"
+        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('last_price', candidate.get('price', 0))):.8g}\n"
+        f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
+        f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
+        f"تقاطع MACD: {candidate.get('macd_cross', '?')}\n"
+        f"حریم NEXUS SMC: {zone}\n"
+        f"اعتبار ستاپ تا: {candidate.get('zone_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
     )
 
