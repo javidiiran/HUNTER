@@ -231,6 +231,38 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(result["macd_direction"], "BUY")
         self.assertNotIn("macd_cross", result)
 
+    def test_buy_macd_alignment_does_not_require_macd_below_zero(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
+            "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
+            "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
+            "close": [99.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 40.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
+        self.assertIsNotNone(result)
+        self.assertGreater(result["macd_value"], result["macd_signal"])
+
+    def test_sell_macd_alignment_does_not_require_macd_above_zero(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
+            "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
+            "macd": [-1.0] * 400, "macd_sig": [-0.5] * 400,
+            "close": [101.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 60.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
+        self.assertIsNotNone(result)
+        self.assertGreater(result["macd_signal"], result["macd_value"])
+
     def test_hourly_detection_rejects_opposite_macd_line_alignment(self):
         from unittest.mock import patch
         from scanner import detect_hourly
