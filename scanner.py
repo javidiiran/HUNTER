@@ -552,7 +552,9 @@ def macd_cross_evidence_matches_side(item):
 
 
 def candidate_report_eligible(item):
-    return oscillator_positions_match_side(item) and macd_cross_evidence_matches_side(item)
+    return (item.get("in_zone") is True
+            and oscillator_positions_match_side(item)
+            and macd_cross_evidence_matches_side(item))
 
 
 def macd_position_description(item):
