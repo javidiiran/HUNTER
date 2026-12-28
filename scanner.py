@@ -112,7 +112,7 @@ def build_price_zone(frame, side, lr_mid=None):
         "zone_low": low, "zone_high": high,
         "zone_level": (low + high) / 2.0,
         "zone_source": source,
-        "zone_created_at": pd.Timestamp(frame.index[-1]).isoformat(),
+        "zone_created_at": pd.Timestamp.now(tz="UTC").isoformat(),
     }
 
 def detect_hourly(frame):
@@ -559,7 +559,7 @@ def format_candidate_report(snapshot):
         live_price = f"{float(x['last_price']):.8g}" if x.get("last_price") is not None else "ناموجود"
         lines.append(
             f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
-            f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
+            f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
@@ -604,7 +604,7 @@ def format_saved_signal(x, n):
             f"TP 24h: {float(x.get('tp_24h', 0)):.8g}\n"
             f"فاصله استاپ: {float(x.get('stop_distance_pct', 0)):.3f}% | اهرم: {float(x.get('leverage', 0)):.2f}x | "
             f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
-            f"حریم NEXUS SMC: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
 
 
@@ -637,7 +637,7 @@ def format_candidate_detail(candidate, snapshot):
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
         f"وضعیت MACD یک‌ساعته: {candidate.get('macd_direction', '?')} (MACD {float(candidate.get('macd_value', 0)):.6g} / Signal {float(candidate.get('macd_signal', 0)):.6g})\n"
         f"حریم NEXUS SMC: {zone}\n"
-        f"اعتبار ستاپ تا: {candidate.get('zone_valid_until', 'نامشخص')}\n"
+        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
     )
 
