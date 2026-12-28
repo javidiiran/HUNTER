@@ -1623,7 +1623,13 @@ class AutomaticSignalReportTests(unittest.TestCase):
         from scanner import format_signal_message
         btc = {
             "btc_rsi_direction": "نزولی",
+            "btc_rsi_relation": "RSI پایین‌تر از Signal",
             "btc_rsi_cross_time": "2026-12-28T10:00:00+00:00",
+            "btc_rsi_cross_axis_position": "بالای محور میانی",
+            "btc_rsi_cross_price": 101.0,
+            "btc_rsi_cross_lr_mid": 100.0,
+            "btc_lr_slope_pct": -0.12,
+            "btc_lr_slope_direction": "منفی و رو به پایین",
             "btc_technical_ratings_all": {
                 "5m": "BEARISH", "15m": "BEARISH", "30m": "NEUTRAL",
                 "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
@@ -1634,7 +1640,9 @@ class AutomaticSignalReportTests(unittest.TestCase):
         self.assertIn("وضعیت فعلی دو خط RSI: RSI پایین‌تر از Signal", message)
         self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 ⚪ 🟢 🔴 🟢", message)
         self.assertIn("اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.", message)
-        self.assertTrue(message.splitlines()[-1].startswith("وضعیت بیت‌کوین 1h: RSI"))
+        self.assertIn("محل تقاطع: بالای محور میانی", message)
+        self.assertIn("شیب محور میانی LogReg: -0.12000% (منفی و رو به پایین)", message)
+        self.assertTrue(message.splitlines()[-1].startswith("شش دایره Technical Rating بیت‌کوین"))
 
     def test_latest_rsi_cross_uses_most_recent_closed_candle_transition(self):
         from scanner import latest_rsi_cross_time
@@ -1646,6 +1654,22 @@ class AutomaticSignalReportTests(unittest.TestCase):
         self.assertEqual(latest_rsi_cross_time(d), index[3].isoformat())
         from scanner import latest_rsi_cross_index
         self.assertEqual(latest_rsi_cross_index(d), 3)
+
+    def test_btc_context_extracts_cross_axis_and_logreg_slope(self):
+        from scanner import build_btc_signal_context
+        index = pd.date_range("2026-12-28T08:00:00Z", periods=3, freq="1h")
+        frame = pd.DataFrame({
+            "rsi": [40.0, 60.0, 62.0],
+            "rsi_sig": [50.0, 50.0, 51.0],
+            "close": [99.0, 102.0, 103.0],
+            "lr_mid": [100.0, 101.0, 102.0],
+            "lr_slope_pct": [0.1, 0.2, 0.3],
+        }, index=index)
+        context = build_btc_signal_context(frame)
+        self.assertEqual(context["btc_rsi_cross_time"], index[1].isoformat())
+        self.assertEqual(context["btc_rsi_relation"], "RSI بالاتر از Signal")
+        self.assertEqual(context["btc_rsi_cross_axis_position"], "بالای محور میانی")
+        self.assertAlmostEqual(context["btc_lr_slope_pct"], 0.3)
 
     def test_missing_timestamps_are_reported_as_unknown(self):
         from scanner import elapsed_duration
