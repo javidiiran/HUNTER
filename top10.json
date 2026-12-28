@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 15:10:33",
+  "updated_at_tehran": "2026-12-28 15:13:01",
   "count": 0,
   "candidates": [],
   "filter_diagnostics": {
@@ -8,8 +8,8 @@
       "rsi_position_aligned": 60,
       "rsi_position_opposed": 69,
       "rsi_position_unknown": 0,
-      "rsi_cross_formed": 59,
-      "rsi_cross_not_formed": 70,
+      "rsi_cross_formed": 52,
+      "rsi_cross_not_formed": 77,
       "rsi_cross_unknown": 0,
       "macd_aligned": 11,
       "macd_opposed": 118,
