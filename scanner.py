@@ -959,7 +959,7 @@ async def main():
                 zone_text = (
                     f"{entry['zone_low']:.8g} تا {entry['zone_high']:.8g}"
                     if entry.get("zone_low") is not None and entry.get("zone_high") is not None
-                    else "در مهلت اولیه ۳ساعته بدون محدودیت باکس"
+                    else "باکس حمایت/مقاومت در دسترس نیست"
                 )
                 message = (
                     f"{label} | {entry['symbol']}\n"
