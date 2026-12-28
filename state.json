@@ -19,9 +19,9 @@
       "zone_created_at": "2026-12-28T10:43:28.576825+00:00",
       "identity": "BUY:2026-12-28T09:00:00+00:00",
       "created_at": "2026-12-28 13:30:04",
-      "last_price": 0.045495,
+      "last_price": 0.04576,
       "in_zone": false,
-      "age_hours": 0.13417360027777778,
+      "age_hours": 0.22046790944444444,
       "grace_active": false,
       "eligible": true,
       "zone_valid_until": "2026-12-29T20:43:28.576825+00:00",
@@ -38,8 +38,8 @@
       "day_low_24h": 0.04297,
       "day_high_24h": 0.04767,
       "reference_24h_price": 0.04297,
-      "distance_from_24h_extreme_pct": 5.876192692576215,
-      "distance_from_day_low_pct": 5.876192692576215
+      "distance_from_24h_extreme_pct": 6.492902024668375,
+      "distance_from_day_low_pct": 6.492902024668375
     },
     "PF_MOVRUSD": {
       "side": "SELL",
@@ -66,7 +66,7 @@
       "rsi_position": "RSI پایین‌تر از Signal",
       "last_price": 0.09755,
       "in_zone": false,
-      "age_hours": 0.13416615111111113,
+      "age_hours": 0.2204676647222222,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
