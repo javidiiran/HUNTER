@@ -247,12 +247,45 @@ def build_price_zone(frame, side, lr_mid=None):
         "zone_created_at": pd.Timestamp.now(tz="UTC").isoformat(),
     }
 
+def find_macd_transition(d, side):
+    """Return a direction-correct MACD/Signal cross in the latest three CLOSED 1h candles.
+
+    BUY requires MACD to cross above Signal while both lines are below zero.
+    SELL requires MACD to cross below Signal while both lines are above zero.
+    """
+    if d is None or len(d) < 4 or side not in ("BUY", "SELL"):
+        return None
+    if any(column not in d for column in ("macd", "macd_sig")):
+        return None
+    start = max(1, len(d) - 3)
+    for index in range(len(d) - 1, start - 1, -1):
+        try:
+            previous = float(d["macd"].iloc[index - 1]) - float(d["macd_sig"].iloc[index - 1])
+            current_macd = float(d["macd"].iloc[index])
+            current_signal = float(d["macd_sig"].iloc[index])
+            current = current_macd - current_signal
+        except (TypeError, ValueError):
+            continue
+        if not all(np.isfinite(value) for value in (previous, current, current_macd, current_signal)):
+            continue
+        crossed = previous <= 0 < current if side == "BUY" else previous >= 0 > current
+        zero_aligned = (
+            current_macd < 0 and current_signal < 0 if side == "BUY"
+            else current_macd > 0 and current_signal > 0
+        )
+        if crossed and zero_aligned:
+            return index
+    return None
+
+
 def hourly_filter_diagnostic(d, technical_rating=None):
     """Return auditable 1h filter states without dropping rows with missing oscillators."""
     result = {
         "side": None, "slope": None,
         "rsi_position": "unknown", "rsi_cross": "unknown",
-        "macd_position": "unknown", "rsi_value": None, "rsi_signal": None,
+        "macd_position": "unknown", "macd_cross": "unknown", "macd_cross_time": None,
+        "macd_cross_value": None, "macd_cross_signal": None, "macd_cross_zero_position": "نامشخص",
+        "rsi_value": None, "rsi_signal": None,
         "macd_value": None, "macd_signal": None, "macd_hist": None,
         "macd_hist_previous": None, "macd_hist_slope": None, "rsi_cross_time": None,
         "technical_rating_1h": None, "technical_rating_status": "unknown", "technical_rating_position": "unknown",
@@ -290,6 +323,22 @@ def hourly_filter_diagnostic(d, technical_rating=None):
         row.get("rsi"), row.get("rsi_sig"),
         (lambda a, b: a > b) if side == "BUY" else (lambda a, b: a < b),
     )
+    macd_cross_index = find_macd_transition(d, side)
+    if macd_cross_index is not None:
+        cross_macd = float(d["macd"].iloc[macd_cross_index])
+        cross_signal = float(d["macd_sig"].iloc[macd_cross_index])
+        result.update({
+            "macd_cross": "formed",
+            "macd_cross_time": d.index[macd_cross_index].isoformat(),
+            "macd_cross_value": cross_macd,
+            "macd_cross_signal": cross_signal,
+            "macd_cross_zero_position": "زیر صفر" if side == "BUY" else "بالای صفر",
+        })
+    elif len(d) >= 4 and all(
+        column in d and np.isfinite(pd.to_numeric(d[column].iloc[-3:], errors="coerce")).all()
+        for column in ("macd", "macd_sig")
+    ):
+        result["macd_cross"] = "not_formed"
     try:
         hist_now = float(d["macd_hist"].iloc[-1])
         hist_previous = float(d["macd_hist"].iloc[-2])
@@ -298,13 +347,12 @@ def hourly_filter_diagnostic(d, technical_rating=None):
         hist_slope = hist_now - hist_previous
         values = (hist_now, hist_previous, macd_value, macd_signal, hist_slope)
         if all(np.isfinite(value) for value in values) and hist_slope != 0:
-            line_aligned = (
-                macd_value > macd_signal if side == "BUY"
-                else macd_value < macd_signal
-            )
+            line_aligned = macd_value > macd_signal if side == "BUY" else macd_value < macd_signal
             histogram_aligned = hist_slope > 0 if side == "BUY" else hist_slope < 0
             result["macd_position"] = (
-                "aligned" if line_aligned and histogram_aligned else "opposed"
+                "aligned"
+                if macd_cross_index is not None and line_aligned and histogram_aligned
+                else "opposed"
             )
             result.update({
                 "macd_hist": hist_now, "macd_hist_previous": hist_previous,
@@ -395,6 +443,14 @@ def summarize_filter_diagnostics(per_symbol):
                 x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
                 for x in rows
             ),
+            "macd_cross_formed": sum(
+                x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
+                and x.get("macd_cross") == "formed" for x in rows
+            ),
+            "macd_cross_not_formed": sum(
+                x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
+                and x.get("macd_cross") == "not_formed" for x in rows
+            ),
             "macd_aligned": sum(
                 x.get("rsi_position") == "aligned" and x.get("rsi_cross") == "formed"
                 and x.get("macd_position") == "aligned" for x in rows
@@ -433,7 +489,7 @@ def detect_hourly(frame, calculated=None):
     if diag["rsi_position"] != "aligned" or diag["rsi_cross"] != "formed":
         return None
     # Stage 2: apply MACD direction alignment only to the RSI-approved candidate.
-    if diag["macd_position"] != "aligned":
+    if diag["macd_cross"] != "formed" or diag["macd_position"] != "aligned":
         return None
     last = len(d) - 1
     slope = float(d.lr_slope_pct.iloc[last])
@@ -467,6 +523,10 @@ def detect_hourly(frame, calculated=None):
         "macd_hist": float(d.macd_hist.iloc[last]),
         "macd_hist_previous": float(d.macd_hist.iloc[last - 1]),
         "macd_hist_slope": float(d.macd_hist_slope.iloc[last]),
+        "macd_cross": diag["macd_cross_time"],
+        "macd_cross_value": diag["macd_cross_value"],
+        "macd_cross_signal": diag["macd_cross_signal"],
+        "macd_cross_zero_position": diag["macd_cross_zero_position"],
         "macd_direction": side,
         "hour_candle": d.index[last].isoformat(),
         "setup_time": rsi_cross_time,
@@ -565,6 +625,9 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
                 old["macd_setup_value"] = detected.get("macd_value")
                 old["macd_setup_signal"] = detected.get("macd_signal")
                 old["macd_setup_hist_slope"] = detected.get("macd_hist_slope")
+            if not old.get("macd_cross") and detected.get("macd_cross"):
+                for field in ("macd_cross", "macd_cross_value", "macd_cross_signal", "macd_cross_zero_position"):
+                    old[field] = detected.get(field)
             # If no structurally valid box existed at the first confirmation,
             # accept the first valid box found for this same cross. Never move an
             # already-established box or reset its lifetime on later scans.
@@ -582,6 +645,8 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             old["macd_setup_value"] = detected.get("macd_value")
             old["macd_setup_signal"] = detected.get("macd_signal")
             old["macd_setup_hist_slope"] = detected.get("macd_hist_slope")
+            for field in ("macd_cross", "macd_cross_value", "macd_cross_signal", "macd_cross_zero_position"):
+                old[field] = detected.get(field)
             old["box_created_at"] = detected.get("zone_created_at") or detected.get("setup_time")
             setups[symbol] = old
     if not old:
@@ -934,6 +999,23 @@ def rsi_cross_axis_matches_side(item):
     return False
 
 
+def macd_cross_matches_side(item):
+    """Validate the immutable MACD cross direction and its location relative to zero."""
+    try:
+        value = float(item["macd_cross_value"])
+        signal = float(item["macd_cross_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not item.get("macd_cross") or not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    if side == "BUY":
+        return value > signal and value < 0 and signal < 0
+    if side == "SELL":
+        return value < signal and value > 0 and signal > 0
+    return False
+
+
 def oscillator_positions_match_side(item):
     return rsi_position_matches_side(item) and macd_position_matches_side(item)
 
@@ -949,12 +1031,18 @@ def candidate_report_eligible(item):
         return False
     # Legacy snapshots have no immutable RSI-cross candle fields; keep their
     # previous strict live-oscillator validation during migration.
-    discovery_fields = (
+    rsi_discovery_fields = (
         "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
         "rsi_cross_signal", "logreg_slope_pct", "zone_low", "zone_high",
     )
-    if any(item.get(field) is None for field in discovery_fields):
+    if any(item.get(field) is None for field in rsi_discovery_fields):
         return oscillator_positions_match_side(item)
+    macd_cross_fields = (
+        "macd_cross", "macd_cross_value", "macd_cross_signal",
+        "macd_cross_zero_position",
+    )
+    if any(item.get(field) is None for field in macd_cross_fields):
+        return False
     try:
         slope = float(item.get("logreg_slope_pct"))
         low, high = float(item.get("zone_low")), float(item.get("zone_high"))
@@ -967,7 +1055,11 @@ def candidate_report_eligible(item):
         return False
     if item["side"] == "SELL" and slope >= 0:
         return False
-    return rsi_cross_axis_matches_side(item) and macd_position_matches_side(item)
+    return (
+        rsi_cross_axis_matches_side(item)
+        and macd_cross_matches_side(item)
+        and macd_position_matches_side(item)
+    )
 
 
 def macd_position_description(item):
