@@ -1348,7 +1348,7 @@ def format_filter_report(snapshot):
 
 def technical_rating_dot(value):
     """Render each timeframe's own TradingView direction without inheriting setup side."""
-    return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "⚪"}.get(value, "⚪")
+    return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "⚪"}.get(value, "⚫")
 
 
 def format_candidate_report(snapshot, now=None):
@@ -1358,6 +1358,7 @@ def format_candidate_report(snapshot, now=None):
     ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
              f"تعداد واجد شرایط: {len(candidates)}",
+             "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | ⚪ خنثی | ⚫ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
