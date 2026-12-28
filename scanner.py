@@ -342,16 +342,10 @@ def hourly_filter_diagnostic(d, technical_rating=None):
     try:
         hist_now = float(d["macd_hist"].iloc[-1])
         hist_previous = float(d["macd_hist"].iloc[-2])
-        macd_value = float(row["macd"])
-        macd_signal = float(row["macd_sig"])
         hist_slope = hist_now - hist_previous
-        values = (hist_now, hist_previous, macd_value, macd_signal, hist_slope)
-        if all(np.isfinite(value) for value in values) and hist_slope != 0:
-            line_aligned = macd_value > macd_signal if side == "BUY" else macd_value < macd_signal
-            histogram_aligned = hist_slope > 0 if side == "BUY" else hist_slope < 0
+        if np.isfinite(hist_now) and np.isfinite(hist_previous) and np.isfinite(hist_slope):
             result["macd_position"] = (
-                "aligned"
-                if macd_cross_index is not None and line_aligned and histogram_aligned
+                "aligned" if (hist_slope > 0 if side == "BUY" else hist_slope < 0)
                 else "opposed"
             )
             result.update({
@@ -488,8 +482,10 @@ def detect_hourly(frame, calculated=None):
     # Stage 1: the candidate must pass the complete 1h RSI condition.
     if diag["rsi_position"] != "aligned" or diag["rsi_cross"] != "formed":
         return None
-    # Stage 2: apply MACD direction alignment only to the RSI-approved candidate.
-    if diag["macd_cross"] != "formed" or diag["macd_position"] != "aligned":
+    # Stage 2: the last two CLOSED 1h histogram tips must form a line
+    # whose slope agrees with the RSI-cross / LogReg direction. No MACD
+    # line crossover or zero-axis condition is part of this filter.
+    if diag["macd_position"] != "aligned":
         return None
     last = len(d) - 1
     slope = float(d.lr_slope_pct.iloc[last])
@@ -771,6 +767,23 @@ def closed_candles(frame, timeframe_seconds, now=None):
     return frame
 
 
+def histogram_tip_slope(histogram):
+    """Return the slope between the tips of the latest two CLOSED histogram bars."""
+    values = np.asarray(histogram, dtype=float)[-2:]
+    if len(values) != 2 or not np.isfinite(values).all():
+        return None
+    slope = float(values[1] - values[0])
+    return slope if np.isfinite(slope) else None
+
+
+def histogram_tip_slope_matches_side(histogram, side):
+    """Require the connected last-two 1h histogram tips to slope with the setup."""
+    if side not in ("BUY", "SELL"):
+        return False
+    slope = histogram_tip_slope(histogram)
+    return slope is not None and (slope > 0 if side == "BUY" else slope < 0)
+
+
 def histogram_tip_shape(histogram, side, window=4):
     """Detect a rising valley for BUY or falling peak for SELL in connected MACD histogram tips."""
     values = np.asarray(histogram, dtype=float)[-window:]
@@ -951,32 +964,15 @@ def rsi_position_matches_side(item):
 
 
 def macd_position_matches_side(item):
-    """Require discovery MACD line order and histogram-tip slope to agree with BUY/SELL."""
+    """Require only the connected last-two histogram-tip slope to match BUY/SELL."""
     side = item.get("side")
     try:
-        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")) )
+        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
     except (KeyError, TypeError, ValueError):
         return False
     if not np.isfinite(slope) or slope == 0:
         return False
-    histogram_aligned = slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
-    if not histogram_aligned:
-        return False
-    # New setups freeze the line relationship that confirmed discovery. Live
-    # MACD values may move later without erasing the fixed support/resistance box.
-    value = item.get("macd_setup_value", item.get("macd_value"))
-    signal = item.get("macd_setup_signal", item.get("macd_signal"))
-    if value is None and signal is None:
-        return True  # Legacy snapshots: retain the previous histogram-only gate.
-    if value is None or signal is None:
-        return False
-    try:
-        value, signal = float(value), float(signal)
-    except (TypeError, ValueError):
-        return False
-    if not (np.isfinite(value) and np.isfinite(signal)) or value == signal:
-        return False
-    return value > signal if side == "BUY" else value < signal if side == "SELL" else False
+    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
 
 
 def rsi_cross_axis_matches_side(item):
@@ -1037,12 +1033,6 @@ def candidate_report_eligible(item):
     )
     if any(item.get(field) is None for field in rsi_discovery_fields):
         return oscillator_positions_match_side(item)
-    macd_cross_fields = (
-        "macd_cross", "macd_cross_value", "macd_cross_signal",
-        "macd_cross_zero_position",
-    )
-    if any(item.get(field) is None for field in macd_cross_fields):
-        return False
     try:
         slope = float(item.get("logreg_slope_pct"))
         low, high = float(item.get("zone_low")), float(item.get("zone_high"))
@@ -1057,7 +1047,6 @@ def candidate_report_eligible(item):
         return False
     return (
         rsi_cross_axis_matches_side(item)
-        and macd_cross_matches_side(item)
         and macd_position_matches_side(item)
     )
 
@@ -2092,6 +2081,12 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
             if cross_age >= 3.0:
                 if not setup.get("in_zone"):
+                    return None
+                # On the later return to the fixed 1h box, re-check the same
+                # two-closed-bar histogram-tip slope and current RSI line order.
+                # This is separate from, and does not alter, the 15m/5m triggers.
+                if (not histogram_tip_slope_matches_side(d.macd_hist.iloc[-2:].to_numpy(), setup.get("side"))
+                        or not rsi_position_matches_side(setup)):
                     return None
                 try:
                     frame15, frame5 = await asyncio.gather(
