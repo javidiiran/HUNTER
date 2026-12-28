@@ -127,7 +127,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1):
         return int(x0+(ix+.5)*step)
     for events,hrs,label in ((recent_boxes(m30,1800),5.0,"30M"),(recent_boxes(m15,900),1.75,"15M")):
         for ev in events:
-            col=GREEN if ev["direction"]==1 else RED
+            col=GREEN if str(ev["direction"]).lower() in ("1","buy","bullish") else RED
             left=cx(ev["created"]);right=min(x1,max(left+4,int(left+hrs*step)))
             top=py(ev["high"]);bottom=py(ev["low"])
             if bottom<top:top,bottom=bottom,top
