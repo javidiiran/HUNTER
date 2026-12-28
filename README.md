@@ -5,7 +5,7 @@ Kraken Futures market scanner for one-hour BUY/SELL signals.
 ## Signal rules
 
 - Log Regression centerline is calculated on log(close) with a 300-candle rolling linear regression; its slope must point in the signal direction.
-- RSI(14) with a 9-period simple signal line: BUY crossover occurs below the Log Regression centerline; SELL is the inverse above it.
+- RSI(14) with a 9-period simple signal line: At the RSI crossover, market price must be below the Log Regression centerline for BUY and above it for SELL.
 - MACD(12,26,9): BUY crossover must occur below zero; SELL crossover must occur above zero.
 - Both RSI and MACD crossovers must be present in the latest three 1h candles.
 - Signals are informational only. The scanner never places orders.
