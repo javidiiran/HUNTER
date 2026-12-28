@@ -1491,6 +1491,7 @@ def report_menu_keyboard(symbols=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
+    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
@@ -1683,6 +1684,44 @@ def format_btc_signal_context(btc, now=None):
         f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\n"
         f"شیب محور میانی LogReg: {slope_text}"
     )
+
+async def send_btc_status(session, state=None):
+    """Send a fresh BTC 1h context report followed by the standard BTC chart."""
+    btc_frame = await candles(session, "PF_XBTUSD", "1h", LOOKBACK + 35)
+    btc_closed = closed_candles(btc_frame, 3600)
+    btc_data = (
+        indicators(btc_closed)
+        if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
+    )
+    try:
+        btc_ratings = await fetch_technical_ratings(session, ["PF_XBTUSD"])
+    except Exception as exc:
+        logging.warning("BTC Technical Rating unavailable for manual status: %s", exc)
+        btc_ratings = {}
+    context = build_btc_signal_context(
+        btc_data, btc_ratings.get("PF_XBTUSD", {})
+    )
+    message = (
+        "₿ آخرین وضعیت بیت‌کوین | PF_XBTUSD\n"
+        + format_btc_signal_context(context)
+        + "\nTechnical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): "
+        + " ".join(
+            technical_rating_dot((context.get("btc_technical_ratings_all") or {}).get(tf))
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        )
+    )
+    delivered = await telegram(
+        session, message,
+        report_menu_keyboard([
+            item.get("symbol") for item in load_candidates().get("candidates", [])
+            if item.get("symbol")
+        ]),
+    )
+    if not delivered:
+        raise RuntimeError("ارسال گزارش وضعیت بیت‌کوین در تلگرام ناموفق بود.")
+    await send_chart(session, "PF_XBTUSD", state)
+    return context
+
 
 def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
