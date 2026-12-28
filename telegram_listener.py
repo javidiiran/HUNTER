@@ -79,7 +79,10 @@ async def write_repo_json(session, path, value, message):
 
 
 async def send_text(session, text, markup=None):
-    return await scanner.telegram(session, text, markup or scanner.report_menu_keyboard())
+    delivered = await scanner.telegram(session, text, markup or scanner.report_menu_keyboard())
+    if not delivered:
+        raise RuntimeError("Telegram sendMessage was not delivered")
+    return True
 
 
 async def render_chart_with_feedback(session, symbol, state):
