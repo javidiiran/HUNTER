@@ -707,5 +707,39 @@ class CrossTests(unittest.TestCase):
             self.assertTrue(result["eligible"])
 
 
+    def test_saved_top10_report_filters_reversed_or_missing_rsi_rows(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        from scanner import load_candidates, format_candidate_report
+
+        snapshot = {
+            "updated_at_tehran": "2026-12-28 12:00:00",
+            "candidates": [
+                {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 56, "rsi_signal": 50},
+                {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
+                {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
+                {"symbol": "PF_MISSING", "side": "SELL"},
+                {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 44, "rsi_signal": 50},
+            ],
+        }
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "top10.json"
+            path.write_text(json.dumps(snapshot))
+            with patch("scanner.CANDIDATES_FILE", path):
+                loaded = load_candidates()
+        symbols = [x["symbol"] for x in loaded["candidates"]]
+        self.assertEqual(symbols, ["PF_GOOD_BUY", "PF_GOOD_SELL"])
+        self.assertEqual(loaded["count"], 2)
+        report = format_candidate_report(loaded)
+        self.assertIn("PF_GOOD_BUY", report)
+        self.assertIn("PF_GOOD_SELL", report)
+        self.assertNotIn("PF_BAD_BUY", report)
+        self.assertNotIn("PF_BAD_SELL", report)
+        self.assertNotIn("PF_MISSING", report)
+
+
+
 if __name__ == "__main__":
     unittest.main()
