@@ -71,6 +71,32 @@ class CrossTests(unittest.TestCase):
         self.assertTrue(inside["in_zone"])
         self.assertTrue(inside["eligible"])
 
+    def test_after_three_hours_requires_both_current_and_entry_price_inside_zone(self):
+        from scanner import entry_zone_allowed
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        candidate = {
+            "setup_time": (now - pd.Timedelta(hours=4)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0, "last_price": 100.0,
+        }
+        self.assertTrue(entry_zone_allowed(candidate, 100.5, now))
+        self.assertFalse(entry_zone_allowed(candidate, 102.0, now))
+        candidate["last_price"] = 102.0
+        self.assertFalse(entry_zone_allowed(candidate, 100.5, now))
+
+    def test_entry_zone_gate_keeps_three_hour_grace_and_expires_at_24h(self):
+        from scanner import entry_zone_allowed
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        grace = {
+            "setup_time": (now - pd.Timedelta(hours=2, minutes=59)).isoformat(),
+            "last_price": 120.0,
+        }
+        self.assertTrue(entry_zone_allowed(grace, 130.0, now))
+        expired = {
+            "setup_time": (now - pd.Timedelta(hours=24)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0, "last_price": 100.0,
+        }
+        self.assertFalse(entry_zone_allowed(expired, 100.0, now))
+
     def test_setup_and_smc_zone_expire_after_24_hours(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-02T12:00:00Z")
