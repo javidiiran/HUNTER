@@ -1173,7 +1173,7 @@ def format_candidate_report(snapshot):
         lines.append(
             f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
             f"خستگی 1h: {fatigue_text}\n"
-            f"Technical Rating: {rating_text}\\n"
+            f"Technical Rating: {rating_text}\n"
             f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
             f"تریگر 5m: {trigger_mark(x.get('trigger_5m_pass', bool(x.get('trigger_5m'))))}"
         )
