@@ -1380,7 +1380,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار\n'
+        f'{side_emoji} سیگنال خودکار {side_label}\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
@@ -1399,8 +1399,8 @@ def format_signal_message(entry, btc_context=None, now=None):
         f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
         f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
         f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
-        f'وضعیت بیت‌کوین 1h: RSI {btc.get("btc_rsi_direction", "نامشخص")} | مدت از آخرین تقاطع RSI: {elapsed_duration(btc.get("btc_rsi_cross_time"), now)} | Technical Rating (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+        f'وضعیت بیت‌کوین 1h: RSI {btc.get("btc_rsi_direction", "نامشخص")} | مدت از آخرین تقاطع RSI: {elapsed_duration(btc.get("btc_rsi_cross_time"), now)} | شش دایره Technical Rating (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.'
     )
 
 def signal_already_sent(state, symbol, key):
@@ -2022,6 +2022,20 @@ async def main():
                             last_state_publish = time.monotonic()
                     except Exception as exc:
                         logging.warning("Signal state publish failed: %s", exc)
+                    # Auto-send this signal's chart only after Telegram confirms the signal.
+                    # A chart failure must not undo or duplicate the already-delivered signal.
+                    try:
+                        await send_chart(session, entry["symbol"], state)
+                    except Exception as exc:
+                        logging.exception("Automatic post-signal chart failed for %s", entry["symbol"])
+                        try:
+                            await telegram(
+                                session,
+                                f"⚠️ سیگنال {entry['symbol']} ارسال شد، اما ساخت تصویر خودکار ناموفق بود: {type(exc).__name__}",
+                                report_menu_keyboard([x.get("symbol") for x in candidates if x.get("symbol")]),
+                            )
+                        except Exception:
+                            logging.exception("Could not report automatic chart failure for %s", entry["symbol"])
             save_state(state)
             state_clock = time.monotonic()
             if state_clock - last_state_publish >= 300:
