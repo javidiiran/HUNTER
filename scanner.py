@@ -1175,6 +1175,11 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             )
             if not setup or not setup.get("eligible"):
                 return None
+            # An old retained box is not a fresh 1h RSI setup. Keep its state,
+            # but only let it enter this scan's top-10 while the actual RSI cross
+            # remains inside the latest three CLOSED 1h candles.
+            if detected is None:
+                return None
             # TradingView Recommend.All 1h must agree with LogReg direction.
             # Unknown ratings do not delete the persisted setup.
             rating_1h = rating.get("ratings", {}).get("1h")
