@@ -30,7 +30,7 @@ The top-ten list is sent to Telegram when its membership/order changes and is al
 
 ## Runtime
 
-GitHub Actions scans active `PF_` futures contracts every five minutes and repeats scans during each run. Add repository Actions secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+GitHub Actions scans active `PF_` futures contracts every five minutes and repeats scans during each run. The Telegram listener is a separate long-poll workflow: it runs for 5h40m, dispatches its successor before exit, and a five-minute guardian recovers it if a runner stops unexpectedly. Add repository Actions secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; the listener uses the built-in `GITHUB_TOKEN` with Actions and Contents permissions.
 
 ## Indicator compatibility note
 
@@ -47,7 +47,7 @@ Every final BUY/SELL report includes:
 - 24h TP estimate: current 300-candle Log Regression centerline projected 24 hourly bars using its fitted log-price slope. The plan is rejected if the projected target is not beyond entry in the trade direction.
 - Risk/reward ratio is shown. No order is placed.
 
-The top-ten list and every final signal carry inline Telegram chart buttons. Pressing a symbol button requests its chart; images are not sent automatically. The image renderer follows the NEXUS-style 1200x1340 dark layout: 120 visible 1h candles with 300-candle Log Regression channel, the stored 1h NEXUS SMC support/resistance zone with its exact price bounds and 24h validity, symbol-specific 30m/15m SMC overlays, 1h Impulse MACD, 1h two-line RSI, and separate asset/BTC WaveTrend panels calculated from the latest 40 one-hour candles. Callback clicks are polled during the scanner's GitHub Actions runtime; a click made between scheduled runs is processed on the next run.
+The top-ten list and every final signal carry inline Telegram chart buttons. Pressing a symbol button requests its chart; images are not sent automatically. The image renderer follows the NEXUS-style 1200x1340 dark layout: 120 visible 1h candles with 300-candle Log Regression channel, the stored 1h NEXUS SMC support/resistance zone with its exact price bounds and 24h validity, symbol-specific 30m/15m SMC overlays, 1h Impulse MACD, 1h two-line RSI, and separate asset/BTC WaveTrend panels calculated from the latest 40 one-hour candles. The independent Telegram listener handles `/start` and `/menu`, acknowledges callback clicks immediately, and processes reports without competing with the scanner's Kraken loop. Each button reads the latest saved `top10.json` or signal archive; it never launches a fresh market scan. Chart rendering runs as detached work so it does not block the listener's long-poll loop.
 
 ## Telegram report menu and saved history
 
