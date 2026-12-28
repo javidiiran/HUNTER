@@ -556,9 +556,12 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(saved["stop_loss"], 95.0)
         self.assertEqual(saved["tp_24h"], 112.0)
         report = format_saved_signal(saved, 1)
+        self.assertIn("🟢🟢 PF_TEST", report)
+        self.assertIn("صدور: 100", report)
         self.assertIn("SL: 95", report)
-        self.assertIn("TP 24h: 112", report)
-        self.assertIn("وضعیت بیت‌کوین | 1h", report)
+        self.assertIn("TP: 112", report)
+        self.assertIn("۱ساعت: —", report)
+        self.assertIn("اولین برخورد: ⏳ هنوز هیچ‌کدام لمس نشده", report)
 
     def test_buy_plan_uses_lowest_of_last_ten_and_30pct_margin_loss(self):
         from scanner import calculate_trade_plan
@@ -923,25 +926,35 @@ class OscillatorReportTests(unittest.TestCase):
         self.assertEqual(missing["macd_relation"], "نامشخص")
         self.assertNotIn("macd_zero_position", missing)
 
-    def test_final_and_saved_signal_reports_include_both_indicator_line_positions(self):
-        from scanner import format_saved_signal
+    def test_saved_signal_report_matches_nexus_compact_layout(self):
+        from scanner import format_saved_signal, format_latest_saved_signal
         saved = {
-            "symbol": "PF_TEST", "side": "SELL", "created_at_tehran": "12:00",
-            "price": 100, "stop_loss": 105, "tp_24h": 90,
-            "stop_distance_pct": 5, "leverage": 6, "risk_reward": 2,
-            "zone_low": 101, "zone_high": 103, "rank_score": 0.8,
-            "rsi_value": 42.5, "rsi_signal": 48.0,
-            "rsi_relation": "RSI پایین‌تر Signal",
-            "macd_value": 0.15, "macd_signal": 0.2, "macd_hist_slope": -0.05,
-            "macd_relation": "شیب هیستوگرام نزولی",
-            "trigger_15m": "t15", "trigger_5m": "t5",
+            "symbol": "PF_RAYUSD", "side": "BUY", "price": 1.349,
+            "stop_loss": 1.329, "tp_24h": 1.410979581,
+            "price_1h": 1.3396, "price_12h": 1.2925,
+            "first_touch": "SL", "daily_top10": True,
         }
-        report = format_saved_signal(saved, 1)
-        self.assertIn("RSI 42.50", report)
-        self.assertIn("RSI پایین‌تر از Signal", report)
-        self.assertIn("شیب نوک میله‌های هیستوگرام منفی", report)
-        self.assertIn("شیب نوک میله‌های هیستوگرام منفی/نزولی (همسو SELL)", report)
-        self.assertNotIn("صفر", report)
+        report = format_saved_signal(saved)
+        self.assertIn("🟢🟢🟣 PF_RAYUSD", report)
+        self.assertIn("صدور: 1.349", report)
+        self.assertIn("SL: 1.329", report)
+        self.assertIn("TP: 1.410979581", report)
+        self.assertIn("۱ساعت: 1.3396", report)
+        self.assertIn("۶ساعت: —", report)
+        self.assertIn("۱۲ساعت: 1.2925", report)
+        self.assertIn("۲۴ساعت: —", report)
+        self.assertIn("اولین برخورد: 🟥 SL (حد ضرر زودتر لمس شد)", report)
+        latest = format_latest_saved_signal(saved)
+        self.assertIn("آخرین سیگنال ذخیره‌شده:", latest)
+        self.assertIn("نتیجه اولین برخورد: 🟥 SL", latest)
+
+    def test_saved_signal_report_shows_open_when_no_first_touch(self):
+        from scanner import format_saved_signal, format_latest_saved_signal
+        saved = {"symbol": "PF_MOVRUSD", "side": "SELL", "stop_loss": 0.1117, "tp_24h": 0.07948862934}
+        report = format_saved_signal(saved)
+        self.assertIn("🔴🔴 PF_MOVRUSD", report)
+        self.assertIn("اولین برخورد: ⏳ هنوز هیچ‌کدام لمس نشده", report)
+        self.assertIn("نتیجه اولین برخورد: ⏳ باز", format_latest_saved_signal(saved))
 
 if __name__ == "__main__":
     unittest.main()
