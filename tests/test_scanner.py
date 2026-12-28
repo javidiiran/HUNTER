@@ -1133,9 +1133,13 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
         self.assertEqual(summary["BUY"]["logreg_direction"], 2)
         self.assertEqual(summary["BUY"]["rsi_position_aligned"], 1)
         self.assertEqual(summary["BUY"]["rsi_position_unknown"], 1)
-        self.assertEqual(summary["BUY"]["macd_unknown"], 1)
+        self.assertEqual(summary["BUY"]["rsi_passed"], 1)
+        self.assertEqual(summary["BUY"]["macd_unknown"], 0)
+        self.assertEqual(summary["BUY"]["macd_aligned"], 1)
         self.assertEqual(summary["SELL"]["logreg_direction"], 1)
         self.assertEqual(summary["SELL"]["rsi_cross_not_formed"], 1)
+        self.assertEqual(summary["SELL"]["rsi_passed"], 0)
+        self.assertEqual(summary["SELL"]["macd_aligned"], 0)
 
 
     def test_flat_price_does_not_fabricate_neutral_rsi(self):
