@@ -797,9 +797,11 @@ class CrossTests(unittest.TestCase):
         report = format_candidate_report(loaded)
         self.assertIn("PF_GOOD_BUY", report)
         self.assertIn("PF_GOOD_SELL", report)
-        self.assertIn("موقعیت RSI 1h", report)
-        self.assertIn("RSI بالاتر از Signal (همسو BUY)", report)
-        self.assertIn("RSI پایین‌تر از Signal (همسو SELL)", report)
+        # The current top-10 report is intentionally compact; oscillator
+        # details remain in the per-asset detail/signal reports.
+        self.assertNotIn("موقعیت RSI 1h", report)
+        self.assertNotIn("RSI بالاتر از Signal (همسو BUY)", report)
+        self.assertNotIn("RSI پایین‌تر از Signal (همسو SELL)", report)
         self.assertNotIn("PF_BAD_BUY", report)
         self.assertNotIn("PF_BAD_SELL", report)
         self.assertNotIn("PF_MISSING", report)
@@ -1380,6 +1382,55 @@ class TenMinuteTriggerTests(unittest.TestCase):
         self.assertTrue(callable(trigger_5m))
 
 
+class SmartEntryTriggerTests(unittest.TestCase):
+    def test_histogram_tip_shape_detects_buy_valley_and_sell_peak(self):
+        from scanner import histogram_tip_shape
+        buy_ok, _ = histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "BUY")
+        sell_ok, _ = histogram_tip_shape([-0.4, -0.1, -0.2, -0.5], "SELL")
+        self.assertTrue(buy_ok)
+        self.assertTrue(sell_ok)
+
+    def test_histogram_tip_shape_rejects_opposite_direction(self):
+        from scanner import histogram_tip_shape
+        self.assertFalse(histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "SELL")[0])
+        self.assertFalse(histogram_tip_shape([-0.4, -0.1, -0.2, -0.5], "BUY")[0])
+
+    def test_15m_trigger_can_reuse_a_recent_pre_cross_alignment(self):
+        from scanner import trigger_15m
+        from unittest.mock import patch
+        index = pd.date_range("2026-01-01T00:00:00Z", periods=50, freq="15min")
+        d = pd.DataFrame({
+            "macd": [0.0] * 50, "macd_sig": [0.0] * 50,
+            "close": [101.0] * 50, "ema20": [100.0] * 50,
+            "macd_hist": [0.0] * 50,
+        }, index=index)
+        d.loc[index[-3], ["macd", "macd_sig", "macd_hist"]] = [0.3, 0.1, 0.2]
+        d.loc[index[-2], ["macd", "macd_sig", "macd_hist"]] = [0.4, 0.1, 0.3]
+        d.loc[index[-1], ["macd", "macd_sig", "macd_hist"]] = [0.5, 0.1, 0.4]
+        with patch("scanner.indicators", return_value=d):
+            result = trigger_15m(d, "BUY", now=pd.Timestamp("2026-01-02T00:00:00Z"))
+        self.assertEqual(result, index[-1].isoformat())
+
+    def test_5m_trigger_ignores_the_unclosed_latest_candle(self):
+        from scanner import trigger_5m
+        from unittest.mock import patch
+        now = pd.Timestamp("2026-12-28T12:02:00Z")
+        index = pd.date_range(end="2026-12-28T12:00:00Z", periods=30, freq="5min")
+        d = pd.DataFrame({
+            "open": [99.0] * 30, "high": [100.0] * 30,
+            "low": [98.0] * 30, "close": [99.0] * 30,
+            "volume": [100.0] * 30, "ema20": [98.0] * 30,
+            "ema9": [99.0] * 30, "ema21": [98.5] * 30,
+            "macd_hist": [0.1, 0.2, 0.3] * 10,
+        }, index=index)
+        # This would be a breakout if the still-open 12:00 candle were used.
+        d.iloc[-1, d.columns.get_loc("close")] = 101.0
+        d.iloc[-1, d.columns.get_loc("high")] = 102.0
+        with patch("scanner.indicators", return_value=d):
+            result = trigger_5m(d, "BUY", now=now)
+        self.assertIsNone(result)
+
+
 class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
     def _frame(self, side):
         index = pd.date_range("2026-12-28T00:00:00Z", periods=4, freq="1h")
@@ -1468,7 +1519,7 @@ class CompactTopTenReportTests(unittest.TestCase):
             "candidates": [{
                 "symbol": "PF_ETHUSD", "side": "BUY", "average_score": 82.4,
                 "hourly_fatigue_score": 24, "rsi_value": 55, "rsi_signal": 50,
-                "macd_value": 1.2, "macd_signal": 0.8,
+                "macd_value": 1.2, "macd_signal": 0.8, "macd_hist_slope": 0.2,
                 "technical_ratings_all": {
                     "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
                     "1h": None, "4h": "BULLISH", "1d": "BEARISH",
