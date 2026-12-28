@@ -1423,6 +1423,8 @@ def build_btc_signal_context(d, technical_rating=None):
     result = {
         'btc_rsi_direction': 'نامشخص',
         'btc_rsi_relation': 'نامشخص',
+        'btc_rsi_value': None,
+        'btc_rsi_signal': None,
         'btc_rsi_cross_time': None,
         'btc_rsi_cross_axis_position': 'نامشخص',
         'btc_rsi_cross_price': None,
@@ -1438,6 +1440,8 @@ def build_btc_signal_context(d, technical_rating=None):
         latest = d.iloc[-1]
         rsi, signal = float(latest['rsi']), float(latest['rsi_sig'])
         if np.isfinite(rsi) and np.isfinite(signal):
+            result['btc_rsi_value'] = rsi
+            result['btc_rsi_signal'] = signal
             result['btc_rsi_relation'] = (
                 'RSI بالاتر از Signal' if rsi > signal
                 else 'RSI پایین‌تر از Signal' if rsi < signal
@@ -1494,7 +1498,7 @@ def format_btc_signal_context(btc, now=None):
         "━━ وضعیت بیت‌کوین | 1h ━━\n"
         f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
         f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\\n"
-        f"وضعیت فعلی دو خط RSI: {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\\n"
+        f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\\n"
         f"شیب محور میانی LogReg: {slope_text}"
     )
 
