@@ -1491,7 +1491,7 @@ def format_btc_signal_context(btc, now=None):
     cross_price = _display_number(btc.get('btc_rsi_cross_price'), 8)
     cross_mid = _display_number(btc.get('btc_rsi_cross_lr_mid'), 8)
     return (
-        "━━ وضعیت بیت‌کوین | 1h ━━\\n"
+        "━━ وضعیت بیت‌کوین | 1h ━━\n"
         f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
         f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\\n"
         f"وضعیت فعلی دو خط RSI: {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\\n"
@@ -1530,7 +1530,7 @@ def format_signal_message(entry, btc_context=None, now=None):
         f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
         f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
         f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        f'{format_btc_signal_context(btc, now)}\\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+        f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
     )
 
 def signal_already_sent(state, symbol, key):
