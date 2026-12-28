@@ -48,7 +48,7 @@ def indicators(frame):
     rs = gain / loss.replace(0, np.nan)
     rsi = 100 - 100 / (1 + rs)
     rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
-    rsi = rsi.mask((gain == 0) & (loss == 0), 50.0).fillna(50.0)
+    rsi = rsi.mask((gain == 0) & (loss == 0), 50.0)
     rsi_sig = rsi.rolling(RSI_SIGNAL_LENGTH).mean()
 
     ema_fast = c.ewm(span=MACD_FAST, adjust=False).mean()
@@ -344,18 +344,20 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
-    # In the live scanner RSI ordering is mandatory on every cycle.
-    # Missing, invalid, equal, or reversed values immediately invalidate the setup.
+    # Missing/non-finite oscillator data is a temporary data-quality gap, not
+    # evidence that a valid setup has reversed. Preserve the setup, but keep it
+    # out of this scan's candidate list until fresh values are available.
     if require_rsi or rsi_value is not None or rsi_signal is not None:
         try:
             rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
-            rsi_aligned = (
-                np.isfinite(rsi_value) and np.isfinite(rsi_signal)
-                and (rsi_value > rsi_signal if side == "BUY"
-                     else rsi_value < rsi_signal if side == "SELL" else False)
-            )
         except (TypeError, ValueError):
-            rsi_aligned = False
+            return None
+        if not (np.isfinite(rsi_value) and np.isfinite(rsi_signal)):
+            return None
+        rsi_aligned = (
+            rsi_value > rsi_signal if side == "BUY"
+            else rsi_value < rsi_signal if side == "SELL" else False
+        )
         if not rsi_aligned:
             setups.pop(symbol, None)
             return None
@@ -365,10 +367,14 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if require_macd or macd_value is not None or macd_signal is not None:
         try:
             macd_value, macd_signal = float(macd_value), float(macd_signal)
-            macd_aligned = (np.isfinite(macd_value) and np.isfinite(macd_signal)
-                and (macd_value > macd_signal if side == "BUY" else macd_value < macd_signal if side == "SELL" else False))
         except (TypeError, ValueError):
-            macd_aligned = False
+            return None
+        if not (np.isfinite(macd_value) and np.isfinite(macd_signal)):
+            return None
+        macd_aligned = (
+            macd_value > macd_signal if side == "BUY"
+            else macd_value < macd_signal if side == "SELL" else False
+        )
         if not macd_aligned:
             setups.pop(symbol, None)
             return None
