@@ -898,19 +898,19 @@ class OscillatorAlignmentTests(unittest.TestCase):
     def test_rsi_and_macd_both_must_match_direction(self):
         from scanner import oscillator_positions_match_side
         self.assertTrue(oscillator_positions_match_side({
-            "side": "BUY", "rsi_value": 61, "rsi_signal": 55,
+            "side": "BUY", "rsi_value": 61, "rsi_signal": 55, "macd_hist_slope": 0.2,
             "macd_value": 0.8, "macd_signal": 0.4,
         }))
         self.assertTrue(oscillator_positions_match_side({
-            "side": "SELL", "rsi_value": 39, "rsi_signal": 44,
+            "side": "SELL", "rsi_value": 39, "rsi_signal": 44, "macd_hist_slope": -0.2,
             "macd_value": -0.8, "macd_signal": -0.4,
         }))
         self.assertFalse(oscillator_positions_match_side({
-            "side": "BUY", "rsi_value": 61, "rsi_signal": 55,
+            "side": "BUY", "rsi_value": 61, "rsi_signal": 55, "macd_hist_slope": -0.2,
             "macd_value": 0.2, "macd_signal": 0.4,
         }))
         self.assertFalse(oscillator_positions_match_side({
-            "side": "SELL", "rsi_value": 39, "rsi_signal": 44,
+            "side": "SELL", "rsi_value": 39, "rsi_signal": 44, "macd_hist_slope": 0.2,
             "macd_value": -0.2, "macd_signal": -0.4,
         }))
 
@@ -921,18 +921,18 @@ class OscillatorAlignmentTests(unittest.TestCase):
         from unittest.mock import patch
         rows = [
             {"symbol": "PF_BUY_OK", "side": "BUY", "rsi_value": 60, "rsi_signal": 50,
-             "macd_value": 1.0, "macd_signal": 0.5, "rank_score": 1.0,
+             "macd_value": 1.0, "macd_signal": 0.5, "macd_hist_slope": 0.1, "rank_score": 1.0,
              "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": True,
              "distance_from_24h_extreme_pct": 0.5},
             {"symbol": "PF_BUY_BAD_MACD", "side": "BUY", "rsi_value": 60, "rsi_signal": 50,
-             "macd_value": 0.4, "macd_signal": 0.5, "rank_score": 1.0,
+             "macd_value": 0.4, "macd_signal": 0.5, "macd_hist_slope": -0.1, "rank_score": 1.0,
              "distance_from_24h_extreme_pct": 0.5},
             {"symbol": "PF_SELL_OK", "side": "SELL", "rsi_value": 40, "rsi_signal": 50,
-             "macd_value": -1.0, "macd_signal": -0.5, "rank_score": 1.0,
+             "macd_value": -1.0, "macd_signal": -0.5, "macd_hist_slope": -0.1, "rank_score": 1.0,
              "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2, "in_zone": True,
              "distance_from_24h_extreme_pct": 0.5},
             {"symbol": "PF_SELL_BAD_MACD", "side": "SELL", "rsi_value": 40, "rsi_signal": 50,
-             "macd_value": -0.4, "macd_signal": -0.5, "rank_score": 1.0,
+             "macd_value": -0.4, "macd_signal": -0.5, "macd_hist_slope": 0.1, "rank_score": 1.0,
              "distance_from_24h_extreme_pct": 0.5},
         ]
         ranked = rank_candidates(rows)
@@ -948,10 +948,10 @@ class OscillatorAlignmentTests(unittest.TestCase):
     def test_missing_nan_or_equal_macd_is_rejected(self):
         from scanner import oscillator_positions_match_side
         base = {"side": "BUY", "rsi_value": 60, "rsi_signal": 50,
-                "macd_value": 1.0, "macd_signal": 0.5}
+                "macd_value": 1.0, "macd_signal": 0.5, "macd_hist_slope": 0.1}
         for patch in (
-            {"macd_value": None}, {"macd_signal": float("nan")},
-            {"macd_value": 0.5, "macd_signal": 0.5},
+            {"macd_hist_slope": None}, {"macd_hist_slope": float("nan")},
+            {"macd_hist_slope": 0.0}, {"macd_hist_slope": -0.1},
         ):
             self.assertFalse(oscillator_positions_match_side({**base, **patch}))
 
@@ -1086,6 +1086,7 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
             "rsi_sig": [35.0] * 5,
             "macd": [-2.0, -2.0, -2.0, -2.0, -1.0 if slope > 0 else -3.0],
             "macd_sig": [-1.5] * 5,
+            "macd_hist": ([-0.5, -0.5, -0.4, -0.3, -0.2] if slope > 0 else [-0.5, -0.5, -0.6, -0.7, -0.8]),
         }, index=index)
 
     def test_buy_diagnostic_counts_direction_position_cross_and_macd(self):
