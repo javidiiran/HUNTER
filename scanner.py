@@ -242,7 +242,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     )
     old["age_hours"] = age
     old["grace_active"] = False
-    old["signal_valid"] = age < 24.0
+    old["signal_valid"] = age < 24.0 and low is not None and high is not None
     old["eligible"] = age < 34.0 and low is not None and high is not None
     old["zone_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=34)).isoformat()
     old["signal_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=24)).isoformat()
