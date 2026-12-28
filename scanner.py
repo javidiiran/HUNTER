@@ -425,7 +425,7 @@ def merge_persisted_state(local, remote):
     local_was_cleared = bool(remote_clear and (not local_clear or remote_clear > local_clear))
 
     if local_was_cleared:
-        signals = [
+        signals = list(remote.get("saved_signals", [])) + [
             item for item in local.get("saved_signals", [])
             if item.get("created_at_utc") and item["created_at_utc"] > remote_clear
         ]
