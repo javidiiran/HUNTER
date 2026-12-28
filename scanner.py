@@ -118,7 +118,6 @@ def indicator_line_snapshot(frame):
     unknown = {
         "rsi_value": None, "rsi_signal": None, "rsi_relation": "نامشخص",
         "macd_value": None, "macd_signal": None, "macd_relation": "نامشخص",
-        "macd_zero_position": "نامشخص",
     }
     if frame is None or frame.empty:
         return unknown.copy()
@@ -135,7 +134,6 @@ def indicator_line_snapshot(frame):
         "rsi_relation": f"RSI {_relative_position(rsi, rsi_signal)} Signal",
         "macd_value": macd, "macd_signal": macd_signal,
         "macd_relation": f"MACD {_relative_position(macd, macd_signal)} Signal",
-        "macd_zero_position": f"MACD {_zero_position(macd)} | MACD Signal {_zero_position(macd_signal)}",
     }
 
 
@@ -225,9 +223,18 @@ def detect_hourly(frame):
     rsi_cross = rsi_crosses[-1]
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
+    cross_close = float(d.close.iloc[rsi_cross])
+    cross_mid = float(d.lr_mid.iloc[rsi_cross])
+    cross_rsi = float(d.rsi.iloc[rsi_cross])
+    cross_rsi_signal = float(d.rsi_sig.iloc[rsi_cross])
     return {
         "side": side, "rank_score": abs(slope),
         "rsi_cross": rsi_cross_time,
+        "rsi_cross_price": cross_close,
+        "rsi_cross_lr_mid": cross_mid,
+        "rsi_cross_rsi": cross_rsi,
+        "rsi_cross_signal": cross_rsi_signal,
+        "rsi_cross_axis_position": "زیر محور میانی" if cross_close < cross_mid else "بالای محور میانی" if cross_close > cross_mid else "روی محور میانی",
         "macd_value": macd_value,
         "macd_signal": macd_signal,
         "macd_direction": side,
@@ -485,7 +492,7 @@ def rank_candidates(items, limit=TOP_N):
     for item in items:
         if not item:
             continue
-        # Final selection gate: reject missing, equal, invalid, or reversed RSI lines.
+        # Final gate: strict RSI and MACD line direction must both match the LogReg side.
         if not oscillator_positions_match_side(item):
             continue
         distance = item.get("distance_from_24h_extreme_pct")
@@ -783,8 +790,9 @@ def format_candidate_report(snapshot):
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
-            f"تقاطع RSI: {x.get('rsi_cross', '?')}\n"
-            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)} | {x.get('macd_zero_position', 'نامشخص')}\n"
+            f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
+            f"RSI/Signal لحظه تقاطع: {_display_number(x.get('rsi_cross_rsi'), 2)} / {_display_number(x.get('rsi_cross_signal'), 2)}\n"
+            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
@@ -829,7 +837,7 @@ def format_saved_signal(x, n):
             f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
-            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {x.get('macd_relation', 'نامشخص')} | {x.get('macd_zero_position', 'نامشخص')}\n"
+            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
 
 
@@ -863,8 +871,9 @@ def format_candidate_detail(candidate, snapshot):
         f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
         f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
-        f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
-        f"موقعیت MACD 1h: MACD {_display_number(candidate.get('macd_value'), 6)} در برابر Signal {_display_number(candidate.get('macd_signal'), 6)}؛ {macd_position_description(candidate)} | {candidate.get('macd_zero_position', 'نامشخص')}\n"
+        f"تقاطع RSI: {candidate.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(candidate.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(candidate.get('rsi_cross_lr_mid'), 8)} ({candidate.get('rsi_cross_axis_position', 'نامشخص')})\n"
+        f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
+        f"موقعیت MACD 1h: MACD {_display_number(candidate.get('macd_value'), 6)} در برابر Signal {_display_number(candidate.get('macd_signal'), 6)}؛ {macd_position_description(candidate)}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
         f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
@@ -1277,7 +1286,7 @@ async def main():
                     f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
                     f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
-                    f"موقعیت MACD 1h: MACD {entry['macd_value']:.6g} در برابر Signal {entry['macd_signal']:.6g}؛ {entry['macd_relation']} | {entry['macd_zero_position']}\n"
+                    f"موقعیت MACD 1h: MACD {entry['macd_value']:.6g} در برابر Signal {entry['macd_signal']:.6g}؛ {macd_position_description(entry)}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 5m: {entry['trigger_5m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
