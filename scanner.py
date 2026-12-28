@@ -1063,18 +1063,6 @@ def format_candidate_report(snapshot):
     ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
              f"تعداد واجد شرایط: {len(candidates)}"]
-    diagnostics = snapshot.get("filter_diagnostics", {})
-    for side, title in (("BUY", "🟢 شیب مثبت LogReg / BUY"), ("SELL", "🔴 شیب منفی LogReg / SELL")):
-        x = diagnostics.get(side, {})
-        if x:
-            lines.append(
-                f"{title}: {x.get('logreg_direction', 0)} ارز | "
-                f"RSI همسو: {x.get('rsi_position_aligned', 0)}، مخالف: {x.get('rsi_position_opposed', 0)}، نامشخص: {x.get('rsi_position_unknown', 0)} | "
-                f"تقاطع RSI شکل‌گرفته: {x.get('rsi_cross_formed', 0)}، شکل‌نگرفته: {x.get('rsi_cross_not_formed', 0)}، نامشخص: {x.get('rsi_cross_unknown', 0)} | "
-                f"MACD همسو: {x.get('macd_aligned', 0)}، مخالف: {x.get('macd_opposed', 0)}، نامشخص: {x.get('macd_unknown', 0)} | "
-                f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)}، مخالف: {x.get('technical_rating_opposed', 0)}، نامشخص: {x.get('technical_rating_unknown', 0)} | "
-                f"عبور از همه فیلترها: {x.get('all_oscillator_filters_pass', 0)}"
-            )
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
         zone_text = (f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
@@ -1091,8 +1079,10 @@ def format_candidate_report(snapshot):
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
             f"RSI/Signal لحظه تقاطع: {_display_number(x.get('rsi_cross_rsi'), 2)} / {_display_number(x.get('rsi_cross_signal'), 2)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
-            f"Technical Rating 1h (TradingView Recommend.All): {x.get('technical_rating_1h') or 'نامشخص'}\n"
-            f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
+            f"Technical Rating ALL: " + " | ".join(
+                f"{tf}={((x.get('technical_ratings_all') or {}).get(tf) or 'نامشخص')}"
+                for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+            ) + f"\nنمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
         lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
@@ -1273,6 +1263,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             # classification, but never use it to include/exclude a candidate.
             rating_1h = rating.get("ratings", {}).get("1h")
             setup["technical_rating_1h"] = rating_1h
+            setup["technical_ratings_all"] = dict(rating.get("ratings", {}))
             setup["technical_rating_source"] = rating.get("source", "TradingView Recommend.All")
             setup["technical_rating_status"] = rating.get("status", "unavailable")
             # Backfill cross-candle values for setups created before those report
