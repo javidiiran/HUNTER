@@ -197,10 +197,9 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
 
     # RSI(14) and Signal SMA9 are always visible on the main price chart.
     if len(oscillator) > 1 and len(signal) == len(oscillator):
-        def rsi_y(value):
-            return int(y1 - max(0.0, min(100.0, float(value))) / 100.0 * (y1-y0))
-        osc_points=[(int(x0+(i+.5)*step),rsi_y(v)) for i,v in enumerate(oscillator)]
-        sig_points=[(int(x0+(i+.5)*step),rsi_y(v)) for i,v in enumerate(signal)]
+        # log_channel maps RSI and its SMA14 into the LogReg price channel.
+        osc_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(oscillator)]
+        sig_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(signal)]
         d.line(osc_points,fill=(178,90,255),width=5)
         d.line(sig_points,fill=(255,205,65),width=4)
         d.text((x0+8,y0+28),"RSI(14) ━   SIGNAL SMA9 ━",font=font(14),fill=(225,215,240))
