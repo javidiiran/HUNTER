@@ -1240,8 +1240,10 @@ class NexusFormulaParityTests(unittest.TestCase):
             classify_recommendation, tradingview_ticker_for_futures_symbol,
             _parse_rows, TV_INTERVAL_COLUMNS, TV_COLUMNS,
         )
-        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_XBTUSD"), "KRAKEN:PF_XBTUSD")
-        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_ETHUSD"), "KRAKEN:PF_ETHUSD")
+        # Match NEXUS SMC exactly: strip PF_/PI_/FI_/FF_ before TradingView lookup.
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_XBTUSD"), "KRAKEN:XBTUSD")
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_ETHUSD"), "KRAKEN:ETHUSD")
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PI_SOLUSD"), "KRAKEN:SOLUSD")
         self.assertEqual(classify_recommendation(0.10001), "BULLISH")
         self.assertEqual(classify_recommendation(-0.10001), "BEARISH")
         self.assertEqual(classify_recommendation(0.1), "NEUTRAL")
@@ -1249,8 +1251,8 @@ class NexusFormulaParityTests(unittest.TestCase):
         self.assertEqual(len(TV_COLUMNS), 6)
         self.assertEqual(tuple(TV_INTERVAL_COLUMNS), ("5m", "15m", "30m", "1h", "4h", "1d"))
         parsed = _parse_rows(
-            [{"s": "KRAKEN:PF_ETHUSD", "d": [0.2, -0.2, 0.0, 0.3, -0.3, 0.15]}],
-            {"PF_ETHUSD": "KRAKEN:PF_ETHUSD"},
+            [{"s": "KRAKEN:ETHUSD", "d": [0.2, -0.2, 0.0, 0.3, -0.3, 0.15]}],
+            {"PF_ETHUSD": "KRAKEN:ETHUSD"},
         )
         self.assertEqual(parsed["PF_ETHUSD"][3], 0.3)
 
@@ -1559,6 +1561,8 @@ class CompactTopTenReportTests(unittest.TestCase):
         self.assertIn("امتیاز میانگین: 82.4/100", report)
         self.assertIn("خستگی 1h: 24/100", report)
         self.assertIn("5m 🟢 | 15m 🔴 | 30m ⚪ | 1h ⚪ | 4h 🟢 | 1d 🔴", report)
+        self.assertIn("وضعیت بیت‌کوین | 1h", report)
+        self.assertIn("شیب محور میانی LogReg", report)
         self.assertIn("تریگر 15m: ✓ | تریگر 5m: ✗", report)
         self.assertNotIn("RSI", report)
         self.assertNotIn("MACD", report)
@@ -1626,8 +1630,9 @@ class AutomaticSignalReportTests(unittest.TestCase):
             },
         }
         message = format_signal_message(self._entry(), btc, now="2026-12-28T12:00:00Z")
-        self.assertIn("وضعیت بیت‌کوین 1h: RSI نزولی | مدت از آخرین تقاطع RSI: 2 ساعت و 0 دقیقه", message)
-        self.assertIn("Technical Rating (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 ⚪ 🟢 🔴 🟢", message)
+        self.assertIn("آخرین تقاطع RSI: 2 ساعت و 0 دقیقه قبل", message)
+        self.assertIn("وضعیت فعلی دو خط RSI: RSI پایین‌تر از Signal", message)
+        self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 ⚪ 🟢 🔴 🟢", message)
         self.assertIn("اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.", message)
         self.assertTrue(message.splitlines()[-1].startswith("وضعیت بیت‌کوین 1h: RSI"))
 
@@ -1639,6 +1644,8 @@ class AutomaticSignalReportTests(unittest.TestCase):
             "rsi_sig": [50, 50, 50, 50, 50],
         }, index=index)
         self.assertEqual(latest_rsi_cross_time(d), index[3].isoformat())
+        from scanner import latest_rsi_cross_index
+        self.assertEqual(latest_rsi_cross_index(d), 3)
 
     def test_missing_timestamps_are_reported_as_unknown(self):
         from scanner import elapsed_duration
