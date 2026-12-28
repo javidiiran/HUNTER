@@ -648,7 +648,7 @@ class CrossTests(unittest.TestCase):
         invalid_sell.loc[index[11], "open"] = 13.0
         self.assertIsNone(build_price_zone(invalid_sell, "SELL"))
 
-    def test_15m_trigger_requires_histogram_shape_after_the_hourly_rsi_cross(self):
+    def test_15m_trigger_accepts_latest_four_candle_pivot_even_if_before_rsi_cross(self):
         from unittest.mock import patch
         from scanner import trigger_15m
         index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
@@ -660,11 +660,11 @@ class CrossTests(unittest.TestCase):
         with patch("scanner.indicators", return_value=d):
             result = trigger_15m(
                 pd.DataFrame({"close": [102.0] * 50}), "BUY",
-                rsi_cross_time=index[-5].isoformat(),
+                rsi_cross_time=index[-2].isoformat(),
             )
-        self.assertEqual(result, index[-2].isoformat())
+        self.assertEqual(result, index[-3].isoformat())
 
-    def test_15m_trigger_waits_for_four_closed_candles_after_rsi_cross(self):
+    def test_15m_trigger_waits_until_a_closed_15m_candle_after_rsi_cross(self):
         from unittest.mock import patch
         from scanner import trigger_15m
         index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
@@ -676,7 +676,7 @@ class CrossTests(unittest.TestCase):
         with patch("scanner.indicators", return_value=d):
             result = trigger_15m(
                 pd.DataFrame({"close": [102.0] * 50}), "BUY",
-                rsi_cross_time=index[-4].isoformat(),
+                rsi_cross_time=index[-1].isoformat(),
             )
         self.assertIsNone(result)
 
