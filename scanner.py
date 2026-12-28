@@ -1622,7 +1622,8 @@ async def send_chart(session, symbol, state=None):
     form = aiohttp.FormData()
     form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
     form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
-    form.add_field("reply_markup", json.dumps(report_menu_keyboard([symbol]), ensure_ascii=False))
+    current_symbols = [x.get("symbol") for x in load_candidates().get("candidates", []) if x.get("symbol")]
+    form.add_field("reply_markup", json.dumps(report_menu_keyboard(current_symbols), ensure_ascii=False))
     async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
                             timeout=aiohttp.ClientTimeout(total=90)) as response:
         response.raise_for_status()
