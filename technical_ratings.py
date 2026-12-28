@@ -83,14 +83,12 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
 
     parsed: dict[str, list[Any]] = {}
     tickers = list(dict.fromkeys(requested.values()))
-    for start in range(0, len(tickers), 40):
-        batch = tickers[start:start + 40]
-        try:
-            parsed.update(_parse_rows(await _request(session, batch), {
-                symbol: ticker for symbol, ticker in requested.items() if ticker in batch
-            }))
-        except Exception as exc:
-            LOG.warning("TradingView Recommend.All batch failed: %s", exc)
+    try:
+        # Match NEXUS SMC: request the complete symbol universe in one batch,
+        # then retry only incomplete symbols individually.
+        parsed = _parse_rows(await _request(session, tickers), requested)
+    except Exception as exc:
+        LOG.warning("TradingView Recommend.All batch failed: %s", exc)
 
     async def retry_one(symbol: str, ticker: str) -> tuple[str, list[Any] | None]:
         candidates = [ticker]
