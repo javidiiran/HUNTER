@@ -1946,7 +1946,8 @@ async def main():
             logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
             ratings = await fetch_technical_ratings(session, symbols)
             rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
-            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))            btc_hourly = None
+            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))
+            btc_hourly = None
             try:
                 btc_frame = await candles(session, 'PF_XBTUSD', '1h', LOOKBACK + 35)
                 btc_closed = closed_candles(btc_frame, 3600)
