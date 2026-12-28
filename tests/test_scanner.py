@@ -1651,7 +1651,7 @@ class CompactTopTenReportTests(unittest.TestCase):
         self.assertIn("شیب محور میانی LogReg", report)
         self.assertIn("تریگر 15m: ✓ | تریگر 5m: ✗", report)
         self.assertNotIn("موقعیت RSI 1h", report)
-        self.assertNotIn("MACD", report)
+        self.assertIn("MACD بیت‌کوین | 1h", report)
         self.assertNotIn("محور میانی LogReg ارز", report)
         self.assertNotIn("باکس", report)
 
