@@ -419,6 +419,25 @@ def rsi_position_matches_side(item):
     return False
 
 
+def rsi_position_description(item):
+    """Build the displayed RSI relationship from numeric values, never stale text fields."""
+    try:
+        value = float(item["rsi_value"])
+        signal = float(item["rsi_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return "موقعیت RSI نامشخص"
+    if not np.isfinite(value) or not np.isfinite(signal):
+        return "موقعیت RSI نامشخص"
+    relation = "RSI بالاتر از Signal" if value > signal else (
+        "RSI پایین‌تر از Signal" if value < signal else "RSI برابر Signal"
+    )
+    if side in ("BUY", "SELL"):
+        aligned = (value > signal) if side == "BUY" else (value < signal)
+        return f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
+    return relation
+
+
 def rank_candidates(items, limit=TOP_N):
     """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
     valid = []
@@ -722,7 +741,7 @@ def format_candidate_report(snapshot):
             f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب جهت‌دار: {float(x.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}%)\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-            f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {x.get('rsi_relation', 'نامشخص')} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
+            f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {x.get('macd_relation', 'نامشخص')} | {x.get('macd_zero_position', 'نامشخص')}\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
@@ -768,7 +787,7 @@ def format_saved_signal(x, n):
             f"فاصله استاپ: {float(x.get('stop_distance_pct', 0)):.3f}% | اهرم: {float(x.get('leverage', 0)):.2f}x | "
             f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
-            f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {x.get('rsi_relation', 'نامشخص')}\n"
+            f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {x.get('macd_relation', 'نامشخص')} | {x.get('macd_zero_position', 'نامشخص')}\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
 
@@ -802,7 +821,7 @@ def format_candidate_detail(candidate, snapshot):
         f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
         f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
-        f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {candidate.get('rsi_relation', 'نامشخص')}\n"
+        f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
         f"موقعیت MACD 1h: MACD {_display_number(candidate.get('macd_value'), 6)} در برابر Signal {_display_number(candidate.get('macd_signal'), 6)}؛ {candidate.get('macd_relation', 'نامشخص')} | {candidate.get('macd_zero_position', 'نامشخص')}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
@@ -1213,7 +1232,7 @@ async def main():
                     f"شیب LogReg یک‌ساعته: {entry['rank_score']:.5f}%\n"
                     f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
-                    f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {entry['rsi_relation']}\n"
+                    f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
                     f"موقعیت MACD 1h: MACD {entry['macd_value']:.6g} در برابر Signal {entry['macd_signal']:.6g}؛ {entry['macd_relation']} | {entry['macd_zero_position']}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 5m: {entry['trigger_5m']}\n"
