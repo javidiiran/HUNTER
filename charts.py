@@ -1,0 +1,149 @@
+from io import BytesIO
+from math import exp, log
+from datetime import datetime, timezone
+from PIL import Image, ImageDraw, ImageFont
+from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds, first_post_creation_breakout
+
+W,H=1200,1340
+BG=(13,19,30); PANEL=(20,29,43); GRID=(48,61,78); TEXT=(225,233,243); MUTED=(145,160,179)
+GREEN=(42,205,132); RED=(239,91,103); BLUE=(83,163,245); YELLOW=(242,190,83); PURPLE=(180,160,220)
+
+def font(n):
+    try:return ImageFont.truetype("DejaVuSans.ttf",n)
+    except OSError:return ImageFont.load_default()
+
+def valid(rows):
+    return [r for r in (rows or []) if all(k in r and r[k] is not None for k in ("open","high","low","close"))]
+
+def ema(v,p):
+    if not v:return []
+    a=2/(p+1); out=[v[0]]
+    for x in v[1:]:out.append(a*x+(1-a)*out[-1])
+    return out
+
+def sma(v,p):
+    return [sum(v[max(0,i-p+1):i+1])/len(v[max(0,i-p+1):i+1]) for i in range(len(v))]
+
+def rsi_pair(rows):
+    c=[float(x["close"]) for x in rows]
+    if len(c)<2:return [],[]
+    changes=[0.0]+[b-a for a,b in zip(c,c[1:])]
+    gains=[max(x,0) for x in changes]; losses=[max(-x,0) for x in changes]
+    def smma(v,p):
+        if not v:return []
+        out=[v[0]]
+        for x in v[1:]:out.append((out[-1]*(p-1)+x)/p)
+        return out
+    ag,al=smma(gains,14),smma(losses,14)
+    r=[50.0 if g+l==0 else 100.0 if l==0 else 100-100/(1+g/l) for g,l in zip(ag,al)]
+    return r,sma(r,9)
+
+def wt_pair(rows):
+    ap=[(float(x["high"])+float(x["low"])+float(x["close"]))/3 for x in rows]
+    esa=ema(ap,10); dev=ema([abs(x-y) for x,y in zip(ap,esa)],10)
+    ci=[(x-y)/(0.015*z) if z>1e-12 else 0 for x,y,z in zip(ap,esa,dev)]
+    wt1=ema(ci,21)
+    return wt1,sma(wt1,4)
+
+def log_channel(rows,length=300,width=1.5):
+    sample=rows[-length:]; c=[float(x["close"]) for x in sample]
+    if len(c)<3 or min(c)<=0:return [],[],[]
+    y=[log(x) for x in c]; n=len(y); mx=(n-1)/2; my=sum(y)/n
+    den=sum((i-mx)**2 for i in range(n))
+    slope=sum((i-mx)*(v-my) for i,v in enumerate(y))/den if den else 0
+    intercept=my-slope*mx
+    fit=[intercept+slope*i for i in range(n)]
+    sd=(sum((a-b)**2 for a,b in zip(y,fit))/n)**0.5
+    return ([exp(v+width*sd) for v in fit],
+            [exp(v) for v in fit],
+            [exp(v-width*sd) for v in fit])
+
+def recent_boxes(rows,seconds):
+    now=int(datetime.now(timezone.utc).timestamp()*1000)
+    candles=candles_from_rows(rows,seconds,now)
+    if len(candles)<202:return []
+    blocks=[]; build_all_smc_boxes(candles,history_blocks=blocks)
+    events=[]
+    for kind,block in blocks:
+        found=first_post_creation_breakout(block,candles)
+        if found is None:continue
+        idx,direction=found; low,high=ob_price_bounds(block)
+        events.append({"direction":direction,"low":low,"high":high,
+                       "created":candles[block.created_index].time,"time":candles[idx].time})
+    events.sort(key=lambda x:-x["time"])
+    return events[:1]
+
+def render_chart(symbol,h1,m30,m15,btc_h1):
+    h1=valid(h1); m30=valid(m30); m15=valid(m15); btc_h1=valid(btc_h1)
+    if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<40:
+        raise ValueError("داده کافی برای ساخت تصویر هم‌فرمت NEXUS موجود نیست")
+    visible=h1[-120:]; calc=h1[-300:]
+    im=Image.new("RGB",(W,H),BG); d=ImageDraw.Draw(im)
+    d.text((42,24),f"NEXUS FUTURES  |  {symbol}",font=font(34),fill=TEXT)
+    d.text((44,72),"1H PRICE / LOG REGRESSION / 30M-15M SMC / 1H RSI / DUAL WAVETREND",font=font(16),fill=MUTED)
+    x0,x1,y0,y1=62,W-38,125,600
+    d.rounded_rectangle((28,108,W-24,620),radius=18,fill=PANEL)
+    upper,middle,lower=log_channel(calc)
+    upper,middle,lower=upper[-120:],middle[-120:],lower[-120:]
+    highs=[float(x["high"]) for x in visible]; lows=[float(x["low"]) for x in visible]
+    pmin=min(lows+lower); pmax=max(highs+upper); pad=max((pmax-pmin)*.05,1e-12); pmin-=pad;pmax+=pad
+    def py(v):return int(y1-(v-pmin)/(pmax-pmin)*(y1-y0))
+    step=(x1-x0)/len(visible); bw=max(2,int(step*.58))
+    for j in range(5):
+        yy=y0+j*(y1-y0)//4; d.line((x0,yy,x1,yy),fill=GRID,width=1)
+    # regression channel behind candles
+    pts_u=[];pts_m=[];pts_l=[]
+    for i,(u,m,l) in enumerate(zip(upper,middle,lower)):
+        xx=int(x0+(i+.5)*step);pts_u.append((xx,py(u)));pts_m.append((xx,py(m)));pts_l.append((xx,py(l)))
+    layer=Image.new("RGBA",im.size,(0,0,0,0));ld=ImageDraw.Draw(layer)
+    ld.polygon(pts_u+list(reversed(pts_l)),fill=(126,87,194,25))
+    im=Image.alpha_composite(im.convert("RGBA"),layer).convert("RGB");d=ImageDraw.Draw(im)
+    d.line(pts_u,fill=PURPLE,width=3);d.line(pts_m,fill=(145,145,165),width=2);d.line(pts_l,fill=PURPLE,width=3)
+    for i,c in enumerate(visible):
+        xx=int(x0+(i+.5)*step);op=float(c["open"]);cl=float(c["close"]);hi=float(c["high"]);lo=float(c["low"])
+        col=GREEN if cl>=op else RED
+        d.line((xx,py(hi),xx,py(lo)),fill=col,width=2)
+        a,b=sorted((py(op),py(cl)));d.rectangle((xx-bw//2,a,xx+bw//2,max(a+2,b)),fill=col)
+    # Latest symbol-specific SMC zones: 10x30m and 7x15m candles.
+    htimes=[int(float(x["time"])) for x in visible]
+    def cx(stamp):
+        if stamp>10_000_000_000:stamp//=1000
+        ix=min(range(len(htimes)),key=lambda i:abs((htimes[i]//1000 if htimes[i]>10_000_000_000 else htimes[i])-stamp))
+        return int(x0+(ix+.5)*step)
+    for events,hrs,label in ((recent_boxes(m30,1800),5.0,"30M"),(recent_boxes(m15,900),1.75,"15M")):
+        for ev in events:
+            col=GREEN if ev["direction"]==1 else RED
+            left=cx(ev["created"]);right=min(x1,max(left+4,int(left+hrs*step)))
+            top=py(ev["high"]);bottom=py(ev["low"])
+            if bottom<top:top,bottom=bottom,top
+            overlay=Image.new("RGBA",im.size,(0,0,0,0));od=ImageDraw.Draw(overlay)
+            od.rectangle((left,top,right,bottom),fill=(*col,34),outline=(*col,245),width=3)
+            im=Image.alpha_composite(im.convert("RGBA"),overlay).convert("RGB");d=ImageDraw.Draw(im)
+            d.text((left+4,max(y0,top+2)),f"{label} SMC",font=font(12),fill=col)
+    d=ImageDraw.Draw(im);d.text((x0,575),f"Last 1H close: {float(visible[-1]['close']):.8g} | 120 candles",font=font(16),fill=MUTED)
+
+    def panel(top,bottom,title):
+        d.rounded_rectangle((28,top-12,W-24,bottom+12),radius=16,fill=PANEL)
+        d.text((48,top-4),title,font=font(22),fill=TEXT)
+        return 62,W-42,top+36,bottom-12
+    # 1h RSI two-line panel (NEXUS chart convention)
+    px0,px1,ct,cb=panel(650,795,"1H  •  RSI(14) / SMA9 SIGNAL")
+    r,rs=rsi_pair(calc);r,rs=r[-50:],rs[-50:]
+    def ry(v):return int(cb-v/100*(cb-ct))
+    for level,col in ((70,RED),(50,GRID),(30,GREEN)):
+        yy=ry(level);d.line((px0,yy,px1,yy),fill=col,width=2 if level!=50 else 1)
+    d.line([(int(px0+i*(px1-px0)/max(len(r)-1,1)),ry(v)) for i,v in enumerate(r)],fill=BLUE,width=4)
+    d.line([(int(px0+i*(px1-px0)/max(len(rs)-1,1)),ry(v)) for i,v in enumerate(rs)],fill=YELLOW,width=3)
+    d.text((px1-260,652),"RSI(14) ━   SMA9 ━",font=font(16),fill=MUTED)
+
+    def wt_panel(top,bottom,rows,title):
+        px0,px1,ct,cb=panel(top,bottom,title)
+        a,b=wt_pair(valid(rows)[-40:]);lo=min(a+b);hi=max(a+b);pad=max((hi-lo)*.12,1e-9);lo-=pad;hi+=pad
+        def wy(v):return int(cb-(v-lo)/(hi-lo)*(cb-ct))
+        if lo<=0<=hi:d.line((px0,wy(0),px1,wy(0)),fill=GRID,width=1)
+        d.line([(int(px0+i*(px1-px0)/max(len(a)-1,1)),wy(v)) for i,v in enumerate(a)],fill=BLUE,width=4)
+        d.line([(int(px0+i*(px1-px0)/max(len(b)-1,1)),wy(v)) for i,v in enumerate(b)],fill=YELLOW,width=3)
+        d.text((48,top-4),title+"  •  LAST 40 × 1H",font=font(22),fill=TEXT)
+    wt_panel(810,955,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
+    wt_panel(970,1115,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+    out=BytesIO();im.save(out,format="PNG",optimize=True);return out.getvalue()
