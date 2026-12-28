@@ -929,6 +929,21 @@ class OscillatorAlignmentTests(unittest.TestCase):
         ):
             self.assertFalse(oscillator_positions_match_side({**base, **patch}))
 
+    def test_legacy_rsi_cross_snapshot_is_recovered_from_exact_closed_candle(self):
+        from scanner import cross_snapshot_from_indicators
+        index = pd.date_range("2026-01-01", periods=4, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "rsi": [30.0, 40.0, 42.0, 43.0],
+            "rsi_sig": [35.0, 35.0, 36.0, 37.0],
+            "close": [99.0, 98.0, 98.5, 99.0],
+            "lr_mid": [100.0, 100.0, 100.0, 100.0],
+        }, index=index)
+        recovered = cross_snapshot_from_indicators(d, "BUY", index[1].isoformat())
+        self.assertEqual(recovered["rsi_cross_price"], 98.0)
+        self.assertEqual(recovered["rsi_cross_lr_mid"], 100.0)
+        self.assertEqual(recovered["rsi_cross_axis_position"], "زیر محور میانی")
+        self.assertEqual(cross_snapshot_from_indicators(d, "SELL", index[1].isoformat()), {})
+
     def test_same_active_setup_refreshes_rsi_cross_evidence_without_resetting_box(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-12-28T12:00:00Z")
