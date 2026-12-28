@@ -85,6 +85,52 @@ def crossed_down(a, b, i):
     return a.iloc[i - 1] >= b.iloc[i - 1] and a.iloc[i] < b.iloc[i]
 
 
+def _relative_position(value, reference):
+    try:
+        value, reference = float(value), float(reference)
+    except (TypeError, ValueError):
+        return "نامشخص"
+    if not np.isfinite(value) or not np.isfinite(reference):
+        return "نامشخص"
+    return "بالاتر" if value > reference else "پایین‌تر" if value < reference else "برابر"
+
+
+def _zero_position(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return "نامشخص"
+    if not np.isfinite(value):
+        return "نامشخص"
+    return "بالای صفر" if value > 0 else "پایین صفر" if value < 0 else "روی صفر"
+
+
+def indicator_line_snapshot(frame):
+    """Latest closed 1h RSI/MACD line values and explicit relative positions."""
+    unknown = {
+        "rsi_value": None, "rsi_signal": None, "rsi_relation": "نامشخص",
+        "macd_value": None, "macd_signal": None, "macd_relation": "نامشخص",
+        "macd_zero_position": "نامشخص",
+    }
+    if frame is None or frame.empty:
+        return unknown.copy()
+    row = frame.iloc[-1]
+    try:
+        rsi, rsi_signal = float(row["rsi"]), float(row["rsi_sig"])
+        macd, macd_signal = float(row["macd"]), float(row["macd_sig"])
+    except (KeyError, TypeError, ValueError):
+        return unknown.copy()
+    if not all(np.isfinite(v) for v in (rsi, rsi_signal, macd, macd_signal)):
+        return unknown.copy()
+    return {
+        "rsi_value": rsi, "rsi_signal": rsi_signal,
+        "rsi_relation": f"RSI {_relative_position(rsi, rsi_signal)} Signal",
+        "macd_value": macd, "macd_signal": macd_signal,
+        "macd_relation": f"MACD {_relative_position(macd, macd_signal)} Signal",
+        "macd_zero_position": f"MACD {_zero_position(macd)} | MACD Signal {_zero_position(macd_signal)}",
+    }
+
+
 def build_price_zone(frame, side, lr_mid=None):
     """Build a fixed support/resistance box from the last 10 CLOSED 1h candles."""
     if frame is None or len(frame) < 10:
@@ -662,8 +708,9 @@ def format_candidate_report(snapshot):
             f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب جهت‌دار: {float(x.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}%)\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-            f"موقعیت دو خط RSI در 1h: {'RSI بالاتر از Signal (همسو با BUY)' if x.get('side') == 'BUY' else 'RSI پایین‌تر از Signal (همسو با SELL)'} | RSI: {float(x.get('rsi_value', 0)):.2f} | RSI Signal: {float(x.get('rsi_signal', 0)):.2f} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
-            f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
+            f"موقعیت RSI 1h: RSI {float(x['rsi_value']):.2f} در برابر Signal {float(x['rsi_signal']):.2f}؛ {x.get('rsi_relation', 'نامشخص')} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
+            f"تقاطع RSI: {x.get('rsi_cross', '?')}\n"
+            f"موقعیت MACD 1h: MACD {float(x['macd_value']):.6g} در برابر Signal {float(x['macd_signal']):.6g}؛ {x.get('macd_relation', 'نامشخص')} | {x.get('macd_zero_position', 'نامشخص')}\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
@@ -707,6 +754,8 @@ def format_saved_signal(x, n):
             f"فاصله استاپ: {float(x.get('stop_distance_pct', 0)):.3f}% | اهرم: {float(x.get('leverage', 0)):.2f}x | "
             f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"موقعیت RSI 1h: RSI {float(x['rsi_value']):.2f} در برابر Signal {float(x['rsi_signal']):.2f}؛ {x.get('rsi_relation', 'نامشخص')}\n"
+            f"موقعیت MACD 1h: MACD {float(x['macd_value']):.6g} در برابر Signal {float(x['macd_signal']):.6g}؛ {x.get('macd_relation', 'نامشخص')} | {x.get('macd_zero_position', 'نامشخص')}\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
 
 
@@ -739,9 +788,9 @@ def format_candidate_detail(candidate, snapshot):
         f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
         f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
-        f"جایگاه RSI 1h: {float(candidate.get('rsi_value', 0)):.2f} {'>' if candidate.get('side') == 'BUY' else '<'} سیگنال {float(candidate.get('rsi_signal', 0)):.2f}\n"
+        f"موقعیت RSI 1h: RSI {float(candidate['rsi_value']):.2f} در برابر Signal {float(candidate['rsi_signal']):.2f}؛ {candidate.get('rsi_relation', 'نامشخص')}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
-        f"وضعیت MACD یک‌ساعته: {candidate.get('macd_direction', '?')} (MACD {float(candidate.get('macd_value', 0)):.6g} / Signal {float(candidate.get('macd_signal', 0)):.6g})\n"
+        f"موقعیت MACD 1h: MACD {float(candidate['macd_value']):.6g} در برابر Signal {float(candidate['macd_signal']):.6g}؛ {candidate.get('macd_relation', 'نامشخص')} | {candidate.get('macd_zero_position', 'نامشخص')}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
         f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
@@ -840,8 +889,8 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             if not np.isfinite(directional_slope) or directional_slope <= 0:
                 return None
             # Carry the exact closed-1h RSI ordering into the final ranker.
-            setup["rsi_value"] = float(d.rsi.iloc[-1])
-            setup["rsi_signal"] = float(d.rsi_sig.iloc[-1])
+            # Refresh every displayed oscillator value from this cycle's latest CLOSED 1h candle.
+            setup.update(indicator_line_snapshot(d))
             setup["rank_score"] = float(directional_slope)
             setup["logreg_slope_pct"] = float(current_slope)
             reference_24h = day_low if side == "BUY" else day_high
@@ -918,9 +967,11 @@ async def check_entry(session, sem, candidate):
             if not plan:
                 logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
                 return None
+            signal_indicators = indicator_line_snapshot(latest_lr)
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "price": entry,
+                **signal_indicators,
                 "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
                 "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
                 "zone_source": candidate.get("zone_source", "unavailable_during_grace"),
@@ -1115,6 +1166,8 @@ async def main():
                     f"شیب LogReg یک‌ساعته: {entry['rank_score']:.5f}%\n"
                     f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
+                    f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {entry['rsi_relation']}\n"
+                    f"موقعیت MACD 1h: MACD {entry['macd_value']:.6g} در برابر Signal {entry['macd_signal']:.6g}؛ {entry['macd_relation']} | {entry['macd_zero_position']}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 5m: {entry['trigger_5m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
