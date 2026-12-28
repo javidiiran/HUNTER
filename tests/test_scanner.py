@@ -1497,6 +1497,34 @@ class SmartEntryTriggerTests(unittest.TestCase):
         self.assertFalse(histogram_tip_slope_matches_side([0.2, 0.2], "BUY"))
         self.assertIsNone(histogram_tip_slope([0.2]))
 
+    def test_hourly_box_reentry_rechecks_live_histogram_slope_and_rsi_only(self):
+        from scanner import hourly_box_reentry_matches_side
+        buy = pd.DataFrame({
+            "macd_hist": [-0.5, -0.3],
+            "rsi": [42.0, 55.0], "rsi_sig": [45.0, 50.0],
+            # MACD line ordering is deliberately opposite and must not matter.
+            "macd": [-2.0, -2.0], "macd_sig": [-1.0, -1.0],
+        })
+        sell = pd.DataFrame({
+            "macd_hist": [0.5, 0.3],
+            "rsi": [58.0, 45.0], "rsi_sig": [55.0, 50.0],
+            "macd": [2.0, 2.0], "macd_sig": [1.0, 1.0],
+        })
+        self.assertTrue(hourly_box_reentry_matches_side({"side": "BUY"}, buy))
+        self.assertTrue(hourly_box_reentry_matches_side({"side": "SELL"}, sell))
+        buy_bad_rsi = buy.copy()
+        buy_bad_rsi.loc[1, ["rsi", "rsi_sig"]] = [49.0, 50.0]
+        self.assertFalse(hourly_box_reentry_matches_side({"side": "BUY"}, buy_bad_rsi))
+        buy_bad_slope = buy.copy()
+        buy_bad_slope.loc[1, "macd_hist"] = -0.6
+        self.assertFalse(hourly_box_reentry_matches_side({"side": "BUY"}, buy_bad_slope))
+        sell_bad_rsi = sell.copy()
+        sell_bad_rsi.loc[1, ["rsi", "rsi_sig"]] = [51.0, 50.0]
+        self.assertFalse(hourly_box_reentry_matches_side({"side": "SELL"}, sell_bad_rsi))
+        sell_bad_slope = sell.copy()
+        sell_bad_slope.loc[1, "macd_hist"] = 0.6
+        self.assertFalse(hourly_box_reentry_matches_side({"side": "SELL"}, sell_bad_slope))
+
     def test_histogram_tip_shape_detects_buy_valley_and_sell_peak(self):
         from scanner import histogram_tip_shape
         buy_ok, _ = histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "BUY")
