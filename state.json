@@ -19,9 +19,9 @@
       "zone_created_at": "2026-12-28T10:43:28.576825+00:00",
       "identity": "BUY:2026-12-28T09:00:00+00:00",
       "created_at": "2026-12-28 13:30:04",
-      "last_price": 0.048,
+      "last_price": 0.04815,
       "in_zone": false,
-      "age_hours": 1.476454428888889,
+      "age_hours": 1.5663804833333332,
       "grace_active": false,
       "eligible": true,
       "zone_valid_until": "2026-12-29T20:43:28.576825+00:00",
@@ -38,8 +38,8 @@
       "day_low_24h": 0.04312,
       "day_high_24h": 0.04817,
       "reference_24h_price": 0.04312,
-      "distance_from_24h_extreme_pct": 11.317254174397037,
-      "distance_from_day_low_pct": 11.317254174397037,
+      "distance_from_24h_extreme_pct": 11.665120593692022,
+      "distance_from_day_low_pct": 11.665120593692022,
       "rsi_cross_price": 0.0454,
       "rsi_cross_lr_mid": 0.047919880663746396,
       "rsi_cross_rsi": 51.22429956143022,
@@ -80,9 +80,9 @@
       "rsi_value": 40.16125347519812,
       "rsi_signal": 42.20392481574243,
       "rsi_position": "RSI پایین‌تر از Signal",
-      "last_price": 0.0964,
+      "last_price": 0.096,
       "in_zone": false,
-      "age_hours": 1.4765506519444442,
+      "age_hours": 1.5664508405555555,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
@@ -132,9 +132,9 @@
       "rsi_signal": 42.80426893818564,
       "rsi_position": "RSI بالاتر از Signal",
       "macd_relation": "MACD بالاتر از Signal",
-      "last_price": 0.16185,
+      "last_price": 0.1615,
       "in_zone": false,
-      "age_hours": 0.9898545461111111,
+      "age_hours": 1.0797538633333332,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
@@ -177,9 +177,9 @@
       "rsi_signal": 55.03933897710773,
       "rsi_position": "RSI بالاتر از Signal",
       "macd_relation": "MACD بالاتر Signal",
-      "last_price": 88.368,
+      "last_price": 88.299,
       "in_zone": false,
-      "age_hours": 0.059368163611111115,
+      "age_hours": 0.14929818916666668,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
@@ -201,8 +201,8 @@
       "day_low_24h": 87.167,
       "day_high_24h": 88.844,
       "reference_24h_price": 87.167,
-      "distance_from_24h_extreme_pct": 1.377814998795408,
-      "distance_from_day_low_pct": 1.377814998795408
+      "distance_from_24h_extreme_pct": 1.2986566016956014,
+      "distance_from_day_low_pct": 1.2986566016956014
     }
   },
   "__top10_signature__": "",
@@ -222,69 +222,9 @@
       "macd_value": 0.6402724821041943,
       "macd_signal": 0.5157832469290468,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BULLISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_ADAUSD": {
-      "side": "BUY",
-      "slope": 0.003039655388370477,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 39.347885962349636,
-      "rsi_signal": 35.463038126164165,
-      "macd_value": -0.0009906576384218213,
-      "macd_signal": -0.0009818877113008271,
-      "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_ALICEUSD": {
-      "side": "BUY",
-      "slope": 0.013250636625472545,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 36.63781795663048,
-      "rsi_signal": 34.534600543442295,
-      "macd_value": -0.0010858306810779955,
-      "macd_signal": -0.0008632083048960246,
-      "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_AAVEUSD": {
-      "side": "BUY",
-      "slope": 0.015599545787714497,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 26.96526277170291,
-      "rsi_signal": 32.837781991133,
-      "macd_value": -0.9504722640145786,
-      "macd_signal": -0.6029156232884815,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_ANTXUSD": {
-      "side": "BUY",
-      "slope": 0.05339613227484108,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 31.2400171820978,
-      "rsi_signal": 34.936064902158705,
-      "macd_value": -0.9604407842496414,
-      "macd_signal": -0.5969103409531222,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_AMDUSD": {
       "side": "BUY",
@@ -301,20 +241,35 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_AMZNXUSD": {
+    "PF_ADAUSD": {
       "side": "BUY",
-      "slope": 0.0281362636442406,
+      "slope": 0.003039655388370477,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 39.347885962349636,
+      "rsi_signal": 35.463038126164165,
+      "macd_value": -0.0009906576384218213,
+      "macd_signal": -0.0009818877113008271,
+      "rsi_cross_time": "2026-12-28T09:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_AAVEUSD": {
+      "side": "BUY",
+      "slope": 0.015599545787714497,
       "rsi_position": "opposed",
       "rsi_cross": "not_formed",
       "macd_position": "opposed",
-      "rsi_value": 39.1395930770682,
-      "rsi_signal": 39.89727982892437,
-      "macd_value": -0.39292088193667496,
-      "macd_signal": -0.23035873298266524,
+      "rsi_value": 26.96526277170291,
+      "rsi_signal": 32.837781991133,
+      "macd_value": -0.9504722640145786,
+      "macd_signal": -0.6029156232884815,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ALGOUSD": {
       "side": "BUY",
@@ -327,24 +282,54 @@
       "macd_value": -0.00046764269376330103,
       "macd_signal": -0.0007775692011368872,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BULLISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_APTUSD": {
+    "PF_ANTXUSD": {
       "side": "BUY",
-      "slope": 0.0031446202811258317,
+      "slope": 0.05339613227484108,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 31.2400171820978,
+      "rsi_signal": 34.936064902158705,
+      "macd_value": -0.9604407842496414,
+      "macd_signal": -0.5969103409531222,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_ALICEUSD": {
+      "side": "BUY",
+      "slope": 0.013250636625472545,
       "rsi_position": "aligned",
       "rsi_cross": "formed",
       "macd_position": "opposed",
-      "rsi_value": 31.23950326026487,
-      "rsi_signal": 26.532796699223933,
-      "macd_value": -0.004945666608150268,
-      "macd_signal": -0.004018210872043581,
-      "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "rsi_value": 36.63781795663048,
+      "rsi_signal": 34.534600543442295,
+      "macd_value": -0.0010858306810779955,
+      "macd_signal": -0.0008632083048960246,
+      "rsi_cross_time": "2026-12-28T10:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_AMZNXUSD": {
+      "side": "BUY",
+      "slope": 0.0281362636442406,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 39.1395930770682,
+      "rsi_signal": 39.89727982892437,
+      "macd_value": -0.39292088193667496,
+      "macd_signal": -0.23035873298266524,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_APEUSD": {
       "side": "SELL",
@@ -357,24 +342,24 @@
       "macd_value": -0.0003074678717805632,
       "macd_signal": -0.0003797087262738505,
       "rsi_cross_time": null,
-      "technical_rating_1h": "NEUTRAL",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_ARBUSD": {
+    "PF_APTUSD": {
       "side": "BUY",
-      "slope": 0.0012385290578453834,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
+      "slope": 0.0031446202811258317,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
       "macd_position": "opposed",
-      "rsi_value": 16.653583139719714,
-      "rsi_signal": 19.273888624245313,
-      "macd_value": -0.0022411589697825945,
-      "macd_signal": -0.001869354838457272,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "rsi_value": 31.23950326026487,
+      "rsi_signal": 26.532796699223933,
+      "macd_value": -0.004945666608150268,
+      "macd_signal": -0.004018210872043581,
+      "rsi_cross_time": "2026-12-28T09:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ARCUSD": {
       "side": "BUY",
@@ -387,9 +372,24 @@
       "macd_value": 0.0009773838255103702,
       "macd_signal": 0.0007612533227363205,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BULLISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_ARBUSD": {
+      "side": "BUY",
+      "slope": 0.0012385290578453834,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 16.653583139719714,
+      "rsi_signal": 19.273888624245313,
+      "macd_value": -0.0022411589697825945,
+      "macd_signal": -0.001869354838457272,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ATOMUSD": {
       "side": "BUY",
@@ -402,9 +402,9 @@
       "macd_value": -0.009639508974869981,
       "macd_signal": -0.008541768638126177,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ASTERUSD": {
       "side": "BUY",
@@ -417,24 +417,9 @@
       "macd_value": -0.002361582363974324,
       "macd_signal": -0.0018248986575577898,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_AXSUSD": {
-      "side": "BUY",
-      "slope": 0.01153354368828019,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 36.318626613397385,
-      "rsi_signal": 29.99375965536727,
-      "macd_value": -0.005683378654782301,
-      "macd_signal": -0.005210397026405489,
-      "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_AVAXUSD": {
       "side": "SELL",
@@ -447,9 +432,24 @@
       "macd_value": -0.05641512769226065,
       "macd_signal": -0.04473707432773082,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_AXSUSD": {
+      "side": "BUY",
+      "slope": 0.01153354368828019,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 36.318626613397385,
+      "rsi_signal": 29.99375965536727,
+      "macd_value": -0.005683378654782301,
+      "macd_signal": -0.005210397026405489,
+      "rsi_cross_time": "2026-12-28T10:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_BATUSD": {
       "side": "BUY",
@@ -462,9 +462,9 @@
       "macd_value": -0.0012390849418274924,
       "macd_signal": -0.0009621942215490214,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_BCHUSD": {
       "side": "BUY",
@@ -477,24 +477,9 @@
       "macd_value": -1.565715199295795,
       "macd_signal": -1.112449280142514,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_BIOUSD": {
-      "side": "BUY",
-      "slope": 0.02775743292620092,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 40.78975382539504,
-      "rsi_signal": 39.989205236658314,
-      "macd_value": -0.00014839527348329065,
-      "macd_signal": -8.97198738355076e-05,
-      "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_BICOUSD": {
       "side": "SELL",
@@ -507,24 +492,39 @@
       "macd_value": -3.779175615155599e-05,
       "macd_signal": -3.857283462659475e-05,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_BNBUSD": {
+    "PF_BIOUSD": {
       "side": "BUY",
-      "slope": 0.028346925137889833,
+      "slope": 0.02775743292620092,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 40.78975382539504,
+      "rsi_signal": 39.989205236658314,
+      "macd_value": -0.00014839527348329065,
+      "macd_signal": -8.97198738355076e-05,
+      "rsi_cross_time": "2026-12-28T10:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_BONKUSD": {
+      "side": "BUY",
+      "slope": 0.007232151165648126,
       "rsi_position": "opposed",
       "rsi_cross": "not_formed",
       "macd_position": "opposed",
-      "rsi_value": 24.41813487981959,
-      "rsi_signal": 24.740956418718852,
-      "macd_value": -3.541728939383688,
-      "macd_signal": -2.66881191826901,
+      "rsi_value": 28.957809088240012,
+      "rsi_signal": 30.063434576118905,
+      "macd_value": -2.4592178596533696e-08,
+      "macd_signal": -2.029297775054139e-08,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_BRENTOILUSD": {
       "side": "BUY",
@@ -537,6 +537,21 @@
       "macd_value": 0.0692943219914639,
       "macd_signal": 0.019116719904789685,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_BNBUSD": {
+      "side": "BUY",
+      "slope": 0.028346925137889833,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 24.41813487981959,
+      "rsi_signal": 24.740956418718852,
+      "macd_value": -3.541728939383688,
+      "macd_signal": -2.66881191826901,
+      "rsi_cross_time": null,
       "technical_rating_1h": null,
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
@@ -555,21 +570,6 @@
       "technical_rating_1h": null,
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
-    },
-    "PF_BONKUSD": {
-      "side": "BUY",
-      "slope": 0.007232151165648126,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 28.957809088240012,
-      "rsi_signal": 30.063434576118905,
-      "macd_value": -2.4592178596533696e-08,
-      "macd_signal": -2.029297775054139e-08,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
     },
     "PF_BRETTUSD": {
       "side": "BUY",
@@ -597,9 +597,9 @@
       "macd_value": -5.161971809180318e-05,
       "macd_signal": -5.3673887197787776e-05,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CAKEUSD": {
       "side": "BUY",
@@ -612,9 +612,9 @@
       "macd_value": -0.009466053757742232,
       "macd_signal": -0.0062189906845446525,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CATIUSD": {
       "side": "BUY",
@@ -642,36 +642,6 @@
       "macd_value": -0.0006706000838653525,
       "macd_signal": -0.0004392065131676547,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_CFXUSD": {
-      "side": "SELL",
-      "slope": -0.02918935046903881,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 45.86046153856402,
-      "rsi_signal": 38.45735774467581,
-      "macd_value": -0.0002016228880887365,
-      "macd_signal": -0.0002167813175276692,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_CHFUSD": {
-      "side": "BUY",
-      "slope": 0.007692044523111008,
-      "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 99.99999999566955,
-      "rsi_signal": 88.8888888850396,
-      "macd_value": 0.04967857993483715,
-      "macd_signal": 0.03570252012080815,
-      "rsi_cross_time": null,
       "technical_rating_1h": null,
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
@@ -691,20 +661,35 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_COMPUSD": {
-      "side": "SELL",
-      "slope": -0.024410520795048463,
-      "rsi_position": "opposed",
+    "PF_CHFUSD": {
+      "side": "BUY",
+      "slope": 0.007692044523111008,
+      "rsi_position": "aligned",
       "rsi_cross": "not_formed",
       "macd_position": "aligned",
-      "rsi_value": 38.69642603021681,
-      "rsi_signal": 28.41549009551832,
-      "macd_value": -0.09338137712849459,
-      "macd_signal": -0.08527615770681796,
+      "rsi_value": 99.99999999566955,
+      "rsi_signal": 88.8888888850396,
+      "macd_value": 0.04967857993483715,
+      "macd_signal": 0.03570252012080815,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_CFXUSD": {
+      "side": "SELL",
+      "slope": -0.02918935046903881,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 45.86046153856402,
+      "rsi_signal": 38.45735774467581,
+      "macd_value": -0.0002016228880887365,
+      "macd_signal": -0.0002167813175276692,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_COINXUSD": {
       "side": "BUY",
@@ -717,24 +702,9 @@
       "macd_value": -0.7268141694887049,
       "macd_signal": -0.5379304215219126,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_COOKIEUSD": {
-      "side": "BUY",
-      "slope": 0.06627925081506003,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 28.178132812963042,
-      "rsi_signal": 29.867442256776183,
-      "macd_value": -8.207041079703013e-05,
-      "macd_signal": -7.24594889952032e-05,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "NEUTRAL",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CHZUSD": {
       "side": "SELL",
@@ -747,9 +717,39 @@
       "macd_value": -5.2794195461774475e-05,
       "macd_signal": -5.192768583825408e-05,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_COMPUSD": {
+      "side": "SELL",
+      "slope": -0.024410520795048463,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 38.69642603021681,
+      "rsi_signal": 28.41549009551832,
+      "macd_value": -0.09338137712849459,
+      "macd_signal": -0.08527615770681796,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_COOKIEUSD": {
+      "side": "BUY",
+      "slope": 0.06627925081506003,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 28.178132812963042,
+      "rsi_signal": 29.867442256776183,
+      "macd_value": -8.207041079703013e-05,
+      "macd_signal": -7.24594889952032e-05,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CRCLXUSD": {
       "side": "BUY",
@@ -762,24 +762,9 @@
       "macd_value": -0.6028906451169433,
       "macd_signal": -0.48004857190546785,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_CRVUSD": {
-      "side": "BUY",
-      "slope": 0.02612491901894387,
-      "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 26.369952005257147,
-      "rsi_signal": 22.357594100169894,
-      "macd_value": -0.0022764636649074133,
-      "macd_signal": -0.002031379939214769,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CROUSD": {
       "side": "SELL",
@@ -792,9 +777,9 @@
       "macd_value": -0.00040352451077982354,
       "macd_signal": -0.0002867520745364098,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CSPRUSD": {
       "side": "SELL",
@@ -807,9 +792,24 @@
       "macd_value": -1.222935771839559e-05,
       "macd_signal": -7.167712465229138e-06,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_CRVUSD": {
+      "side": "BUY",
+      "slope": 0.02612491901894387,
+      "rsi_position": "aligned",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 26.369952005257147,
+      "rsi_signal": 22.357594100169894,
+      "macd_value": -0.0022764636649074133,
+      "macd_signal": -0.002031379939214769,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CTSIUSD": {
       "side": "SELL",
@@ -822,9 +822,9 @@
       "macd_value": -0.0001920406399790603,
       "macd_signal": -0.00018091554303171378,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_CVXUSD": {
       "side": "BUY",
@@ -837,54 +837,9 @@
       "macd_value": -0.01832197151256376,
       "macd_signal": -0.0151759768890928,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_DOGEUSD": {
-      "side": "BUY",
-      "slope": 0.02876989650342221,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 30.06708118321764,
-      "rsi_signal": 31.592585908913847,
-      "macd_value": -0.0004751726043236426,
-      "macd_signal": -0.00039330861074599326,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_DASHUSD": {
-      "side": "BUY",
-      "slope": 0.03283499665178713,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 25.268304441077262,
-      "rsi_signal": 23.226545789563243,
-      "macd_value": -0.42456506255972926,
-      "macd_signal": -0.34170543117742225,
-      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_DOTUSD": {
-      "side": "SELL",
-      "slope": -0.018635207169115375,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 32.255543314601724,
-      "rsi_signal": 30.85250566826009,
-      "macd_value": -0.006526522688538039,
-      "macd_signal": -0.005178972638101572,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_DEXEUSD": {
       "side": "SELL",
@@ -901,20 +856,50 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_EGLDUSD": {
+    "PF_DASHUSD": {
       "side": "BUY",
-      "slope": 0.06100523253993462,
+      "slope": 0.03283499665178713,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 25.268304441077262,
+      "rsi_signal": 23.226545789563243,
+      "macd_value": -0.42456506255972926,
+      "macd_signal": -0.34170543117742225,
+      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_DOGEUSD": {
+      "side": "BUY",
+      "slope": 0.02876989650342221,
       "rsi_position": "opposed",
       "rsi_cross": "not_formed",
       "macd_position": "opposed",
-      "rsi_value": 42.264659069862674,
-      "rsi_signal": 48.44789052103238,
-      "macd_value": -0.016139227541799084,
-      "macd_signal": -0.008862838578448152,
+      "rsi_value": 30.06708118321764,
+      "rsi_signal": 31.592585908913847,
+      "macd_value": -0.0004751726043236426,
+      "macd_signal": -0.00039330861074599326,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_DOTUSD": {
+      "side": "SELL",
+      "slope": -0.018635207169115375,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 32.255543314601724,
+      "rsi_signal": 30.85250566826009,
+      "macd_value": -0.006526522688538039,
+      "macd_signal": -0.005178972638101572,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_DYDXUSD": {
       "side": "SELL",
@@ -927,9 +912,24 @@
       "macd_value": -0.000617200446108794,
       "macd_signal": -0.0005390792602209681,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_EGLDUSD": {
+      "side": "BUY",
+      "slope": 0.06100523253993462,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 42.264659069862674,
+      "rsi_signal": 48.44789052103238,
+      "macd_value": -0.016139227541799084,
+      "macd_signal": -0.008862838578448152,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_EIGENUSD": {
       "side": "SELL",
@@ -942,9 +942,9 @@
       "macd_value": -0.0008164703648988469,
       "macd_signal": -0.0006528566468076588,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ENAUSD": {
       "side": "BUY",
@@ -957,9 +957,9 @@
       "macd_value": -0.002153390917383355,
       "macd_signal": -0.0017289499350701333,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ENSUSD": {
       "side": "BUY",
@@ -972,9 +972,24 @@
       "macd_value": -0.037566424617083705,
       "macd_signal": -0.029604764776107777,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_ETCUSD": {
+      "side": "BUY",
+      "slope": 0.01980145711775183,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 28.516719778401907,
+      "rsi_signal": 27.751624352573526,
+      "macd_value": -0.05813643410605707,
+      "macd_signal": -0.0460603042460603,
+      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ETHFIUSD": {
       "side": "SELL",
@@ -987,9 +1002,9 @@
       "macd_value": -0.0044373449469691795,
       "macd_signal": -0.003376962663868519,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_EURUSD": {
       "side": "BUY",
@@ -1002,9 +1017,24 @@
       "macd_value": -0.0007190937730603419,
       "macd_signal": -0.0006371467461855716,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_ETHUSD": {
+      "side": "BUY",
+      "slope": 0.0398890861649015,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 26.447356211248135,
+      "rsi_signal": 30.308229282036717,
+      "macd_value": -14.536319220347877,
+      "macd_signal": -9.875357908901847,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_EWYUSD": {
       "side": "BUY",
@@ -1047,9 +1077,9 @@
       "macd_value": -0.0007518502962798324,
       "macd_signal": -0.000577477956488517,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_FETUSD": {
       "side": "SELL",
@@ -1062,24 +1092,9 @@
       "macd_value": -0.0012447817626561608,
       "macd_signal": -0.0010594447496759113,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_FLOKIUSD": {
-      "side": "BUY",
-      "slope": 0.0036640176007907144,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 29.456430084591403,
-      "rsi_signal": 32.08733502859397,
-      "macd_value": -1.3312896946560045e-07,
-      "macd_signal": -9.579047051741856e-08,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_FILUSD": {
       "side": "BUY",
@@ -1092,9 +1107,24 @@
       "macd_value": -0.00574133626296236,
       "macd_signal": -0.0047426953490855555,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_FLOKIUSD": {
+      "side": "BUY",
+      "slope": 0.0036640176007907144,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 29.456430084591403,
+      "rsi_signal": 32.08733502859397,
+      "macd_value": -1.3312896946560045e-07,
+      "macd_signal": -9.579047051741856e-08,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_FLOWUSD": {
       "side": "BUY",
@@ -1107,39 +1137,9 @@
       "macd_value": -0.00011829407210518089,
       "macd_signal": -0.00010317231255344231,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_ETCUSD": {
-      "side": "BUY",
-      "slope": 0.01980145711775183,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 28.516719778401907,
-      "rsi_signal": 27.751624352573526,
-      "macd_value": -0.05813643410605707,
-      "macd_signal": -0.0460603042460603,
-      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_ETHUSD": {
-      "side": "BUY",
-      "slope": 0.0398890861649015,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 26.447356211248135,
-      "rsi_signal": 30.308229282036717,
-      "macd_value": -14.536319220347877,
-      "macd_signal": -9.875357908901847,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_GALAUSD": {
       "side": "SELL",
@@ -1152,9 +1152,9 @@
       "macd_value": -9.698982121260987e-06,
       "macd_signal": -8.904593924209067e-06,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_GBPUSD": {
       "side": "SELL",
@@ -1167,9 +1167,9 @@
       "macd_value": 0.006765344783679739,
       "macd_signal": 0.008547649055471918,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_GLDXUSD": {
       "side": "SELL",
@@ -1182,9 +1182,9 @@
       "macd_value": -1.1627939681768567,
       "macd_signal": -0.9908092951153291,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_GOATUSD": {
       "side": "BUY",
@@ -1197,9 +1197,9 @@
       "macd_value": -7.632283999667311e-05,
       "macd_signal": -6.403699667631857e-05,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_GOOGLXUSD": {
       "side": "BUY",
@@ -1212,9 +1212,9 @@
       "macd_value": -0.7878397868126967,
       "macd_signal": -0.4214468350875836,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_GPSUSD": {
       "side": "BUY",
@@ -1242,9 +1242,9 @@
       "macd_value": -0.0042401670938064795,
       "macd_signal": -0.003189873217736232,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_GRTUSD": {
       "side": "SELL",
@@ -1257,24 +1257,9 @@
       "macd_value": -0.00020147726775545521,
       "macd_signal": -0.00017991601101384778,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_HBARUSD": {
-      "side": "BUY",
-      "slope": 0.002250570104100902,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 30.295553460294002,
-      "rsi_signal": 29.6739064663607,
-      "macd_value": -0.0005521414323523752,
-      "macd_signal": -0.00039976633897293297,
-      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_HOODXUSD": {
       "side": "BUY",
@@ -1287,39 +1272,24 @@
       "macd_value": -0.6307908912266527,
       "macd_signal": -0.45749961456402055,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_ICPUSD": {
-      "side": "SELL",
-      "slope": -0.007050197340807696,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 29.47956572570729,
-      "rsi_signal": 29.30880880272953,
-      "macd_value": -0.015995728982497903,
-      "macd_signal": -0.01224125007868771,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_IMXUSD": {
-      "side": "SELL",
-      "slope": -0.01743061558762138,
+    "PF_HBARUSD": {
+      "side": "BUY",
+      "slope": 0.002250570104100902,
       "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 31.724732239595312,
-      "rsi_signal": 37.27523288996613,
-      "macd_value": -0.00042952095922493827,
-      "macd_signal": -0.0003724450676586301,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 30.295553460294002,
+      "rsi_signal": 29.6739064663607,
+      "macd_value": -0.0005521414323523752,
+      "macd_signal": -0.00039976633897293297,
+      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_HYPEUSD": {
       "side": "BUY",
@@ -1332,9 +1302,39 @@
       "macd_value": -0.4342821148210305,
       "macd_signal": -0.2855005197017561,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_IMXUSD": {
+      "side": "SELL",
+      "slope": -0.01743061558762138,
+      "rsi_position": "aligned",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 31.724732239595312,
+      "rsi_signal": 37.27523288996613,
+      "macd_value": -0.00042952095922493827,
+      "macd_signal": -0.0003724450676586301,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_ICPUSD": {
+      "side": "SELL",
+      "slope": -0.007050197340807696,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 29.47956572570729,
+      "rsi_signal": 29.30880880272953,
+      "macd_value": -0.015995728982497903,
+      "macd_signal": -0.01224125007868771,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_INJUSD": {
       "side": "BUY",
@@ -1347,9 +1347,9 @@
       "macd_value": -0.0728202231031565,
       "macd_signal": -0.058331214390677184,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_INTCUSD": {
       "side": "BUY",
@@ -1381,21 +1381,6 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_JTOUSD": {
-      "side": "BUY",
-      "slope": 0.042915164796797356,
-      "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 44.814903396960155,
-      "rsi_signal": 42.80426893818564,
-      "macd_value": -0.0013336312911146064,
-      "macd_signal": -0.0014198325646363735,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BULLISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
     "PF_JASMYUSD": {
       "side": "SELL",
       "slope": -0.012500002776050234,
@@ -1407,9 +1392,24 @@
       "macd_value": -1.732353078527345e-05,
       "macd_signal": -1.654982224478712e-05,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_JTOUSD": {
+      "side": "BUY",
+      "slope": 0.042915164796797356,
+      "rsi_position": "aligned",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 44.814903396960155,
+      "rsi_signal": 42.80426893818564,
+      "macd_value": -0.0013336312911146064,
+      "macd_signal": -0.0014198325646363735,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_JUPUSD": {
       "side": "BUY",
@@ -1422,9 +1422,9 @@
       "macd_value": -0.002905360105650734,
       "macd_signal": -0.0024086535058271143,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_KAIAUSD": {
       "side": "SELL",
@@ -1452,24 +1452,9 @@
       "macd_value": -0.0011316560422216237,
       "macd_signal": -0.0010309493042567953,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_LDOUSD": {
-      "side": "BUY",
-      "slope": 0.0358808034536251,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 30.397534954466195,
-      "rsi_signal": 34.59112284918958,
-      "macd_value": -0.0021835250742526513,
-      "macd_signal": -0.0014251242470137572,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_KASUSD": {
       "side": "BUY",
@@ -1482,9 +1467,24 @@
       "macd_value": -0.000473543378809272,
       "macd_signal": -0.00041520821812960935,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_LDOUSD": {
+      "side": "BUY",
+      "slope": 0.0358808034536251,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 30.397534954466195,
+      "rsi_signal": 34.59112284918958,
+      "macd_value": -0.0021835250742526513,
+      "macd_signal": -0.0014251242470137572,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_LINKUSD": {
       "side": "BUY",
@@ -1497,24 +1497,9 @@
       "macd_value": -0.09792771382370713,
       "macd_signal": -0.07449141357472588,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_LTCUSD": {
-      "side": "BUY",
-      "slope": 0.0057029272238606765,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 30.368736219696856,
-      "rsi_signal": 30.704132896495693,
-      "macd_value": -0.43609793919338813,
-      "macd_signal": -0.2883885249900728,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_LPTUSD": {
       "side": "SELL",
@@ -1527,9 +1512,24 @@
       "macd_value": -0.012258264307120181,
       "macd_signal": -0.010104780210074979,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_LTCUSD": {
+      "side": "BUY",
+      "slope": 0.0057029272238606765,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 30.368736219696856,
+      "rsi_signal": 30.704132896495693,
+      "macd_value": -0.43609793919338813,
+      "macd_signal": -0.2883885249900728,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_LUNA2USD": {
       "side": "BUY",
@@ -1546,21 +1546,6 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_MELANIAUSD": {
-      "side": "SELL",
-      "slope": -0.014421518389762245,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 32.502654963464906,
-      "rsi_signal": 27.025648389574794,
-      "macd_value": -0.0004959025971981237,
-      "macd_signal": -0.0003817747808992125,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
     "PF_MANAUSD": {
       "side": "SELL",
       "slope": -0.027203082916660293,
@@ -1572,24 +1557,24 @@
       "macd_value": -0.00040751081689776453,
       "macd_signal": -0.0003827330332651678,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_MEWUSD": {
-      "side": "BUY",
-      "slope": 0.028410670320977438,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 37.334956504269094,
-      "rsi_signal": 34.46571915375147,
-      "macd_value": -2.087982600702744e-06,
-      "macd_signal": -1.2912066930048057e-06,
-      "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+    "PF_MELANIAUSD": {
+      "side": "SELL",
+      "slope": -0.014421518389762245,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 32.502654963464906,
+      "rsi_signal": 27.025648389574794,
+      "macd_value": -0.0004959025971981237,
+      "macd_signal": -0.0003817747808992125,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_METAXUSD": {
       "side": "BUY",
@@ -1602,9 +1587,9 @@
       "macd_value": -0.8950655945717472,
       "macd_signal": -0.42666903656484745,
       "rsi_cross_time": null,
-      "technical_rating_1h": "NEUTRAL",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_MNTUSD": {
       "side": "SELL",
@@ -1617,39 +1602,24 @@
       "macd_value": -0.002449131663257831,
       "macd_signal": -0.0019501787767753857,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_MOODENGUSD": {
+    "PF_MEWUSD": {
       "side": "BUY",
-      "slope": 0.013896980375882606,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 24.597193404935908,
-      "rsi_signal": 25.57997276003019,
-      "macd_value": -0.0002583504589776797,
-      "macd_signal": -0.0002133674369419291,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_MONUSD": {
-      "side": "BUY",
-      "slope": 0.05477435916581008,
+      "slope": 0.028410670320977438,
       "rsi_position": "aligned",
       "rsi_cross": "formed",
       "macd_position": "opposed",
-      "rsi_value": 44.789532790879285,
-      "rsi_signal": 41.68597380431865,
-      "macd_value": -7.911567694639243e-05,
-      "macd_signal": -6.487783551755798e-05,
+      "rsi_value": 37.334956504269094,
+      "rsi_signal": 34.46571915375147,
+      "macd_value": -2.087982600702744e-06,
+      "macd_signal": -1.2912066930048057e-06,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_MOGUSD": {
       "side": "SELL",
@@ -1662,9 +1632,39 @@
       "macd_value": -6.530176588205006e-10,
       "macd_signal": -6.058590985549335e-10,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_MONUSD": {
+      "side": "BUY",
+      "slope": 0.05477435916581008,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 44.789532790879285,
+      "rsi_signal": 41.68597380431865,
+      "macd_value": -7.911567694639243e-05,
+      "macd_signal": -6.487783551755798e-05,
+      "rsi_cross_time": "2026-12-28T09:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_MOODENGUSD": {
+      "side": "BUY",
+      "slope": 0.013896980375882606,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 24.597193404935908,
+      "rsi_signal": 25.57997276003019,
+      "macd_value": -0.0002583504589776797,
+      "macd_signal": -0.0002133674369419291,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_MOONSHOTXUSD": {
       "side": "BUY",
@@ -1692,9 +1692,9 @@
       "macd_value": -0.023337789797311492,
       "macd_signal": -0.018082293307433335,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_MOVRUSD": {
       "side": "SELL",
@@ -1707,9 +1707,9 @@
       "macd_value": -0.003799857489227204,
       "macd_signal": -0.0030816820948576175,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_MRVLUSD": {
       "side": "SELL",
@@ -1737,24 +1737,9 @@
       "macd_value": -0.9169507130042689,
       "macd_signal": -0.7433681773708571,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_MUBARAKUSD": {
-      "side": "SELL",
-      "slope": -0.01999536606567265,
-      "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 30.44048050037945,
-      "rsi_signal": 31.44982240685435,
-      "macd_value": -0.00038991480250591057,
-      "macd_signal": -0.00029449677062673944,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_MUUSD": {
       "side": "SELL",
@@ -1786,6 +1771,21 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
+    "PF_MUBARAKUSD": {
+      "side": "SELL",
+      "slope": -0.01999536606567265,
+      "rsi_position": "aligned",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 30.44048050037945,
+      "rsi_signal": 31.44982240685435,
+      "macd_value": -0.00038991480250591057,
+      "macd_signal": -0.00029449677062673944,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
     "PF_NBISUSD": {
       "side": "SELL",
       "slope": -0.019264162178489475,
@@ -1796,6 +1796,36 @@
       "rsi_signal": 28.3391634052912,
       "macd_value": -1.0695358909750752,
       "macd_signal": -0.749954868528201,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_NEARUSD": {
+      "side": "SELL",
+      "slope": -0.019643979994721228,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 33.9738154443246,
+      "rsi_signal": 30.23502439530095,
+      "macd_value": -0.03238588223576233,
+      "macd_signal": -0.024787655526351194,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_NEIROUSD": {
+      "side": "BUY",
+      "slope": 0.02779477317254031,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 25.592579404593664,
+      "rsi_signal": 26.520761743523938,
+      "macd_value": -3.7315206495628056e-07,
+      "macd_signal": -2.952369923112991e-07,
       "rsi_cross_time": null,
       "technical_rating_1h": null,
       "technical_rating_status": "unavailable",
@@ -1812,24 +1842,9 @@
       "macd_value": -7.335838788852939e-05,
       "macd_signal": 4.054788897953456e-05,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_NEIROUSD": {
-      "side": "BUY",
-      "slope": 0.02779477317254031,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 25.592579404593664,
-      "rsi_signal": 26.520761743523938,
-      "macd_value": -3.7315206495628056e-07,
-      "macd_signal": -2.952369923112991e-07,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_NOTUSD": {
       "side": "BUY",
@@ -1842,9 +1857,9 @@
       "macd_value": -5.751995366821755e-06,
       "macd_signal": -4.919462156239446e-06,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_NVDAXUSD": {
       "side": "BUY",
@@ -1857,9 +1872,9 @@
       "macd_value": -0.9856844373152853,
       "macd_signal": -0.6581925553644294,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ONDOUSD": {
       "side": "SELL",
@@ -1872,24 +1887,9 @@
       "macd_value": -0.0024596678462991406,
       "macd_signal": -0.0017794137603814775,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_OPENUSD": {
-      "side": "BUY",
-      "slope": 0.03396409246314569,
-      "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 62.33503797614521,
-      "rsi_signal": 48.20938832150147,
-      "macd_value": 0.00018347732413712126,
-      "macd_signal": -0.000376397356604151,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BULLISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_OPENAIXUSD": {
       "side": "BUY",
@@ -1906,20 +1906,20 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_OPUSD": {
+    "PF_OPENUSD": {
       "side": "BUY",
-      "slope": 0.0005048529259532586,
-      "rsi_position": "opposed",
+      "slope": 0.03396409246314569,
+      "rsi_position": "aligned",
       "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 18.318873733246562,
-      "rsi_signal": 19.9249123074779,
-      "macd_value": -0.0010782910506940066,
-      "macd_signal": -0.0008730100142718476,
+      "macd_position": "aligned",
+      "rsi_value": 62.33503797614521,
+      "rsi_signal": 48.20938832150147,
+      "macd_value": 0.00018347732413712126,
+      "macd_signal": -0.000376397356604151,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_OPNUSD": {
       "side": "SELL",
@@ -1932,9 +1932,24 @@
       "macd_value": -0.0003736742635908688,
       "macd_signal": -0.00037060458991378304,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_OPUSD": {
+      "side": "BUY",
+      "slope": 0.0005048529259532586,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 18.318873733246562,
+      "rsi_signal": 19.9249123074779,
+      "macd_value": -0.0010782910506940066,
+      "macd_signal": -0.0008730100142718476,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ORDIUSD": {
       "side": "BUY",
@@ -1950,21 +1965,6 @@
       "technical_rating_1h": null,
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
-    },
-    "PF_NEARUSD": {
-      "side": "SELL",
-      "slope": -0.019643979994721228,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 33.9738154443246,
-      "rsi_signal": 30.23502439530095,
-      "macd_value": -0.03238588223576233,
-      "macd_signal": -0.024787655526351194,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
     },
     "PF_OURAXUSD": {
       "side": "BUY",
@@ -1992,9 +1992,9 @@
       "macd_value": -9.99264483143088,
       "macd_signal": -8.472018088613767,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_PENDLEUSD": {
       "side": "BUY",
@@ -2007,9 +2007,9 @@
       "macd_value": -0.013183643782567533,
       "macd_signal": -0.010195227174441594,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_PENGUUSD": {
       "side": "BUY",
@@ -2022,9 +2022,9 @@
       "macd_value": -4.1091169732447325e-05,
       "macd_signal": -3.542435654715518e-05,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_PLTRUSD": {
       "side": "BUY",
@@ -2041,6 +2041,21 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
+    "PF_POLUSD": {
+      "side": "SELL",
+      "slope": -0.020733939380868094,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 41.23662477902156,
+      "rsi_signal": 34.317902224562935,
+      "macd_value": -0.00035012052586434056,
+      "macd_signal": -0.0002814411589766648,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
     "PF_PONSUSD": {
       "side": "SELL",
       "slope": -0.05896425713123321,
@@ -2052,9 +2067,9 @@
       "macd_value": -0.0027216884141583186,
       "macd_signal": -0.002382942061113042,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_POPCATUSD": {
       "side": "SELL",
@@ -2067,24 +2082,9 @@
       "macd_value": -0.00023997457202738423,
       "macd_signal": -0.00022507499740516645,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_POLUSD": {
-      "side": "SELL",
-      "slope": -0.020733939380868094,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 41.23662477902156,
-      "rsi_signal": 34.317902224562935,
-      "macd_value": -0.00035012052586434056,
-      "macd_signal": -0.0002814411589766648,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_PORTALUSD": {
       "side": "BUY",
@@ -2097,9 +2097,9 @@
       "macd_value": -8.105545788252878e-05,
       "macd_signal": -5.691834992621096e-05,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_PUMPUSD": {
       "side": "BUY",
@@ -2112,9 +2112,9 @@
       "macd_value": -3.8052680742028944e-05,
       "macd_signal": -8.913682913312183e-06,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_PYTHUSD": {
       "side": "SELL",
@@ -2127,9 +2127,9 @@
       "macd_value": -0.0009143725122975135,
       "macd_signal": -0.0007343152622190047,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_QNTUSD": {
       "side": "BUY",
@@ -2142,24 +2142,9 @@
       "macd_value": -1.16500265184267,
       "macd_signal": -1.0111632179898604,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_PEPEUSD": {
-      "side": "BUY",
-      "slope": 0.006170326576060425,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 36.807705670876004,
-      "rsi_signal": 42.061522477614325,
-      "macd_value": -2.240256281032907e-08,
-      "macd_signal": -2.031248670787852e-08,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_QQQXUSD": {
       "side": "BUY",
@@ -2172,9 +2157,9 @@
       "macd_value": -1.417444533441767,
       "macd_signal": -1.0258699587154387,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_QTUMUSD": {
       "side": "BUY",
@@ -2187,24 +2172,9 @@
       "macd_value": -0.0034291581624407153,
       "macd_signal": -0.0021477457040378154,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_RIVERUSD": {
-      "side": "BUY",
-      "slope": 0.12080821712250334,
-      "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 69.2289927887945,
-      "rsi_signal": 57.54475112022132,
-      "macd_value": 0.02050682399532744,
-      "macd_signal": 0.020794320951196692,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BULLISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_RAYUSD": {
       "side": "BUY",
@@ -2217,9 +2187,24 @@
       "macd_value": -0.017599335308438713,
       "macd_signal": -0.013291232555477074,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_PEPEUSD": {
+      "side": "BUY",
+      "slope": 0.006170326576060425,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 36.807705670876004,
+      "rsi_signal": 42.061522477614325,
+      "macd_value": -2.240256281032907e-08,
+      "macd_signal": -2.031248670787852e-08,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_RENDERUSD": {
       "side": "SELL",
@@ -2232,9 +2217,24 @@
       "macd_value": -0.011048076145376173,
       "macd_signal": -0.008996908583849102,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_RIVERUSD": {
+      "side": "BUY",
+      "slope": 0.12080821712250334,
+      "rsi_position": "aligned",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 69.2289927887945,
+      "rsi_signal": 57.54475112022132,
+      "macd_value": 0.02050682399532744,
+      "macd_signal": 0.020794320951196692,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ROSEUSD": {
       "side": "SELL",
@@ -2251,21 +2251,6 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_RSRUSD": {
-      "side": "SELL",
-      "slope": -0.009960587376078855,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 24.871511631848037,
-      "rsi_signal": 21.646587096750903,
-      "macd_value": -1.6485011606387186e-05,
-      "macd_signal": -1.5070523424098714e-05,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
     "PF_RUNEUSD": {
       "side": "BUY",
       "slope": 0.04793843804449249,
@@ -2277,9 +2262,24 @@
       "macd_value": -0.0013068656966029324,
       "macd_signal": -0.0009761920554665146,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_RSRUSD": {
+      "side": "SELL",
+      "slope": -0.009960587376078855,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 24.871511631848037,
+      "rsi_signal": 21.646587096750903,
+      "macd_value": -1.6485011606387186e-05,
+      "macd_signal": -1.5070523424098714e-05,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SAGAUSD": {
       "side": "SELL",
@@ -2292,9 +2292,9 @@
       "macd_value": -0.00016686120754638017,
       "macd_signal": -0.00016009065767328133,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SAMSUNGUSD": {
       "side": "BUY",
@@ -2322,24 +2322,9 @@
       "macd_value": -0.00024516872035832554,
       "macd_signal": -0.000241720520588265,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_SHIBUSD": {
-      "side": "SELL",
-      "slope": -0.0018099112139902118,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 28.06927199267831,
-      "rsi_signal": 27.940297700037547,
-      "macd_value": -3.3106519780715544e-08,
-      "macd_signal": -2.6414950081112258e-08,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SEIUSD": {
       "side": "BUY",
@@ -2352,9 +2337,24 @@
       "macd_value": -0.00039810821940259103,
       "macd_signal": -0.00033566594282295113,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_SHIBUSD": {
+      "side": "SELL",
+      "slope": -0.0018099112139902118,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 28.06927199267831,
+      "rsi_signal": 27.940297700037547,
+      "macd_value": -3.3106519780715544e-08,
+      "macd_signal": -2.6414950081112258e-08,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SKHYUSD": {
       "side": "SELL",
@@ -2397,9 +2397,9 @@
       "macd_value": -0.0011873806583063695,
       "macd_signal": -0.0008060506319474826,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SOLUSD": {
       "side": "BUY",
@@ -2412,9 +2412,9 @@
       "macd_value": -0.46524466685928445,
       "macd_signal": -0.3511219888978266,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SOONUSD": {
       "side": "SELL",
@@ -2427,9 +2427,9 @@
       "macd_value": -0.0014249726878650948,
       "macd_signal": -0.0013139755613104163,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SOXLUSD": {
       "side": "SELL",
@@ -2446,6 +2446,21 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
+    "PF_SOXSUSD": {
+      "side": "SELL",
+      "slope": -0.012312297593430888,
+      "rsi_position": "aligned",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 62.13609267601498,
+      "rsi_signal": 64.7887614552331,
+      "macd_value": 0.5966788505108411,
+      "macd_signal": 0.4600806047387096,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
     "PF_SPCXXUSD": {
       "side": "BUY",
       "slope": 0.010834830347294933,
@@ -2457,20 +2472,20 @@
       "macd_value": -0.4868898915701152,
       "macd_signal": -0.4433048652916731,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_SOXSUSD": {
-      "side": "SELL",
-      "slope": -0.012312297593430888,
-      "rsi_position": "aligned",
+    "PF_SPKUSD": {
+      "side": "BUY",
+      "slope": 0.029050462367341545,
+      "rsi_position": "opposed",
       "rsi_cross": "not_formed",
       "macd_position": "opposed",
-      "rsi_value": 62.13609267601498,
-      "rsi_signal": 64.7887614552331,
-      "macd_value": 0.5966788505108411,
-      "macd_signal": 0.4600806047387096,
+      "rsi_value": 21.272608574131795,
+      "rsi_signal": 34.462995558560586,
+      "macd_value": -0.0001537459486672197,
+      "macd_signal": -9.139753833303506e-05,
       "rsi_cross_time": null,
       "technical_rating_1h": null,
       "technical_rating_status": "unavailable",
@@ -2487,24 +2502,9 @@
       "macd_value": -0.0009357474933043286,
       "macd_signal": 0.0004221490187885856,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_SPKUSD": {
-      "side": "BUY",
-      "slope": 0.029050462367341545,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 21.272608574131795,
-      "rsi_signal": 34.462995558560586,
-      "macd_value": -0.0001537459486672197,
-      "macd_signal": -9.139753833303506e-05,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SPYXUSD": {
       "side": "BUY",
@@ -2517,39 +2517,9 @@
       "macd_value": -0.7029050917121822,
       "macd_signal": -0.4562187245043198,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_STRKUSD": {
-      "side": "BUY",
-      "slope": 0.1704249655556378,
-      "rsi_position": "aligned",
-      "rsi_cross": "formed",
-      "macd_position": "opposed",
-      "rsi_value": 30.728912141216625,
-      "rsi_signal": 27.905006954092926,
-      "macd_value": -0.0015461937892062988,
-      "macd_signal": -0.0013431578759988813,
-      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_SUIUSD": {
-      "side": "BUY",
-      "slope": 0.009448842222292697,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 23.612040026324408,
-      "rsi_signal": 27.65806134825478,
-      "macd_value": -0.006676380416576255,
-      "macd_signal": -0.0050783249226627695,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_STXUSD": {
       "side": "SELL",
@@ -2562,9 +2532,39 @@
       "macd_value": -0.002934975244417548,
       "macd_signal": -0.002462874283283531,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_STRKUSD": {
+      "side": "BUY",
+      "slope": 0.1704249655556378,
+      "rsi_position": "aligned",
+      "rsi_cross": "formed",
+      "macd_position": "opposed",
+      "rsi_value": 30.728912141216625,
+      "rsi_signal": 27.905006954092926,
+      "macd_value": -0.0015461937892062988,
+      "macd_signal": -0.0013431578759988813,
+      "rsi_cross_time": "2026-12-28T11:00:00+00:00",
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_SUIUSD": {
+      "side": "BUY",
+      "slope": 0.009448842222292697,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 23.612040026324408,
+      "rsi_signal": 27.65806134825478,
+      "macd_value": -0.006676380416576255,
+      "macd_signal": -0.0050783249226627695,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SUPERUSD": {
       "side": "BUY",
@@ -2577,9 +2577,9 @@
       "macd_value": -0.0022640936577926346,
       "macd_signal": -0.001995795810247583,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SUSHIUSD": {
       "side": "BUY",
@@ -2592,9 +2592,9 @@
       "macd_value": -0.00187593115393897,
       "macd_signal": -0.001655255316729277,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SYNUSD": {
       "side": "SELL",
@@ -2607,9 +2607,9 @@
       "macd_value": -0.0012665927910103375,
       "macd_signal": -0.0010925485816144142,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_SYRUPUSD": {
       "side": "BUY",
@@ -2622,9 +2622,9 @@
       "macd_value": -0.0012164196155887569,
       "macd_signal": -0.0010306112761075466,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_TAOUSD": {
       "side": "BUY",
@@ -2637,9 +2637,9 @@
       "macd_value": -1.7896944370779693,
       "macd_signal": -1.1097404603420271,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_TIAUSD": {
       "side": "SELL",
@@ -2652,9 +2652,9 @@
       "macd_value": -0.00313405810958306,
       "macd_signal": -0.0027286577895541692,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_TLMUSD": {
       "side": "BUY",
@@ -2667,24 +2667,9 @@
       "macd_value": -8.012835761723124e-06,
       "macd_signal": -7.016374052394223e-06,
       "rsi_cross_time": "2026-12-28T09:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_TRUMPUSD": {
-      "side": "SELL",
-      "slope": -0.021106954507155162,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 38.0622644822053,
-      "rsi_signal": 34.06691469462946,
-      "macd_value": -0.007237748962937163,
-      "macd_signal": -0.006775989016984559,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_TRBUSD": {
       "side": "BUY",
@@ -2701,6 +2686,21 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
+    "PF_TRUMPUSD": {
+      "side": "SELL",
+      "slope": -0.021106954507155162,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 38.0622644822053,
+      "rsi_signal": 34.06691469462946,
+      "macd_value": -0.007237748962937163,
+      "macd_signal": -0.006775989016984559,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
     "PF_TRXUSD": {
       "side": "BUY",
       "slope": 0.009205269510781378,
@@ -2712,24 +2712,9 @@
       "macd_value": -0.0005611054647248759,
       "macd_signal": -0.0003722287876855096,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_TSLAXUSD": {
-      "side": "BUY",
-      "slope": 0.01726138960116419,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 24.804312603214484,
-      "rsi_signal": 25.84724637639172,
-      "macd_value": -1.9706260130773217,
-      "macd_signal": -1.3232954058232296,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_TURBOUSD": {
       "side": "SELL",
@@ -2742,9 +2727,9 @@
       "macd_value": -5.426048551204722e-06,
       "macd_signal": -5.0133217829521205e-06,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_UNIUSD": {
       "side": "BUY",
@@ -2757,9 +2742,9 @@
       "macd_value": -0.042660724142131734,
       "macd_signal": -0.024155807818074006,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_US100USD": {
       "side": "BUY",
@@ -2776,21 +2761,6 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_USDCUSD": {
-      "side": "SELL",
-      "slope": -5.588273904733043e-05,
-      "rsi_position": "aligned",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 17.377006192418747,
-      "rsi_signal": 34.79840764012077,
-      "macd_value": -2.5913801517840618e-05,
-      "macd_signal": -2.457277791067745e-05,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BULLISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
     "PF_USDTUSD": {
       "side": "SELL",
       "slope": -4.168154114081446e-05,
@@ -2802,9 +2772,24 @@
       "macd_value": 8.930274391194537e-06,
       "macd_signal": -3.7772707064358112e-06,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_USDCUSD": {
+      "side": "SELL",
+      "slope": -5.588273904733043e-05,
+      "rsi_position": "aligned",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 17.377006192418747,
+      "rsi_signal": 34.79840764012077,
+      "macd_value": -2.5913801517840618e-05,
+      "macd_signal": -2.457277791067745e-05,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_WIFUSD": {
       "side": "BUY",
@@ -2817,9 +2802,9 @@
       "macd_value": -0.0011664925055773073,
       "macd_signal": -0.00098201921022462,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_VIRTUALUSD": {
       "side": "BUY",
@@ -2832,24 +2817,24 @@
       "macd_value": -0.003421856651035282,
       "macd_signal": -0.002809520832389944,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_WLFIUSD": {
+    "PF_TSLAXUSD": {
       "side": "BUY",
-      "slope": 0.007987344358806325,
+      "slope": 0.01726138960116419,
       "rsi_position": "opposed",
       "rsi_cross": "not_formed",
       "macd_position": "opposed",
-      "rsi_value": 25.702194715345698,
-      "rsi_signal": 26.354338144430724,
-      "macd_value": -8.744951802700136e-05,
-      "macd_signal": -7.12757295547485e-05,
+      "rsi_value": 24.804312603214484,
+      "rsi_signal": 25.84724637639172,
+      "macd_value": -1.9706260130773217,
+      "macd_signal": -1.3232954058232296,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_WLDUSD": {
       "side": "BUY",
@@ -2862,9 +2847,24 @@
       "macd_value": -0.003662871984793925,
       "macd_signal": -0.003104630059451278,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_WLFIUSD": {
+      "side": "BUY",
+      "slope": 0.007987344358806325,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 25.702194715345698,
+      "rsi_signal": 26.354338144430724,
+      "macd_value": -8.744951802700136e-05,
+      "macd_signal": -7.12757295547485e-05,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_WTIOILUSD": {
       "side": "BUY",
@@ -2881,6 +2881,21 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
+    "PF_XAGUSD": {
+      "side": "SELL",
+      "slope": -0.003177932855380483,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 36.539411979997645,
+      "rsi_signal": 33.74152019659,
+      "macd_value": -0.25827951077985034,
+      "macd_signal": -0.20921887936409653,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
     "PF_WUSD": {
       "side": "SELL",
       "slope": -0.027769656630249884,
@@ -2892,20 +2907,20 @@
       "macd_value": -0.00012670059532485668,
       "macd_signal": -0.00010272491351861834,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_XAGUSD": {
+    "PF_XAUTUSD": {
       "side": "SELL",
-      "slope": -0.003177932855380483,
+      "slope": -0.004674547230187898,
       "rsi_position": "opposed",
       "rsi_cross": "not_formed",
       "macd_position": "aligned",
-      "rsi_value": 36.539411979997645,
-      "rsi_signal": 33.74152019659,
-      "macd_value": -0.25827951077985034,
-      "macd_signal": -0.20921887936409653,
+      "rsi_value": 38.127405944109526,
+      "rsi_signal": 36.67030798247019,
+      "macd_value": -10.781621337333945,
+      "macd_signal": -9.083060187467808,
       "rsi_cross_time": null,
       "technical_rating_1h": null,
       "technical_rating_status": "unavailable",
@@ -2926,21 +2941,6 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
-    "PF_XAUTUSD": {
-      "side": "SELL",
-      "slope": -0.004674547230187898,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 38.127405944109526,
-      "rsi_signal": 36.67030798247019,
-      "macd_value": -10.781621337333945,
-      "macd_signal": -9.083060187467808,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
     "PF_XBTUSD": {
       "side": "BUY",
       "slope": 0.040367659989914983,
@@ -2952,9 +2952,9 @@
       "macd_value": -387.5351887834331,
       "macd_signal": -300.6110692694911,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_XCUUSD": {
       "side": "BUY",
@@ -2982,24 +2982,9 @@
       "macd_value": -0.0013266198714361604,
       "macd_signal": -0.0011093175518634738,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
-    },
-    "PF_XPLUSD": {
-      "side": "SELL",
-      "slope": -0.001959295658326976,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 34.08218091138825,
-      "rsi_signal": 25.0565012112687,
-      "macd_value": -0.00032363141242931423,
-      "macd_signal": -0.00029840369978874364,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_XMRUSD": {
       "side": "BUY",
@@ -3012,9 +2997,9 @@
       "macd_value": -3.177049951579363,
       "macd_signal": -1.6693952531148235,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_XRPUSD": {
       "side": "BUY",
@@ -3027,9 +3012,24 @@
       "macd_value": -0.00944524028773086,
       "macd_signal": -0.007511138740484299,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
+    "PF_XPLUSD": {
+      "side": "SELL",
+      "slope": -0.001959295658326976,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "aligned",
+      "rsi_value": 34.08218091138825,
+      "rsi_signal": 25.0565012112687,
+      "macd_value": -0.00032363141242931423,
+      "macd_signal": -0.00029840369978874364,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_XTZUSD": {
       "side": "BUY",
@@ -3042,9 +3042,9 @@
       "macd_value": -0.002495794400861201,
       "macd_signal": -0.002174393344029085,
       "rsi_cross_time": "2026-12-28T10:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_YFIUSD": {
       "side": "BUY",
@@ -3057,9 +3057,9 @@
       "macd_value": -13.900152108296652,
       "macd_signal": -10.844407948958192,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ZENUSD": {
       "side": "BUY",
@@ -3076,6 +3076,21 @@
       "technical_rating_status": "unavailable",
       "technical_rating_position": "unknown"
     },
+    "PF_ZECUSD": {
+      "side": "BUY",
+      "slope": 0.09658465076891609,
+      "rsi_position": "opposed",
+      "rsi_cross": "not_formed",
+      "macd_position": "opposed",
+      "rsi_value": 35.180096593962716,
+      "rsi_signal": 37.29241040234923,
+      "macd_value": -8.041603057449151,
+      "macd_signal": -6.199246279617175,
+      "rsi_cross_time": null,
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
+    },
     "PF_ZIGUSD": {
       "side": "BUY",
       "slope": 0.008938892569898549,
@@ -3087,24 +3102,9 @@
       "macd_value": -6.437162114100378e-05,
       "macd_signal": -6.717637229410596e-06,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
-    },
-    "PF_ZROUSD": {
-      "side": "SELL",
-      "slope": -0.037757366947432924,
-      "rsi_position": "opposed",
-      "rsi_cross": "not_formed",
-      "macd_position": "aligned",
-      "rsi_value": 37.69300608746143,
-      "rsi_signal": 25.92417125074542,
-      "macd_value": -0.016581608662273317,
-      "macd_signal": -0.015462694877440867,
-      "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "aligned"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
     "PF_ZKUSD": {
       "side": "BUY",
@@ -3117,24 +3117,24 @@
       "macd_value": -6.196182447212872e-05,
       "macd_signal": -4.523675713394615e-05,
       "rsi_cross_time": "2026-12-28T11:00:00+00:00",
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     },
-    "PF_ZECUSD": {
-      "side": "BUY",
-      "slope": 0.09658465076891609,
+    "PF_ZROUSD": {
+      "side": "SELL",
+      "slope": -0.037757366947432924,
       "rsi_position": "opposed",
       "rsi_cross": "not_formed",
-      "macd_position": "opposed",
-      "rsi_value": 35.180096593962716,
-      "rsi_signal": 37.29241040234923,
-      "macd_value": -8.041603057449151,
-      "macd_signal": -6.199246279617175,
+      "macd_position": "aligned",
+      "rsi_value": 37.69300608746143,
+      "rsi_signal": 25.92417125074542,
+      "macd_value": -0.016581608662273317,
+      "macd_signal": -0.015462694877440867,
       "rsi_cross_time": null,
-      "technical_rating_1h": "BEARISH",
-      "technical_rating_status": "ok",
-      "technical_rating_position": "opposed"
+      "technical_rating_1h": null,
+      "technical_rating_status": "unavailable",
+      "technical_rating_position": "unknown"
     }
   }
 }
