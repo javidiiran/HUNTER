@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -415,6 +416,94 @@ def load_candidates():
         return {"candidates": []}
 
 
+def merge_persisted_state(local, remote):
+    """Merge scanner state with listener updates without undoing a user archive clear."""
+    merged = {**remote, **local}
+    local_clear = local.get("saved_signals_cleared_at")
+    remote_clear = remote.get("saved_signals_cleared_at")
+    clear_at = max((x for x in (local_clear, remote_clear) if x), default=None)
+    local_was_cleared = bool(remote_clear and (not local_clear or remote_clear > local_clear))
+
+    if local_was_cleared:
+        signals = [
+            item for item in local.get("saved_signals", [])
+            if item.get("created_at_utc") and item["created_at_utc"] > remote_clear
+        ]
+    else:
+        signals = list(remote.get("saved_signals", [])) + list(local.get("saved_signals", []))
+        if clear_at:
+            signals = [
+                item for item in signals
+                if item.get("created_at_utc") and item["created_at_utc"] > clear_at
+            ]
+    unique = {}
+    for item in signals:
+        key = item.get("signal_key")
+        if key:
+            unique[key] = item
+    merged["saved_signals"] = list(unique.values())
+    merged["saved_signals_cleared_at"] = clear_at
+    merged["sent_signal_keys"] = sorted(
+        set(remote.get("sent_signal_keys", [])) | set(local.get("sent_signal_keys", []))
+    )
+    if remote.get("telegram_offset") is not None or local.get("telegram_offset") is not None:
+        merged["telegram_offset"] = max(
+            int(remote.get("telegram_offset", 0) or 0),
+            int(local.get("telegram_offset", 0) or 0),
+        )
+    return merged
+
+
+async def publish_repo_json(session, path, value, message):
+    """Persist live snapshots/state to main through the GitHub contents API."""
+    token = os.getenv("GITHUB_TOKEN")
+    repository = os.getenv("GITHUB_REPOSITORY")
+    if not token or not repository:
+        logging.warning("Cannot publish %s: GitHub token/repository is missing", path)
+        return None
+    url = f"https://api.github.com/repos/{repository}/contents/{path}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for attempt in range(4):
+        async with session.get(url, headers=headers, params={"ref": "main"},
+                               timeout=aiohttp.ClientTimeout(total=30)) as response:
+            if response.status == 404:
+                current = None
+            else:
+                response.raise_for_status()
+                current = await response.json()
+
+        outgoing = value
+        if path == "state.json" and current:
+            try:
+                remote_raw = base64.b64decode(current.get("content", "")).decode("utf-8")
+                remote_state = json.loads(remote_raw) if remote_raw else {}
+            except (ValueError, json.JSONDecodeError):
+                remote_state = {}
+            outgoing = merge_persisted_state(value, remote_state)
+
+        encoded = base64.b64encode(
+            json.dumps(outgoing, ensure_ascii=False, indent=2).encode("utf-8")
+        ).decode("ascii")
+        payload = {"message": message, "content": encoded, "branch": "main"}
+        if current and current.get("sha"):
+            payload["sha"] = current["sha"]
+        async with session.put(url, headers=headers, json=payload,
+                               timeout=aiohttp.ClientTimeout(total=30)) as response:
+            if response.status in (409, 422):
+                if attempt < 3:
+                    await asyncio.sleep(1 + attempt)
+                    continue
+                raise RuntimeError(f"GitHub write conflict for {path}")
+            response.raise_for_status()
+            await response.json()
+            return outgoing
+    return None
+
+
 def report_menu_keyboard(symbols=None):
     """NEXUS-style inline controls: each asset opens its saved details and chart on demand."""
     symbols = list(dict.fromkeys(str(s) for s in (symbols or []) if str(s).startswith("PF_")))
@@ -456,7 +545,7 @@ def format_candidate_report(snapshot):
 
 def signal_already_sent(state, symbol, key):
     """Deduplicate against both the latest per-symbol key and the full archive."""
-    if state.get(symbol) == key:
+    if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
         return True
     return any(item.get("signal_key") == key for item in state.get("saved_signals", []))
 
@@ -468,8 +557,12 @@ def archive_signal(state, entry, key):
         return False
     saved = dict(entry)
     saved["created_at_tehran"] = tehran_now()
+    saved["created_at_utc"] = datetime.now(timezone.utc).isoformat()
     saved["signal_key"] = key
     history.append(saved)
+    keys = state.setdefault("sent_signal_keys", [])
+    if key not in keys:
+        keys.append(key)
     return True
 
 
@@ -802,6 +895,9 @@ async def main():
         # The scanner only publishes snapshots and signal reports; it never competes for getUpdates.
         sem = asyncio.Semaphore(WORKERS)
         cycle = 0
+        last_top10_publish = 0.0
+        last_state_publish = 0.0
+        last_top10_signature = None
         while time.monotonic() < deadline:
             cycle += 1
             # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
@@ -813,6 +909,22 @@ async def main():
             ))
             candidates = rank_candidates(hourly, TOP_N)
             save_candidates(candidates)
+            snapshot = load_candidates()
+            snapshot_signature = "|".join(
+                f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
+                for c in candidates
+            )
+            publish_clock = time.monotonic()
+            if snapshot_signature != last_top10_signature or publish_clock - last_top10_publish >= 300:
+                try:
+                    published = await publish_repo_json(
+                        session, "top10.json", snapshot, "Refresh live top-10 scanner snapshot"
+                    )
+                    if published is not None:
+                        last_top10_signature = snapshot_signature
+                        last_top10_publish = time.monotonic()
+                except Exception as exc:
+                    logging.warning("Top-10 snapshot publish failed: %s", exc)
             # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
             entries = await asyncio.gather(*(check_entry(session, sem, c) for c in candidates))
             for entry in entries:
@@ -848,7 +960,30 @@ async def main():
                 if delivered:
                     archive_signal(state, entry, key)
                     state[entry["symbol"]] = key
+                    save_state(state)
+                    try:
+                        published_state = await publish_repo_json(
+                            session, "state.json", state, "Persist newly delivered scanner signal"
+                        )
+                        if published_state is not None:
+                            state = published_state
+                            save_state(state)
+                            last_state_publish = time.monotonic()
+                    except Exception as exc:
+                        logging.warning("Signal state publish failed: %s", exc)
             save_state(state)
+            state_clock = time.monotonic()
+            if state_clock - last_state_publish >= 300:
+                try:
+                    published_state = await publish_repo_json(
+                        session, "state.json", state, "Refresh active scanner state and signal archive"
+                    )
+                    if published_state is not None:
+                        state = published_state
+                        save_state(state)
+                        last_state_publish = time.monotonic()
+                except Exception as exc:
+                    logging.warning("Scanner state publish failed: %s", exc)
             remaining = deadline - time.monotonic()
             if remaining > 0:
                 await asyncio.sleep(min(POLL_SECONDS, remaining))
