@@ -987,7 +987,8 @@ def format_candidate_report(snapshot):
                 f"RSI همسو: {x.get('rsi_position_aligned', 0)}، مخالف: {x.get('rsi_position_opposed', 0)}، نامشخص: {x.get('rsi_position_unknown', 0)} | "
                 f"تقاطع RSI شکل‌گرفته: {x.get('rsi_cross_formed', 0)}، شکل‌نگرفته: {x.get('rsi_cross_not_formed', 0)}، نامشخص: {x.get('rsi_cross_unknown', 0)} | "
                 f"MACD همسو: {x.get('macd_aligned', 0)}، مخالف: {x.get('macd_opposed', 0)}، نامشخص: {x.get('macd_unknown', 0)} | "
-                f"عبور از همه فیلترهای اسیلاتور: {x.get('all_oscillator_filters_pass', 0)}"
+                f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)}، مخالف: {x.get('technical_rating_opposed', 0)}، نامشخص: {x.get('technical_rating_unknown', 0)} | "
+                f"عبور از همه فیلترها: {x.get('all_oscillator_filters_pass', 0)}"
             )
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
@@ -1005,6 +1006,7 @@ def format_candidate_report(snapshot):
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
             f"RSI/Signal لحظه تقاطع: {_display_number(x.get('rsi_cross_rsi'), 2)} / {_display_number(x.get('rsi_cross_signal'), 2)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
+            f"Technical Rating 1h (TradingView Recommend.All): {x.get('technical_rating_1h') or 'نامشخص'}\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
