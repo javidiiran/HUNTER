@@ -177,8 +177,9 @@ def detect_hourly(frame):
         return None
     side = "BUY" if slope > 0 else "SELL"
 
-    # MACD is a directional state filter on the latest CLOSED 1h candle;
-    # a fresh MACD crossover is deliberately not required.
+    # MACD must have a fresh directionally correct crossover in the same
+    # three-closed-candle window. BUY crosses while MACD is below zero;
+    # SELL crosses while MACD is above zero.
     macd_value = float(d.macd.iloc[last])
     macd_signal = float(d.macd_sig.iloc[last])
     macd_aligned = (
@@ -187,6 +188,16 @@ def detect_hourly(frame):
         else macd_signal > macd_value
     )
     if not macd_aligned:
+        return None
+
+    start = max(1, len(d) - 3)
+    macd_crosses = []
+    for i in range(start, len(d)):
+        if side == "BUY" and crossed_up(d.macd, d.macd_sig, i) and float(d.macd.iloc[i]) < 0:
+            macd_crosses.append(i)
+        elif side == "SELL" and crossed_down(d.macd, d.macd_sig, i) and float(d.macd.iloc[i]) > 0:
+            macd_crosses.append(i)
+    if not macd_crosses:
         return None
 
     # RSI must satisfy BOTH conditions: a directionally correct fresh cross
@@ -221,8 +232,10 @@ def detect_hourly(frame):
         return None
 
     rsi_cross = rsi_crosses[-1]
+    macd_cross = macd_crosses[-1]
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
+    macd_cross_time = d.index[macd_cross].isoformat()
     cross_close = float(d.close.iloc[rsi_cross])
     cross_mid = float(d.lr_mid.iloc[rsi_cross])
     cross_rsi = float(d.rsi.iloc[rsi_cross])
@@ -230,6 +243,10 @@ def detect_hourly(frame):
     return {
         "side": side, "rank_score": abs(slope),
         "rsi_cross": rsi_cross_time,
+        "macd_cross": macd_cross_time,
+        "macd_cross_value": float(d.macd.iloc[macd_cross]),
+        "macd_cross_signal": float(d.macd_sig.iloc[macd_cross]),
+        "macd_cross_zero_position": "زیر صفر" if side == "BUY" else "بالای صفر",
         "rsi_cross_price": cross_close,
         "rsi_cross_lr_mid": cross_mid,
         "rsi_cross_rsi": cross_rsi,
@@ -303,11 +320,11 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         identity = f"{detected['side']}:{detected['rsi_cross']}"
         if old and old.get("side") == detected["side"] and old.get("rsi_cross") == detected["rsi_cross"]:
             old["identity"] = identity
-            old.pop("macd_cross", None)
             old["setup_time"] = detected["setup_time"]
-            old["macd_value"] = detected.get("macd_value")
-            old["macd_signal"] = detected.get("macd_signal")
-            old["macd_direction"] = detected.get("macd_direction")
+            for field in ("macd_cross", "macd_cross_value", "macd_cross_signal", "macd_cross_zero_position",
+                          "macd_value", "macd_signal", "macd_direction"):
+                if field in detected:
+                    old[field] = detected[field]
             # Refresh cross-candle evidence for legacy setups without resetting
             # their already-fixed support/resistance box or its creation time.
             for field in (
@@ -339,6 +356,10 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["box_created_at"] = old.get("zone_created_at") or old["setup_time"]
     age = setup_age_hours(old, now)
     if age >= 34.0:
+        setups.pop(symbol, None)
+        return None
+    # Legacy setups without verifiable MACD-cross evidence are not admissible.
+    if not old.get("macd_cross"):
         setups.pop(symbol, None)
         return None
     side = old.get("side")
