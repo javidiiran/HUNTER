@@ -307,7 +307,100 @@ def save_state(state):
 
 
 def save_candidates(candidates):
-    CANDIDATES_FILE.write_text(json.dumps(candidates, ensure_ascii=False, indent=2))
+    snapshot = {"updated_at_tehran": tehran_now(), "count": len(candidates), "candidates": candidates}
+    CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
+
+
+def load_candidates():
+    try:
+        data = json.loads(CANDIDATES_FILE.read_text())
+        if isinstance(data, list):
+            return {"updated_at_tehran": "نامشخص", "candidates": data}
+        return data if isinstance(data, dict) else {"candidates": []}
+    except (OSError, ValueError):
+        return {"candidates": []}
+
+
+def report_menu_keyboard(symbols=None):
+    rows = [
+        [{"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+         {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}],
+        [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}],
+    ]
+    symbols = symbols or []
+    for i in range(0, len(symbols), 2):
+        rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
+    return {"inline_keyboard": rows}
+
+
+def format_candidate_report(snapshot):
+    candidates = snapshot.get("candidates", [])
+    lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
+             f"تعداد واجد شرایط: {len(candidates)}"]
+    for n, x in enumerate(candidates, 1):
+        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        lines.append(f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
+                     f"باکس: {float(x.get('zone_low', 0)):.8g} تا {float(x.get('zone_high', 0)):.8g}\n"
+                     f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}")
+    if not candidates:
+        lines.append("در آخرین چرخه هیچ ارزی داخل باکس معتبر نبوده است.")
+    return "\n".join(lines)
+
+
+def archive_signal(state, entry, key):
+    """Store an immutable copy of the exact trade plan that was delivered."""
+    history = state.setdefault("saved_signals", [])
+    if any(x.get("signal_key") == key for x in history):
+        return False
+    saved = dict(entry)
+    saved["created_at_tehran"] = tehran_now()
+    saved["signal_key"] = key
+    history.append(saved)
+    return True
+
+
+def format_saved_signal(x, n):
+    side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+    return (f"{n}. {side} | {x.get('symbol', '?')} | {x.get('created_at_tehran', '?')} تهران\n"
+            f"ورود: {float(x.get('price', 0)):.8g} | SL: {float(x.get('stop_loss', 0)):.8g} | "
+            f"TP 24h: {float(x.get('tp_24h', 0)):.8g}\n"
+            f"فاصله استاپ: {float(x.get('stop_distance_pct', 0)):.3f}% | اهرم: {float(x.get('leverage', 0)):.2f}x | "
+            f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
+            f"باکس: {float(x.get('zone_low', 0)):.8g} تا {float(x.get('zone_high', 0)):.8g} | "
+            f"شیب: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
+
+
+async def send_saved_signals(session, state):
+    saved = state.get("saved_signals", [])
+    if not saved:
+        await telegram(session, "🗂 هنوز سیگنالی ذخیره نشده است.", report_menu_keyboard())
+        return
+    for start in range(0, len(saved), 5):
+        batch = saved[start:start+5]
+        lines = [f"🗂 سیگنال‌های ذخیره‌شده | {start+1} تا {start+len(batch)} از {len(saved)}"]
+        lines.extend(format_saved_signal(x, start+i+1) for i, x in enumerate(batch))
+        await telegram(session, "\n\n".join(lines), report_menu_keyboard([x["symbol"] for x in batch if x.get("symbol")]))
+
+
+async def handle_report_callback(session, state, action):
+    if action == "top10":
+        snap = load_candidates()
+        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
+        await telegram(session, format_candidate_report(snap), report_menu_keyboard(symbols))
+    elif action == "signals":
+        await send_saved_signals(session, state)
+    elif action == "clear":
+        keyboard = {"inline_keyboard": [[
+            {"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
+            {"text": "انصراف", "callback_data": "report|clear_no"}]]}
+        await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", keyboard)
+    elif action == "clear_yes":
+        removed = len(state.get("saved_signals", []))
+        state["saved_signals"] = []
+        await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.", report_menu_keyboard())
+    elif action == "clear_no":
+        await telegram(session, "عملیات پاک کردن لغو شد.", report_menu_keyboard())
 
 
 async def scan_hourly_symbol(session, sem, symbol, state):
@@ -515,12 +608,7 @@ async def main():
                 logging.info(message.replace("\n", " | "))
                 delivered = await telegram(session, message, report_menu_keyboard([entry['symbol']]))
                 if delivered:
-                    saved = dict(entry)
-                    saved["created_at_tehran"] = tehran_now()
-                    saved["signal_key"] = key
-                    history = state.setdefault("saved_signals", [])
-                    if not any(x.get("signal_key") == key for x in history):
-                        history.append(saved)
+                    archive_signal(state, entry, key)
                     state[entry["symbol"]] = key
             await process_telegram_callbacks(session, state)
             save_state(state)
