@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 20:39:45",
+  "updated_at_tehran": "2026-12-28 20:41:50",
   "count": 1,
   "candidates": [
     {
@@ -34,9 +34,9 @@
       "rsi_signal": 41.45341800339515,
       "rsi_position": "RSI بالاتر از Signal",
       "macd_relation": "MACD پایین‌تر Signal",
-      "last_price": 27801.0,
+      "last_price": 27799.0,
       "in_zone": false,
-      "age_hours": 0.9070923152777778,
+      "age_hours": 0.9417481622222222,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
@@ -62,8 +62,8 @@
       "day_low_24h": 27602.0,
       "day_high_24h": 27965.0,
       "reference_24h_price": 27602.0,
-      "distance_from_24h_extreme_pct": 0.7209622491123832,
-      "distance_from_day_low_pct": 0.7209622491123832,
+      "distance_from_24h_extreme_pct": 0.71371639736251,
+      "distance_from_day_low_pct": 0.71371639736251,
       "macd_setup_value": -42.86593716304924,
       "macd_setup_signal": -42.91760021172142,
       "macd_setup_hist_slope": 4.198710885516128,
@@ -97,8 +97,8 @@
       "macd_aligned": 1,
       "macd_opposed": 15,
       "macd_unknown": 0,
-      "technical_rating_aligned": 11,
-      "technical_rating_opposed": 85,
+      "technical_rating_aligned": 9,
+      "technical_rating_opposed": 87,
       "technical_rating_unknown": 22,
       "all_oscillator_filters_pass": 1
     },
