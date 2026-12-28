@@ -1311,3 +1311,27 @@ class FilterReportButtonTests(unittest.TestCase):
         self.assertIn("قبول 7 | رد 24 | نامشخص 1", report)
         self.assertIn("عبور از تمام فیلترهای 1h: 5", report)
         self.assertIn("عبور از تمام فیلترهای 1h: 4", report)
+
+
+class TenMinuteTriggerTests(unittest.TestCase):
+    def test_aggregate_10m_uses_complete_closed_5m_pairs(self):
+        from scanner import aggregate_10m_candles
+        index = pd.date_range('2026-01-01T00:00:00Z', periods=6, freq='5min')
+        frame = pd.DataFrame({'open':[1,2,3,4,5,6], 'high':[2,3,4,5,6,7], 'low':[0,1,2,3,4,5], 'close':[1.5,2.5,3.5,4.5,5.5,6.5], 'volume':[10,20,30,40,50,60]}, index=index)
+        result = aggregate_10m_candles(frame, pd.Timestamp('2026-01-01T00:31:00Z'))
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result.iloc[0]['open'], 1)
+        self.assertEqual(result.iloc[0]['close'], 2.5)
+        self.assertEqual(result.iloc[0]['volume'], 30)
+
+    def test_aggregate_10m_drops_incomplete_pair(self):
+        from scanner import aggregate_10m_candles
+        index = pd.to_datetime(['2026-01-01T00:00:00Z','2026-01-01T00:05:00Z','2026-01-01T00:10:00Z'])
+        frame = pd.DataFrame({'open':[1,2,3], 'high':[2,3,4], 'low':[0,1,2], 'close':[1.5,2.5,3.5], 'volume':[10,20,30]}, index=index)
+        result = aggregate_10m_candles(frame, pd.Timestamp('2026-01-01T00:21:00Z'))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result.index[0], pd.Timestamp('2026-01-01T00:00:00Z'))
+
+    def test_ten_minute_trigger_is_available(self):
+        from scanner import trigger_10m
+        self.assertTrue(callable(trigger_10m))
