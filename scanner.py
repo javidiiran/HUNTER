@@ -297,8 +297,7 @@ def hourly_filter_diagnostic(d, technical_rating=None):
             col in window and np.isfinite(pd.to_numeric(window[col], errors="coerce")).all()
             for col in needed
         ):
-            result["rsi_cross"] = "not_formed"
-    return result
+            result["rsi_cross"] = "not_formed"    return result
 
 
 def find_rsi_transition(d, side):
@@ -554,7 +553,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     # Missing/non-finite oscillator data is a temporary data-quality gap, not
     # evidence that a valid setup has reversed. Preserve the setup, but keep it
     # out of this scan's candidate list until fresh values are available.
-    if require_rsi or rsi_value is not None or rsi_signal is not None:
+    if require_rsi:
         try:
             rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
         except (TypeError, ValueError):
@@ -571,7 +570,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["rsi_value"] = rsi_value
         old["rsi_signal"] = rsi_signal
         old["rsi_position"] = "RSI بالاتر از Signal" if side == "BUY" else "RSI پایین‌تر از Signal"
-    if require_macd or macd_hist_slope is not None:
+    if require_macd:
         try:
             macd_hist_slope = float(macd_hist_slope)
             macd_value = float(macd_value)
@@ -597,8 +596,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["macd_hist_slope"] = macd_hist_slope
         old["macd_relation"] = (
             "مومنتوم هیستوگرام موقتاً خلاف جهت" if histogram_opposed
-            else "شیب نوک میله‌های هیستوگرام مثبت" if macd_hist_slope > 0
-            else "شیب نوک میله‌های هیستوگرام منفی" if macd_hist_slope < 0
+            else "شیب نوک میله‌های هیستوگرام مثبت" if macd_hist_slope > 0            else "شیب نوک میله‌های هیستوگرام منفی" if macd_hist_slope < 0
             else "شیب هیستوگرام خنثی"
         )
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
@@ -867,9 +865,27 @@ def oscillator_positions_match_side(item):
 
 
 def candidate_report_eligible(item):
-    # Top-10 discovery is independent of box touch; the box is enforced only
-    # later by entry_zone_allowed() when validating an actual signal.
-    return oscillator_positions_match_side(item)
+    """Keep a setup eligible from its confirmed RSI cross + MACD discovery evidence.
+    Current RSI/MACD line movement does not erase the fixed box; current LogReg
+    direction and the stored box remain the live validity gates.
+    """
+    if not isinstance(item, dict):
+        return False
+    if item.get("side") not in ("BUY", "SELL"):
+        return False
+    try:
+        slope = float(item.get("logreg_slope_pct"))
+        low, high = float(item.get("zone_low")), float(item.get("zone_high"))
+    except (TypeError, ValueError):
+        return False
+    if not (np.isfinite(slope) and np.isfinite(low) and np.isfinite(high)
+            and low > 0 and high > low):
+        return False
+    if item["side"] == "BUY" and slope <= 0:
+        return False
+    if item["side"] == "SELL" and slope >= 0:
+        return False
+    return rsi_cross_axis_matches_side(item) and macd_position_matches_side(item)
 
 
 def macd_position_description(item):
@@ -897,8 +913,7 @@ def rsi_position_description(item):
         return "موقعیت RSI نامشخص"
     relation = "RSI بالاتر از Signal" if value > signal else (
         "RSI پایین‌تر از Signal" if value < signal else "RSI برابر Signal"
-    )
-    if side in ("BUY", "SELL"):
+    )    if side in ("BUY", "SELL"):
         aligned = (value > signal) if side == "BUY" else (value < signal)
         return f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
     return relation
@@ -992,8 +1007,9 @@ def rank_candidates(items, limit=TOP_N):
     for item in items:
         if not item:
             continue
-        # Final gate: strict RSI and MACD line direction must both match the LogReg side.
-        if not oscillator_positions_match_side(item):
+        # The original RSI cross and MACD histogram-tip confirmation establish
+        # the setup. Do not discard its fixed box when live oscillator lines move.
+        if not candidate_report_eligible(item):
             continue
         distance = item.get("distance_from_24h_extreme_pct")
         if distance is None:
@@ -1197,8 +1213,7 @@ def merge_persisted_state(local, remote):
         set(remote.get("sent_signal_keys", [])) | set(local.get("sent_signal_keys", []))
     )
     if remote.get("telegram_offset") is not None or local.get("telegram_offset") is not None:
-        merged["telegram_offset"] = max(
-            int(remote.get("telegram_offset", 0) or 0),
+        merged["telegram_offset"] = max(            int(remote.get("telegram_offset", 0) or 0),
             int(local.get("telegram_offset", 0) or 0),
         )
     return merged
@@ -1497,8 +1512,7 @@ async def handle_asset_callback(session, state, symbol):
     candidate = next((item for item in candidates
                       if item.get("symbol") == symbol and oscillator_positions_match_side(item)), None)
     if candidate is None:
-        await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
-        return
+        await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")        return
     await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
     try:
         await send_chart(session, symbol, state)
@@ -1564,12 +1578,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             detected = detect_hourly(closed, d)
             setup = update_active_setups(
                 state, detected, symbol, current_price, current_slope,
-                rsi_value=float(d.rsi.iloc[-1]) if pd.notna(d.rsi.iloc[-1]) else None,
-                rsi_signal=float(d.rsi_sig.iloc[-1]) if pd.notna(d.rsi_sig.iloc[-1]) else None,
-                macd_value=float(d.macd.iloc[-1]) if pd.notna(d.macd.iloc[-1]) else None,
-                macd_signal=float(d.macd_sig.iloc[-1]) if pd.notna(d.macd_sig.iloc[-1]) else None,
-                macd_hist_slope=float(d.macd_hist_slope.iloc[-1]) if pd.notna(d.macd_hist_slope.iloc[-1]) else None,
-                require_rsi=True, require_macd=False,
+                require_rsi=False, require_macd=False,
             )
             if not setup or not setup.get("eligible"):
                 return None
@@ -1606,19 +1615,13 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 setup.update(cross_snapshot_from_indicators(
                     d, setup.get("side"), setup.get("rsi_cross")
                 ))
-            # Hard gate at the source: the candidate must pass using the exact
-            # latest CLOSED 1h RSI values, not a stored setup snapshot.
+            # Refresh live oscillator values for display only. The original
+            # qualifying RSI cross and MACD histogram-tip evidence remain immutable;
+            # a later oscillator wiggle must not erase the stored support/resistance box.
             live_rsi = indicator_line_snapshot(d)
-            setup.update(live_rsi)
-            if not oscillator_positions_match_side(setup):
-                logging.info(
-                    "%s rejected before top-10: %s RSI %.4f/%.4f MACD %.8f/%.8f",
-                    symbol, setup.get("side"), live_rsi.get("rsi_value"),
-                    live_rsi.get("rsi_signal"), live_rsi.get("macd_value"),
-                    live_rsi.get("macd_signal"),
-                )
-                state.setdefault("active_setups", {}).pop(symbol, None)
-                return None
+            for field in ("rsi_value", "rsi_signal", "macd_value", "macd_signal"):
+                if live_rsi.get(field) is not None:
+                    setup[field] = live_rsi[field]
             # Compare BUYs with the 24h low and SELLs with the 24h high,
             # using the last 24 CLOSED 1h candles and the live market price.
             day_window = closed.iloc[-24:]
@@ -1646,10 +1649,9 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             directional_slope = current_slope if side == "BUY" else -current_slope
             if not np.isfinite(directional_slope) or directional_slope <= 0:
                 return None
-            # Carry the exact closed-1h RSI ordering into the final ranker.
-            # Refresh every displayed oscillator value from this cycle's latest CLOSED 1h candle.
-            # Keep the same validated snapshot all the way into ranking and Telegram.
-            if not oscillator_positions_match_side(setup):
+            # Ranking uses the immutable discovery cross/MACD evidence plus the
+            # still-aligned live LogReg slope; current RSI/MACD line position is informational.
+            if not candidate_report_eligible(setup):
                 return None
             setup["rank_score"] = float(directional_slope)
             setup["logreg_slope_pct"] = float(current_slope)
@@ -1741,16 +1743,10 @@ async def check_entry(session, sem, candidate, market_prices=None):
                     symbol, side,
                 )
                 return None
-            # Revalidate RSI/MACD and the signed 1h LogReg slope at signal time.
-            # A candidate that has reversed since top-10 publication cannot trigger.
+            # Recheck the signed 1h LogReg slope at signal time. The stored
+            # RSI-cross/MACD discovery event remains valid while its fixed box lives;
+            # a later oscillator-line recross does not erase a return-to-box setup.
             signal_indicators = indicator_line_snapshot(latest_lr)
-            live_candidate = {**candidate, **signal_indicators}
-            if not oscillator_positions_match_side(live_candidate):
-                logging.info(
-                    "%s %s entry rejected: latest closed 1h RSI/MACD lines are missing, equal, or reversed",
-                    symbol, side,
-                )
-                return None
             latest_slope = float(latest_lr.lr_slope_pct.iloc[-1])
             if not np.isfinite(latest_slope) or (
                 latest_slope <= 0 if side == "BUY" else latest_slope >= 0
@@ -1797,8 +1793,7 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 "rsi_cross_lr_mid": candidate.get("rsi_cross_lr_mid"),
                 "rsi_cross_axis_position": candidate.get("rsi_cross_axis_position"),
                 "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
-                "zone_source": candidate.get("zone_source", "unavailable_during_grace"),
-                "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
+                "zone_source": candidate.get("zone_source", "unavailable_during_grace"),                "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
             }
         except Exception as exc:
             logging.warning("Entry trigger %s: %s", symbol, exc)
