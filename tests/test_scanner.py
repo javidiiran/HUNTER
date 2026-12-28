@@ -1335,3 +1335,56 @@ class TenMinuteTriggerTests(unittest.TestCase):
     def test_ten_minute_trigger_is_available(self):
         from scanner import trigger_10m
         self.assertTrue(callable(trigger_10m))
+
+
+class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
+    def _frame(self, side):
+        index = pd.date_range("2026-12-28T00:00:00Z", periods=4, freq="1h")
+        if side == "BUY":
+            return pd.DataFrame({
+                "rsi": [30.0, 30.0, 40.0, 42.0],
+                "rsi_sig": [35.0, 35.0, 35.0, 36.0],
+                "close": [99.0, 99.0, 99.0, 99.0],
+                "lr_mid": [100.0, 100.0, 100.0, 100.0],
+            }, index=index)
+        return pd.DataFrame({
+            "rsi": [40.0, 40.0, 30.0, 28.0],
+            "rsi_sig": [35.0, 35.0, 35.0, 34.0],
+            "close": [101.0, 101.0, 101.0, 101.0],
+            "lr_mid": [100.0, 100.0, 100.0, 100.0],
+        }, index=index)
+
+    def test_buy_cross_must_be_below_logreg_midline(self):
+        from scanner import find_rsi_transition
+        d = self._frame("BUY")
+        self.assertEqual(find_rsi_transition(d, "BUY"), 2)
+        d.loc[d.index[2], "close"] = 100.5
+        self.assertIsNone(find_rsi_transition(d, "BUY"))
+
+    def test_sell_cross_must_be_above_logreg_midline(self):
+        from scanner import find_rsi_transition
+        d = self._frame("SELL")
+        self.assertEqual(find_rsi_transition(d, "SELL"), 2)
+        d.loc[d.index[2], "close"] = 99.5
+        self.assertIsNone(find_rsi_transition(d, "SELL"))
+
+    def test_cross_direction_must_match_logreg_slope_direction(self):
+        from scanner import find_rsi_transition
+        self.assertIsNone(find_rsi_transition(self._frame("BUY"), "SELL"))
+        self.assertIsNone(find_rsi_transition(self._frame("SELL"), "BUY"))
+
+    def test_signal_gate_rechecks_crossover_axis_side_for_buy_and_sell(self):
+        from scanner import rsi_cross_axis_matches_side
+        self.assertTrue(rsi_cross_axis_matches_side({
+            "side": "BUY", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
+        }))
+        self.assertTrue(rsi_cross_axis_matches_side({
+            "side": "SELL", "rsi_cross_price": 101.0, "rsi_cross_lr_mid": 100.0,
+        }))
+        for invalid in (
+            {"side": "BUY", "rsi_cross_price": 101.0, "rsi_cross_lr_mid": 100.0},
+            {"side": "SELL", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0},
+            {"side": "BUY", "rsi_cross_price": 100.0, "rsi_cross_lr_mid": 100.0},
+            {"side": "SELL", "rsi_cross_price": None, "rsi_cross_lr_mid": 100.0},
+        ):
+            self.assertFalse(rsi_cross_axis_matches_side(invalid))
