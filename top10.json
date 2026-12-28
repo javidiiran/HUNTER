@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 15:49:13",
+  "updated_at_tehran": "2026-12-28 15:54:21",
   "count": 1,
   "candidates": [
     {
@@ -21,9 +21,9 @@
       "zone_created_at": "2026-12-28T10:43:28.576825+00:00",
       "identity": "BUY:2026-12-28T09:00:00+00:00",
       "created_at": "2026-12-28 13:30:04",
-      "last_price": 0.0487,
+      "last_price": 0.04901,
       "in_zone": false,
-      "age_hours": 1.5948490694444444,
+      "age_hours": 1.6808565841666667,
       "grace_active": false,
       "eligible": true,
       "zone_valid_until": "2026-12-29T20:43:28.576825+00:00",
@@ -40,8 +40,8 @@
       "day_low_24h": 0.04312,
       "day_high_24h": 0.04817,
       "reference_24h_price": 0.04312,
-      "distance_from_24h_extreme_pct": 12.94063079777366,
-      "distance_from_day_low_pct": 12.94063079777366,
+      "distance_from_24h_extreme_pct": 13.6595547309833,
+      "distance_from_day_low_pct": 13.6595547309833,
       "rsi_cross_price": 0.0454,
       "rsi_cross_lr_mid": 0.050901779579466656,
       "rsi_cross_rsi": 51.22429648339999,
@@ -77,9 +77,9 @@
       "macd_aligned": 13,
       "macd_opposed": 121,
       "macd_unknown": 0,
-      "technical_rating_aligned": 5,
-      "technical_rating_opposed": 109,
-      "technical_rating_unknown": 20,
+      "technical_rating_aligned": 0,
+      "technical_rating_opposed": 0,
+      "technical_rating_unknown": 134,
       "all_oscillator_filters_pass": 1
     },
     "SELL": {
@@ -93,9 +93,9 @@
       "macd_aligned": 56,
       "macd_opposed": 4,
       "macd_unknown": 0,
-      "technical_rating_aligned": 41,
-      "technical_rating_opposed": 3,
-      "technical_rating_unknown": 16,
+      "technical_rating_aligned": 0,
+      "technical_rating_opposed": 0,
+      "technical_rating_unknown": 60,
       "all_oscillator_filters_pass": 0
     }
   }
