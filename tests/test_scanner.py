@@ -63,7 +63,7 @@ class CrossTests(unittest.TestCase):
 
     def test_rank_by_equal_weight_scores_and_limit_ten(self):
         rows = [
-            {"symbol": f"PF_{i}", "side": "BUY", "rank_score": float(i + 1),
+            {"symbol": f"PF_{i}", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": float(i + 1),
              "distance_from_24h_extreme_pct": float(15 - i)}
             for i in range(15)
         ]
@@ -75,8 +75,8 @@ class CrossTests(unittest.TestCase):
 
     def test_buy_proximity_uses_distance_from_24h_low(self):
         rows = [
-            {"symbol": "PF_NEAR", "side": "BUY", "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
-            {"symbol": "PF_FAR", "side": "BUY", "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
+            {"symbol": "PF_NEAR", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
+            {"symbol": "PF_FAR", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
         ]
         ranked = rank_candidates(rows)
         scores = {x["symbol"]: x["proximity_score"] for x in ranked}
@@ -84,8 +84,8 @@ class CrossTests(unittest.TestCase):
 
     def test_sell_proximity_uses_distance_from_24h_high(self):
         rows = [
-            {"symbol": "PF_NEAR_HIGH", "side": "SELL", "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
-            {"symbol": "PF_FAR_HIGH", "side": "SELL", "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
+            {"symbol": "PF_NEAR_HIGH", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
+            {"symbol": "PF_FAR_HIGH", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
         ]
         ranked = rank_candidates(rows)
         scores = {x["symbol"]: x["proximity_score"] for x in ranked}
@@ -93,8 +93,8 @@ class CrossTests(unittest.TestCase):
 
     def test_sell_more_negative_logreg_slope_gets_higher_directional_score(self):
         rows = [
-            {"symbol": "PF_WEAK_SELL", "side": "SELL", "rank_score": 0.2, "logreg_slope_pct": -0.2, "distance_from_24h_extreme_pct": 1.0},
-            {"symbol": "PF_STRONG_SELL", "side": "SELL", "rank_score": 1.2, "logreg_slope_pct": -1.2, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_WEAK_SELL", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 0.2, "logreg_slope_pct": -0.2, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_STRONG_SELL", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 1.2, "logreg_slope_pct": -1.2, "distance_from_24h_extreme_pct": 1.0},
         ]
         ranked = rank_candidates(rows)
         scores = {x["symbol"]: x["slope_score"] for x in ranked}
@@ -102,8 +102,8 @@ class CrossTests(unittest.TestCase):
 
     def test_buy_more_positive_logreg_slope_gets_higher_directional_score(self):
         rows = [
-            {"symbol": "PF_WEAK_BUY", "side": "BUY", "rank_score": 0.2, "logreg_slope_pct": 0.2, "distance_from_24h_extreme_pct": 1.0},
-            {"symbol": "PF_STRONG_BUY", "side": "BUY", "rank_score": 1.2, "logreg_slope_pct": 1.2, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_WEAK_BUY", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 0.2, "logreg_slope_pct": 0.2, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_STRONG_BUY", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.2, "logreg_slope_pct": 1.2, "distance_from_24h_extreme_pct": 1.0},
         ]
         ranked = rank_candidates(rows)
         scores = {x["symbol"]: x["slope_score"] for x in ranked}
@@ -111,10 +111,10 @@ class CrossTests(unittest.TestCase):
 
     def test_rank_uses_equal_weight_for_proximity_and_slope(self):
         rows = [
-            {"symbol": "PF_A", "side": "BUY", "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.0},
-            {"symbol": "PF_B", "side": "SELL", "rank_score": 2.0, "distance_from_24h_extreme_pct": 1.0},
-            {"symbol": "PF_C", "side": "BUY", "rank_score": 3.0, "distance_from_24h_extreme_pct": 2.0},
-            {"symbol": "PF_D", "side": "SELL", "rank_score": 4.0, "distance_from_24h_extreme_pct": 3.0},
+            {"symbol": "PF_A", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.0},
+            {"symbol": "PF_B", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 2.0, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_C", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 3.0, "distance_from_24h_extreme_pct": 2.0},
+            {"symbol": "PF_D", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 4.0, "distance_from_24h_extreme_pct": 3.0},
         ]
         ranked = rank_candidates(rows)
         self.assertTrue(all(abs(x["average_score"] - 50.0) < 1e-9 for x in ranked))
@@ -123,7 +123,7 @@ class CrossTests(unittest.TestCase):
         from scanner import update_active_setups, entry_zone_allowed
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r",
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "identity": "BUY:r",
             "box_created_at": (now - pd.Timedelta(hours=2)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
@@ -136,7 +136,7 @@ class CrossTests(unittest.TestCase):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         base = {
-            "side": "SELL", "identity": "SELL:r",
+            "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "identity": "SELL:r",
             "box_created_at": (now - pd.Timedelta(hours=4)).isoformat(),
             "zone_low": 109.0, "zone_high": 111.0,
         }
@@ -184,7 +184,7 @@ class CrossTests(unittest.TestCase):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-02T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r",
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "identity": "BUY:r",
             "box_created_at": (now - pd.Timedelta(hours=34)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
@@ -195,7 +195,7 @@ class CrossTests(unittest.TestCase):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r",
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "identity": "BUY:r",
             "box_created_at": (now - pd.Timedelta(minutes=40)).isoformat(),
         }}}
         setup = update_active_setups(state, None, "PF_TEST", 100.0, 1.0, now=now)
@@ -207,7 +207,7 @@ class CrossTests(unittest.TestCase):
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {}
         setup = {
-            "side": "BUY", "rank_score": 1.0,
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.0,
             "rsi_cross": "rsi-time", "setup_time": "2026-01-01T10:00:00+00:00",
             "zone_created_at": "2026-01-01T10:00:00+00:00",
             "zone_low": 99.0, "zone_high": 101.0, "zone_source": "last_10x1h_support",
@@ -225,7 +225,7 @@ class CrossTests(unittest.TestCase):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r",
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "identity": "BUY:r",
             "box_created_at": (now - pd.Timedelta(hours=30)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0, "zone_source": "last_10x1h_support",
         }}}
@@ -431,13 +431,13 @@ class CrossTests(unittest.TestCase):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:rsi-time:macd-time",
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "identity": "BUY:rsi-time:macd-time",
             "rsi_cross": "rsi-time", "macd_cross": "macd-time",
             "setup_time": "2026-01-01T10:00:00+00:00",
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
         detected = {
-            "side": "BUY", "rsi_cross": "rsi-time",
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rsi_cross": "rsi-time",
             "setup_time": "2026-01-01T09:00:00+00:00",
             "macd_value": -1.0, "macd_signal": -1.5,
             "macd_direction": "BUY",
@@ -454,7 +454,7 @@ class CrossTests(unittest.TestCase):
             "updated_at_tehran": "2026-12-28 12:00:00",
             "count": 1,
             "candidates": [{
-                "symbol": "PF_TEST", "side": "BUY", "rank_score": 0.8,
+                "symbol": "PF_TEST", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 0.8,
                 "last_price": 100.0, "lr_mid": 101.0,
                 "rsi_cross": "rsi-time", "macd_cross": "macd-time",
                 "zone_low": 99.0, "zone_high": 101.0,
@@ -472,7 +472,7 @@ class CrossTests(unittest.TestCase):
         from scanner import archive_signal, format_saved_signal
         state = {}
         signal = {
-            "symbol": "PF_TEST", "side": "BUY", "price": 100.0,
+            "symbol": "PF_TEST", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "price": 100.0,
             "stop_loss": 95.0, "tp_24h": 112.0,
             "stop_distance_pct": 5.0, "leverage": 6.0,
             "risk_reward": 2.4, "zone_low": 99.0, "zone_high": 101.0,
@@ -534,7 +534,7 @@ class CrossTests(unittest.TestCase):
 
         png = render_chart("PF_TESTUSD", bars(3600000), bars(1800000),
                            bars(900000), bars(3600000),
-                           zone={"side": "BUY", "low": 99.0, "high": 101.0,
+                           zone={"side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "low": 99.0, "high": 101.0,
                                  "source": "nexus_smc_1h_internal", "valid_until": "24h"})
         image = Image.open(BytesIO(png))
         self.assertEqual(image.size, (1200, 1340))
@@ -595,7 +595,7 @@ class CrossTests(unittest.TestCase):
         from scanner import update_active_setups, entry_zone_allowed
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r",
+            "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "identity": "BUY:r",
             "box_created_at": (now - pd.Timedelta(hours=4)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
@@ -607,8 +607,8 @@ class CrossTests(unittest.TestCase):
     def test_ranked_candidates_receive_stable_display_ranks(self):
         from scanner import rank_candidates
         rows = [
-            {"symbol": "PF_A", "side": "BUY", "rank_score": 0.4, "distance_from_24h_extreme_pct": 1.0},
-            {"symbol": "PF_B", "side": "SELL", "rank_score": 0.9, "distance_from_24h_extreme_pct": 0.5},
+            {"symbol": "PF_A", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 0.4, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_B", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 0.9, "distance_from_24h_extreme_pct": 0.5},
         ]
         ranked = rank_candidates(rows)
         self.assertEqual([x["rank"] for x in ranked], [1, 2])
@@ -675,6 +675,20 @@ class CrossTests(unittest.TestCase):
             )
             self.assertIsNone(result)
             self.assertNotIn("PF_TEST", state["active_setups"])
+
+    def test_rank_candidates_excludes_missing_or_opposite_rsi_order(self):
+        rows = [
+            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50,
+             "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
+            {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50,
+             "rank_score": 2.0, "distance_from_24h_extreme_pct": 0.1},
+            {"symbol": "PF_MISSING", "side": "SELL",
+             "rank_score": 3.0, "distance_from_24h_extreme_pct": 0.1},
+            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50,
+             "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.3},
+        ]
+        ranked = rank_candidates(rows)
+        self.assertEqual({x["symbol"] for x in ranked}, {"PF_GOOD_BUY", "PF_GOOD_SELL"})
 
     def test_active_setup_kept_only_while_rsi_ordering_matches_side(self):
         from scanner import update_active_setups
