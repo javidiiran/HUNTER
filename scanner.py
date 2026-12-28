@@ -920,7 +920,8 @@ def rsi_position_description(item):
         return "موقعیت RSI نامشخص"
     relation = "RSI بالاتر از Signal" if value > signal else (
         "RSI پایین‌تر از Signal" if value < signal else "RSI برابر Signal"
-    )    if side in ("BUY", "SELL"):
+    )
+    if side in ("BUY", "SELL"):
         aligned = (value > signal) if side == "BUY" else (value < signal)
         return f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
     return relation
@@ -1517,7 +1518,8 @@ async def handle_asset_callback(session, state, symbol):
     candidate = next((item for item in candidates
                       if item.get("symbol") == symbol and oscillator_positions_match_side(item)), None)
     if candidate is None:
-        await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")        return
+        await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
+        return
     await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
     try:
         await send_chart(session, symbol, state)
