@@ -124,24 +124,68 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(broken["zone_low"], 99.0)
         self.assertEqual(broken["zone_high"], 101.0)
 
-    def test_persistent_report_keyboard_is_always_visible(self):
-        from scanner import persistent_report_keyboard
-        keyboard = persistent_report_keyboard()
-        self.assertTrue(keyboard["is_persistent"])
-        self.assertFalse(keyboard["one_time_keyboard"])
-        labels = [button["text"] for row in keyboard["keyboard"] for button in row]
-        self.assertIn("🏆 ده ارز برتر", labels)
-        self.assertIn("🗂 سیگنال‌های ذخیره‌شده", labels)
-        self.assertIn("🧹 پاک کردن سیگنال‌های ذخیره‌شده", labels)
-
-    def test_report_menu_keeps_chart_shortcuts_separate(self):
+    def test_latest_message_keyboard_contains_all_report_actions_and_chart_shortcuts(self):
         from scanner import report_menu_keyboard
         keyboard = report_menu_keyboard(["PF_TEST"])
-        self.assertEqual(
-            keyboard["inline_keyboard"][0][0]["callback_data"],
-            "chart|PF_TEST",
-        )
-        self.assertIsNone(report_menu_keyboard())
+        self.assertIn("inline_keyboard", keyboard)
+        self.assertNotIn("keyboard", keyboard)
+        buttons = [button for row in keyboard["inline_keyboard"] for button in row]
+        callbacks = [button["callback_data"] for button in buttons]
+        self.assertIn("chart|PF_TEST", callbacks)
+        self.assertIn("report|top10", callbacks)
+        self.assertIn("report|signals", callbacks)
+        self.assertIn("report|clear", callbacks)
+        self.assertIsNotNone(report_menu_keyboard())
+
+    def test_hourly_detection_uses_positive_slope_below_midline_for_buy(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
+            "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
+            "macd": [-2.0] * 400, "macd_sig": [-1.5] * 400,
+            "close": [99.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 40.0
+        d.loc[index[-1], "macd"] = -1.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
+        self.assertEqual(result["side"], "BUY")
+        self.assertGreater(result["rank_score"], 0)
+
+    def test_hourly_detection_uses_negative_slope_above_midline_for_sell(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
+            "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
+            "macd": [2.0] * 400, "macd_sig": [1.5] * 400,
+            "close": [101.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 60.0
+        d.loc[index[-1], "macd"] = 1.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
+        self.assertEqual(result["side"], "SELL")
+        self.assertLess(result["rank_score"], 1.0)
+
+    def test_hourly_detection_rejects_sell_cross_below_midline(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
+            "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
+            "macd": [2.0] * 400, "macd_sig": [1.5] * 400,
+            "close": [99.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 60.0
+        d.loc[index[-1], "macd"] = 1.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
+        self.assertIsNone(result)
 
     def test_saved_signal_keeps_original_tp_sl_and_deduplicates(self):
         from scanner import archive_signal, format_saved_signal
