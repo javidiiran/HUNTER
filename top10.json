@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 15:38:33",
+  "updated_at_tehran": "2026-12-28 15:43:55",
   "count": 2,
   "candidates": [
     {
@@ -31,9 +31,9 @@
       "rsi_signal": 55.03933897710773,
       "rsi_position": "RSI بالاتر از Signal",
       "macd_relation": "MACD بالاتر Signal",
-      "last_price": 88.421,
+      "last_price": 88.27850000000001,
       "in_zone": false,
-      "age_hours": 1.7027777777777778e-07,
+      "age_hours": 0.08944226972222222,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
@@ -55,8 +55,8 @@
       "day_low_24h": 87.167,
       "day_high_24h": 88.844,
       "reference_24h_price": 87.167,
-      "distance_from_24h_extreme_pct": 1.438617825553254,
-      "distance_from_day_low_pct": 1.438617825553254,
+      "distance_from_24h_extreme_pct": 1.2751385271949323,
+      "distance_from_day_low_pct": 1.2751385271949323,
       "symbol": "PF_BRENTOILUSD",
       "proximity_score": 100.0,
       "slope_score": 0.0,
@@ -82,9 +82,9 @@
       "zone_created_at": "2026-12-28T10:43:28.576825+00:00",
       "identity": "BUY:2026-12-28T09:00:00+00:00",
       "created_at": "2026-12-28 13:30:04",
-      "last_price": 0.04767,
+      "last_price": 0.047814999999999996,
       "in_zone": false,
-      "age_hours": 1.4170835719444443,
+      "age_hours": 1.5065259841666665,
       "grace_active": false,
       "eligible": true,
       "zone_valid_until": "2026-12-29T20:43:28.576825+00:00",
@@ -101,8 +101,8 @@
       "day_low_24h": 0.04312,
       "day_high_24h": 0.04817,
       "reference_24h_price": 0.04312,
-      "distance_from_24h_extreme_pct": 10.551948051948049,
-      "distance_from_day_low_pct": 10.551948051948049,
+      "distance_from_24h_extreme_pct": 10.888218923933204,
+      "distance_from_day_low_pct": 10.888218923933204,
       "rsi_cross_price": 0.0454,
       "rsi_cross_lr_mid": 0.047919880663746396,
       "rsi_cross_rsi": 51.22429956143022,
@@ -138,9 +138,9 @@
       "macd_aligned": 12,
       "macd_opposed": 116,
       "macd_unknown": 0,
-      "technical_rating_aligned": 4,
-      "technical_rating_opposed": 101,
-      "technical_rating_unknown": 23,
+      "technical_rating_aligned": 0,
+      "technical_rating_opposed": 0,
+      "technical_rating_unknown": 128,
       "all_oscillator_filters_pass": 2
     },
     "SELL": {
@@ -154,9 +154,9 @@
       "macd_aligned": 62,
       "macd_opposed": 5,
       "macd_unknown": 0,
-      "technical_rating_aligned": 51,
-      "technical_rating_opposed": 2,
-      "technical_rating_unknown": 14,
+      "technical_rating_aligned": 0,
+      "technical_rating_opposed": 0,
+      "technical_rating_unknown": 67,
       "all_oscillator_filters_pass": 0
     }
   }
