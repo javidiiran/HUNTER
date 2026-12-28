@@ -2,7 +2,7 @@ name: XAUT Direction Futures Scanner
 on:
   push:
     branches: [main]
-    paths-ignore: [state.json, top10.json]
+    paths-ignore: [state.json, top10.json, telegram_listener_state.json]
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
