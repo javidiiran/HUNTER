@@ -293,10 +293,23 @@ def hourly_filter_diagnostic(d, technical_rating=None):
     try:
         hist_now = float(d["macd_hist"].iloc[-1])
         hist_previous = float(d["macd_hist"].iloc[-2])
+        macd_value = float(row["macd"])
+        macd_signal = float(row["macd_sig"])
         hist_slope = hist_now - hist_previous
-        if np.isfinite(hist_now) and np.isfinite(hist_previous) and hist_slope != 0:
-            result["macd_position"] = "aligned" if (hist_slope > 0 if side == "BUY" else hist_slope < 0) else "opposed"
-            result.update({"macd_hist": hist_now, "macd_hist_previous": hist_previous, "macd_hist_slope": hist_slope})
+        values = (hist_now, hist_previous, macd_value, macd_signal, hist_slope)
+        if all(np.isfinite(value) for value in values) and hist_slope != 0:
+            line_aligned = (
+                macd_value > macd_signal if side == "BUY"
+                else macd_value < macd_signal
+            )
+            histogram_aligned = hist_slope > 0 if side == "BUY" else hist_slope < 0
+            result["macd_position"] = (
+                "aligned" if line_aligned and histogram_aligned else "opposed"
+            )
+            result.update({
+                "macd_hist": hist_now, "macd_hist_previous": hist_previous,
+                "macd_hist_slope": hist_slope,
+            })
     except (KeyError, IndexError, TypeError, ValueError):
         pass
     for key, col in (("rsi_value", "rsi"), ("rsi_signal", "rsi_sig"),
@@ -546,6 +559,12 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             ):
                 if field in detected:
                     old[field] = detected[field]
+            # Freeze the MACD line relationship and histogram slope that
+            # confirmed this setup. Do not overwrite them with later live values.
+            if old.get("macd_setup_value") is None:
+                old["macd_setup_value"] = detected.get("macd_value")
+                old["macd_setup_signal"] = detected.get("macd_signal")
+                old["macd_setup_hist_slope"] = detected.get("macd_hist_slope")
             # If no structurally valid box existed at the first confirmation,
             # accept the first valid box found for this same cross. Never move an
             # already-established box or reset its lifetime on later scans.
@@ -560,6 +579,9 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
                 old["box_created_at"] = detected.get("zone_created_at") or detected.get("setup_time")
         elif not old or old.get("identity") != identity:
             old = {**detected, "identity": identity, "created_at": tehran_now()}
+            old["macd_setup_value"] = detected.get("macd_value")
+            old["macd_setup_signal"] = detected.get("macd_signal")
+            old["macd_setup_hist_slope"] = detected.get("macd_hist_slope")
             old["box_created_at"] = detected.get("zone_created_at") or detected.get("setup_time")
             setups[symbol] = old
     if not old:
@@ -864,15 +886,30 @@ def rsi_position_matches_side(item):
 
 
 def macd_position_matches_side(item):
-    """Fail closed unless the last two closed 1h MACD histogram tips slope with BUY/SELL."""
+    """Require discovery MACD line order and histogram-tip slope to agree with BUY/SELL."""
+    side = item.get("side")
     try:
-        slope = float(item["macd_hist_slope"])
-        side = item.get("side")
+        slope = float(item.get("macd_setup_hist_slope", item["macd_hist_slope"]))
     except (KeyError, TypeError, ValueError):
         return False
     if not np.isfinite(slope) or slope == 0:
         return False
-    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
+    histogram_aligned = slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
+    if not histogram_aligned:
+        return False
+    # New setups freeze the line relationship that confirmed discovery. Live
+    # MACD values may move later without erasing the fixed support/resistance box.
+    value = item.get("macd_setup_value", item.get("macd_value"))
+    signal = item.get("macd_setup_signal", item.get("macd_signal"))
+    if value is None or signal is None:
+        return True  # Legacy snapshots: retain the previous histogram-only gate.
+    try:
+        value, signal = float(value), float(signal)
+    except (TypeError, ValueError):
+        return False
+    if not (np.isfinite(value) and np.isfinite(signal)) or value == signal:
+        return False
+    return value > signal if side == "BUY" else value < signal if side == "SELL" else False
 
 
 def rsi_cross_axis_matches_side(item):
@@ -932,16 +969,34 @@ def candidate_report_eligible(item):
 
 
 def macd_position_description(item):
+    side = item.get("side")
     try:
-        slope = float(item["macd_hist_slope"])
-        side = item.get("side")
+        slope = float(item.get("macd_setup_hist_slope", item["macd_hist_slope"]))
     except (KeyError, TypeError, ValueError):
-        return "شیب هیستوگرام MACD نامشخص"
+        return "تأیید MACD نامشخص"
+    value = item.get("macd_setup_value", item.get("macd_value"))
+    signal = item.get("macd_setup_signal", item.get("macd_signal"))
     if not np.isfinite(slope) or slope == 0:
         return "شیب هیستوگرام MACD نامشخص یا صفر"
-    aligned = slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else None
-    direction = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"
-    return f"شیب نوک میله‌های هیستوگرام {direction} ({'همسو' if aligned else 'خلاف جهت'} {side})" if aligned is not None else direction
+    histogram_text = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"
+    if value is None or signal is None:
+        return f"شیب نوک میله‌های هیستوگرام {histogram_text} (نسخه قدیمی)"
+    try:
+        value, signal = float(value), float(signal)
+    except (TypeError, ValueError):
+        return "موقعیت خطوط MACD نامشخص"
+    if not (np.isfinite(value) and np.isfinite(signal)) or value == signal:
+        return "موقعیت خطوط MACD نامشخص یا برابر"
+    line_text = "MACD بالاتر از Signal" if value > signal else "MACD پایین‌تر از Signal"
+    aligned = (
+        (value > signal and slope > 0) if side == "BUY"
+        else (value < signal and slope < 0) if side == "SELL"
+        else False
+    )
+    return (
+        f"{line_text}؛ شیب هیستوگرام {histogram_text} "
+        f"({'تأیید اولیه همسو' if aligned else 'تأیید اولیه خلاف جهت'} {side})"
+    )
 
 
 def rsi_position_description(item):
@@ -1977,6 +2032,9 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 "hourly_fatigue_reason": fatigue.get("reason"),
                 "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
                 "technical_ratings_all": candidate.get("technical_ratings_all", {}),
+                "macd_setup_value": candidate.get("macd_setup_value", candidate.get("macd_value")),
+                "macd_setup_signal": candidate.get("macd_setup_signal", candidate.get("macd_signal")),
+                "macd_setup_hist_slope": candidate.get("macd_setup_hist_slope", candidate.get("macd_hist_slope")),
                 "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
                 "rsi_cross": candidate.get("rsi_cross"),
                 "rsi_cross_price": candidate.get("rsi_cross_price"),
