@@ -861,7 +861,7 @@ class OscillatorReportTests(unittest.TestCase):
         }
         report = format_saved_signal(saved, 1)
         self.assertIn("RSI 42.50", report)
-        self.assertIn("RSI پایین‌تر Signal", report)
+        self.assertIn("RSI پایین‌تر از Signal", report)
         self.assertIn("MACD 0.150000", report)
         self.assertIn("MACD بالای صفر", report)
 
