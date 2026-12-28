@@ -422,7 +422,7 @@ class CrossTests(unittest.TestCase):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
         self.assertIsNone(result)
 
-    def test_hourly_detection_rejects_macd_alignment_without_a_recent_macd_cross(self):
+    def test_hourly_detection_accepts_histogram_slope_without_a_recent_macd_cross(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
@@ -436,9 +436,9 @@ class CrossTests(unittest.TestCase):
         }, index=index)
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
 
-    def test_buy_macd_cross_above_zero_is_rejected(self):
+    def test_buy_histogram_slope_is_accepted_regardless_of_macd_zero_axis(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
@@ -451,9 +451,9 @@ class CrossTests(unittest.TestCase):
         }, index=index)
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
 
-    def test_sell_macd_cross_below_zero_is_rejected(self):
+    def test_sell_histogram_slope_is_accepted_regardless_of_macd_zero_axis(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
@@ -466,9 +466,9 @@ class CrossTests(unittest.TestCase):
         }, index=index)
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
 
-    def test_hourly_diagnostic_requires_macd_line_order_even_when_histogram_slope_aligns(self):
+    def test_hourly_diagnostic_uses_histogram_slope_without_macd_line_order(self):
         from scanner import hourly_filter_diagnostic
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
         d = pd.DataFrame({
@@ -482,9 +482,9 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400,
         }, index=index)
         result = hourly_filter_diagnostic(d)
-        self.assertEqual(result["macd_position"], "opposed")
+        self.assertEqual(result["macd_position"], "aligned")
 
-    def test_hourly_detection_rejects_opposite_macd_line_alignment(self):
+    def test_hourly_detection_accepts_opposite_macd_line_alignment_when_histogram_slope_agrees(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
@@ -498,7 +498,7 @@ class CrossTests(unittest.TestCase):
         d.loc[index[-1], "rsi"] = 40.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
 
     def test_active_setup_migrates_legacy_macd_cross_without_resetting_smc_zone(self):
         from scanner import update_active_setups
