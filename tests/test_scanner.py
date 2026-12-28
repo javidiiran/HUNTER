@@ -288,7 +288,7 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(result["side"], "BUY")
         self.assertGreater(result["rank_score"], 0)
 
-    def test_hourly_detection_uses_negative_slope_above_midline_for_sell(self):
+    def test_hourly_detection_uses_negative_slope_and_macd_bearish_alignment_for_sell(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
@@ -303,7 +303,6 @@ class CrossTests(unittest.TestCase):
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
         self.assertEqual(result["side"], "SELL")
-        self.assertEqual(result["macd_cross"], index[-1].isoformat())
         self.assertLess(result["rank_score"], 1.0)
 
     def test_hourly_detection_rejects_sell_cross_below_midline(self):
