@@ -38,6 +38,21 @@ def rsi_pair(rows):
     r=[50.0 if g+l==0 else 100.0 if l==0 else 100-100/(1+g/l) for g,l in zip(ag,al)]
     return r,sma(r,9)
 
+def smma(v,p):
+    if not v:return []
+    out=[v[0]]
+    for x in v[1:]:out.append((out[-1]*(p-1)+x)/p)
+    return out
+
+def zlema(v,p):
+    lag=max(0,(p-1)//2)
+    return ema([x+(x-v[max(0,i-lag)]) for i,x in enumerate(v)],p)
+
+def impulse_pair(rows):
+    source=[(float(x["high"])+float(x["low"])+float(x["close"]))/3 for x in rows]
+    line=[a-b for a,b in zip(zlema(source,34),smma(source,34))]
+    return line,sma(line,9)
+
 def wt_pair(rows):
     ap=[(float(x["high"])+float(x["low"])+float(x["close"]))/3 for x in rows]
     esa=ema(ap,10); dev=ema([abs(x-y) for x,y in zip(ap,esa)],10)
@@ -126,15 +141,24 @@ def render_chart(symbol,h1,m30,m15,btc_h1):
         d.rounded_rectangle((28,top-12,W-24,bottom+12),radius=16,fill=PANEL)
         d.text((48,top-4),title,font=font(22),fill=TEXT)
         return 62,W-42,top+36,bottom-12
+    # 1H Impulse MACD panel, matching the NEXUS chart stack.
+    px0,px1,ct,cb=panel(650,795,"1H  •  IMPULSE MACD (line / signal)")
+    iline,isignal=impulse_pair(calc)
+    if iline and isignal:
+        vals=iline[-50:]+isignal[-50:];lo=min(vals);hi=max(vals);pad=max((hi-lo)*.12,1e-9);lo-=pad;hi+=pad
+        def iy(v):return int(cb-(v-lo)/(hi-lo)*(cb-ct))
+        d.line([(int(px0+i*(px1-px0)/max(len(iline[-50:])-1,1)),iy(v)) for i,v in enumerate(iline[-50:])],fill=BLUE,width=4)
+        d.line([(int(px0+i*(px1-px0)/max(len(isignal[-50:])-1,1)),iy(v)) for i,v in enumerate(isignal[-50:])],fill=YELLOW,width=3)
+
     # 1h RSI two-line panel (NEXUS chart convention)
-    px0,px1,ct,cb=panel(650,795,"1H  •  RSI(14) / SMA9 SIGNAL")
+    px0,px1,ct,cb=panel(810,955,"1H  •  RSI(14) / SMA9 SIGNAL")
     r,rs=rsi_pair(calc);r,rs=r[-50:],rs[-50:]
     def ry(v):return int(cb-v/100*(cb-ct))
     for level,col in ((70,RED),(50,GRID),(30,GREEN)):
         yy=ry(level);d.line((px0,yy,px1,yy),fill=col,width=2 if level!=50 else 1)
     d.line([(int(px0+i*(px1-px0)/max(len(r)-1,1)),ry(v)) for i,v in enumerate(r)],fill=BLUE,width=4)
     d.line([(int(px0+i*(px1-px0)/max(len(rs)-1,1)),ry(v)) for i,v in enumerate(rs)],fill=YELLOW,width=3)
-    d.text((px1-260,652),"RSI(14) ━   SMA9 ━",font=font(16),fill=MUTED)
+    d.text((px1-260,812),"RSI(14) ━   SMA9 ━",font=font(16),fill=MUTED)
 
     def wt_panel(top,bottom,rows,title):
         px0,px1,ct,cb=panel(top,bottom,title)
@@ -144,6 +168,6 @@ def render_chart(symbol,h1,m30,m15,btc_h1):
         d.line([(int(px0+i*(px1-px0)/max(len(a)-1,1)),wy(v)) for i,v in enumerate(a)],fill=BLUE,width=4)
         d.line([(int(px0+i*(px1-px0)/max(len(b)-1,1)),wy(v)) for i,v in enumerate(b)],fill=YELLOW,width=3)
         d.text((48,top-4),title+"  •  LAST 40 × 1H",font=font(22),fill=TEXT)
-    wt_panel(810,955,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
-    wt_panel(970,1115,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+    wt_panel(970,1115,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
+    wt_panel(1130,1275,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
     out=BytesIO();im.save(out,format="PNG",optimize=True);return out.getvalue()
