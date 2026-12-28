@@ -260,6 +260,27 @@ async def scan_hourly_symbol(session, sem, symbol):
             return None
 
 
+def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
+    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
+    if not hourly_last10 or entry <= 0:
+        return None
+    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
+    risk = entry - stop if side == "BUY" else stop - entry
+    if risk <= 0:
+        return None
+    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
+    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
+        return None
+    risk_fraction = risk / entry
+    reward = tp - entry if side == "BUY" else entry - tp
+    return {
+        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
+        "stop_distance_pct": risk_fraction * 100.0,
+        "risk_reward": reward / risk,
+        "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
+    }
+
+
 async def check_entry(session, sem, candidate):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
@@ -280,27 +301,16 @@ async def check_entry(session, sem, candidate):
             if not t5 or frame1 is None or len(frame1) < 10:
                 return None
             entry = float(frame5.close.iloc[-1])
-            last10 = frame1.iloc[-10:]
-            stop = float(last10.low.min()) if side == "BUY" else float(last10.high.max())
-            risk_distance = (entry - stop) if side == "BUY" else (stop - entry)
-            if risk_distance <= 0 or entry <= 0:
-                logging.info("%s: invalid stop geometry; no signal", symbol)
+            last10 = frame1.iloc[-10:].to_dict("records")
+            plan = calculate_trade_plan(side, entry, last10, candidate["lr_mid"], candidate["lr_slope_log"])
+            if not plan:
+                logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
                 return None
-            risk_fraction = risk_distance / entry
-            leverage = 0.30 / risk_fraction
-            tp = float(candidate["lr_mid"]) * float(np.exp(candidate["lr_slope_log"] * 24))
-            if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
-                logging.info("%s: 24h LogReg projection is not a profitable directional target", symbol)
-                return None
-            reward_distance = (tp - entry) if side == "BUY" else (entry - tp)
-            rr = reward_distance / risk_distance
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "price": entry,
                 "lr_mid": candidate["lr_mid"], "trigger_15m": t15, "trigger_5m": t5,
-                "stop_loss": stop, "tp_24h": tp, "leverage": leverage,
-                "stop_distance_pct": risk_fraction * 100.0, "margin_loss_pct": 30.0,
-                "risk_reward": rr, "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
+                "margin_loss_pct": 30.0, **plan,
             }
         except Exception as exc:
             logging.warning("Entry trigger %s: %s", symbol, exc)
