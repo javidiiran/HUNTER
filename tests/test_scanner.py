@@ -1485,6 +1485,16 @@ class TenMinuteTriggerTests(unittest.TestCase):
 
 
 class SmartEntryTriggerTests(unittest.TestCase):
+    def test_two_closed_histogram_tips_define_hourly_macd_direction(self):
+        from scanner import histogram_tip_slope, histogram_tip_slope_matches_side
+        self.assertAlmostEqual(histogram_tip_slope([0.2, 0.5]), 0.3)
+        self.assertTrue(histogram_tip_slope_matches_side([0.2, 0.5], "BUY"))
+        self.assertTrue(histogram_tip_slope_matches_side([-0.2, -0.5], "SELL"))
+        self.assertFalse(histogram_tip_slope_matches_side([0.5, 0.2], "BUY"))
+        self.assertFalse(histogram_tip_slope_matches_side([-0.5, -0.2], "SELL"))
+        self.assertFalse(histogram_tip_slope_matches_side([0.2, 0.2], "BUY"))
+        self.assertIsNone(histogram_tip_slope([0.2]))
+
     def test_histogram_tip_shape_detects_buy_valley_and_sell_peak(self):
         from scanner import histogram_tip_shape
         buy_ok, _ = histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "BUY")
@@ -1964,6 +1974,15 @@ class PersistentCrossBoxEligibilityTests(unittest.TestCase):
         for side in ("BUY", "SELL"):
             with self.subTest(side=side):
                 candidate = self._candidate(side)
+                # MACD cross and zero-axis position are not required.
+                candidate.pop("macd_cross", None)
+                candidate.pop("macd_cross_value", None)
+                candidate.pop("macd_cross_signal", None)
+                candidate.pop("macd_cross_zero_position", None)
+                # MACD/Signal line ordering is irrelevant; only the histogram-tip
+                # slope recorded from the last two closed 1h bars is checked.
+                candidate["macd_setup_value"] = -1.0 if side == "BUY" else 1.0
+                candidate["macd_setup_signal"] = 1.0 if side == "BUY" else -1.0
                 self.assertTrue(candidate_report_eligible(candidate))
 
     def test_combined_top10_can_rank_both_directions_after_live_rsi_recross(self):
