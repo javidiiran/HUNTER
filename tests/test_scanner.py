@@ -1492,3 +1492,27 @@ class CompactTopTenReportTests(unittest.TestCase):
         self.assertEqual(technical_rating_dot(None), "⚪")
         self.assertEqual(technical_rating_dot("BULLISH"), "🟢")
         self.assertEqual(technical_rating_dot("BEARISH"), "🔴")
+
+
+class TopTenPersistencePolicyTests(unittest.TestCase):
+    def test_rsi_cross_age_is_measured_from_cross_not_box_creation(self):
+        from scanner import setup_timestamp_age_hours
+        now = pd.Timestamp("2026-12-28T12:00:00Z")
+        self.assertAlmostEqual(
+            setup_timestamp_age_hours("2026-12-28T09:00:00Z", now=now), 3.0
+        )
+        self.assertLess(
+            setup_timestamp_age_hours("2026-12-28T10:30:00Z", now=now), 3.0
+        )
+
+    def test_report_menu_has_top10_button_and_only_supplied_current_symbols(self):
+        from scanner import report_menu_keyboard
+        keyboard = report_menu_keyboard(["PF_BTCUSD", "PF_ETHUSD"])
+        buttons = [
+            button for row in keyboard["inline_keyboard"] for button in row
+        ]
+        callbacks = [button["callback_data"] for button in buttons]
+        self.assertIn("report|top10", callbacks)
+        self.assertIn("asset|PF_BTCUSD", callbacks)
+        self.assertIn("asset|PF_ETHUSD", callbacks)
+        self.assertNotIn("asset|PF_XRPUSD", callbacks)
