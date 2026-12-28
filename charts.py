@@ -107,7 +107,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
     step=(x1-x0)/len(visible); bw=max(2,int(step*.58))
     for j in range(5):
         yy=y0+j*(y1-y0)//4; d.line((x0,yy,x1,yy),fill=GRID,width=1)
-    # Stored 1h NEXUS SMC support/resistance zone: preserve the original level on every chart.
+    # Stored 10x1h support/resistance box: preserve the original level on every chart.
     if zone and zone_values:
         zlow, zhigh = sorted((float(zone["low"]), float(zone["high"])))
         zcolor = GREEN if zone.get("side") == "BUY" else RED
