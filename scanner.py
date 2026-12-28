@@ -141,6 +141,19 @@ def detect_hourly(frame):
     if not macd_aligned:
         return None
 
+    # RSI must satisfy BOTH conditions: a directionally correct fresh cross
+    # within the last three CLOSED candles, and current line ordering on the
+    # latest CLOSED candle must still agree with the candidate side.
+    latest_rsi = float(d.rsi.iloc[last])
+    latest_rsi_signal = float(d.rsi_sig.iloc[last])
+    rsi_position_aligned = (
+        latest_rsi > latest_rsi_signal
+        if side == "BUY"
+        else latest_rsi < latest_rsi_signal
+    )
+    if not rsi_position_aligned:
+        return None
+
     start = max(1, len(d) - 3)
     rsi_crosses = []
     for i in range(start, len(d)):
