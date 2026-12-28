@@ -94,7 +94,7 @@ def build_price_zone(frame, side, lr_mid=None):
         idx = recent.low.astype(float).idxmin()
         candle = recent.loc[idx]
         low = float(candle.low)
-        high = min(float(candle.open), float(candle.close))
+        high = float(candle.open)
         if high <= low:
             high = float(candle.high)
         source = "last_10x1h_support"
@@ -102,7 +102,7 @@ def build_price_zone(frame, side, lr_mid=None):
         idx = recent.high.astype(float).idxmax()
         candle = recent.loc[idx]
         high = float(candle.high)
-        low = max(float(candle.open), float(candle.close))
+        low = float(candle.open)
         if low >= high:
             low = float(candle.low)
         source = "last_10x1h_resistance"
@@ -193,10 +193,10 @@ def detect_hourly(frame):
 def setup_age_hours(setup, now=None):
     raw = setup.get("box_created_at") or setup.get("zone_created_at") or setup.get("setup_time") or setup.get("hour_candle")
     if not raw:
-        return 0.0
+        return float("inf")
     stamp = pd.to_datetime(raw, utc=True, errors="coerce")
     if pd.isna(stamp):
-        return 0.0
+        return float("inf")
     now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
     if now.tzinfo is None:
         now = now.tz_localize("UTC")
@@ -685,7 +685,7 @@ def format_candidate_detail(candidate, snapshot):
         f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
         f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
-        f"امتیاز نزدیکی به {'کف' if side == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
+        f"امتیاز نزدیکی به {'کف' if candidate.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
         f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | قدرت شیب جهت‌دار: {float(candidate.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(candidate.get('logreg_slope_pct', 0)):.5f}%)\n"
         f"کف/سقف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g} / {float(candidate.get('day_high_24h', 0)):.8g}\n"
         f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"

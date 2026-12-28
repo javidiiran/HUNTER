@@ -125,6 +125,14 @@ class CrossTests(unittest.TestCase):
         expired = dict(active, box_created_at=(now - pd.Timedelta(hours=24)).isoformat())
         self.assertFalse(entry_zone_allowed(expired, 100.0, now))
 
+    def test_entry_rejects_missing_or_invalid_box_creation_time(self):
+        from scanner import entry_zone_allowed
+        candidate = {"zone_low": 99.0, "zone_high": 101.0, "last_price": 100.0}
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        self.assertFalse(entry_zone_allowed(candidate, 100.0, now))
+        candidate["box_created_at"] = "not-a-timestamp"
+        self.assertFalse(entry_zone_allowed(candidate, 100.0, now))
+
     def test_setup_and_box_expire_after_34_hours(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-02T12:00:00Z")
@@ -409,6 +417,8 @@ class CrossTests(unittest.TestCase):
         self.assertIn("PF_TEST", report)
         self.assertIn("BUY", report)
         self.assertIn("99 تا 101", report)
+        self.assertIn("نزدیکی به کف", report)
+        self.assertNotIn("نزدیکی به سقف", report)
         self.assertIn("rsi-time", report)
 
     def test_saved_signal_keeps_original_tp_sl_and_deduplicates(self):
@@ -490,12 +500,12 @@ class CrossTests(unittest.TestCase):
             "open": [10.0] * 12, "high": [11.0] * 12,
             "low": [9.0] * 12, "close": [10.5] * 12,
         }, index=index)
-        frame.loc[index[2], ["open", "high", "low", "close"]] = [8.8, 9.5, 8.0, 9.2]
-        frame.loc[index[11], ["open", "high", "low", "close"]] = [11.5, 13.0, 11.0, 12.0]
+        frame.loc[index[2], ["open", "high", "low", "close"]] = [8.8, 9.5, 8.0, 8.5]
+        frame.loc[index[11], ["open", "high", "low", "close"]] = [11.5, 13.0, 11.0, 12.5]
         buy = build_price_zone(frame, "BUY")
         sell = build_price_zone(frame, "SELL")
         self.assertEqual((buy["zone_low"], buy["zone_high"]), (8.0, 8.8))
-        self.assertEqual((sell["zone_low"], sell["zone_high"]), (12.0, 13.0))
+        self.assertEqual((sell["zone_low"], sell["zone_high"]), (11.5, 13.0))
         self.assertEqual(buy["zone_source"], "last_10x1h_support")
         self.assertEqual(sell["zone_source"], "last_10x1h_resistance")
 
