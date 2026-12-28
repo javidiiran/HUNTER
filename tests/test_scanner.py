@@ -279,6 +279,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [-2.0] * 400, "macd_sig": [-1.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.4],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
@@ -296,6 +297,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
             "macd": [1.0] * 400, "macd_sig": [1.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.6],
             "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
@@ -329,6 +331,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [40.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.4],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 30.0
@@ -360,6 +363,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
             "macd": [-1.0] * 400, "macd_sig": [-0.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.6],
             "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-2], "rsi"] = 60.0  # valid bearish cross
@@ -391,6 +395,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [-1.0] * 400, "macd_sig": [-1.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.4],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
@@ -442,6 +447,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [-2.0] * 400, "macd_sig": [-1.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.6],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
@@ -824,9 +830,9 @@ class StrictRsiAdmissionTests(unittest.TestCase):
         from unittest.mock import patch
         from scanner import save_candidates, load_candidates, format_candidate_report
         rows = [
-            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": True},
+            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_hist_slope": 0.1, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": True},
             {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
-            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2, "in_zone": True},
+            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4, "macd_hist_slope": -0.1, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2, "in_zone": True},
             {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
         ]
         with TemporaryDirectory() as directory:
@@ -887,7 +893,7 @@ class OscillatorReportTests(unittest.TestCase):
         self.assertIn("RSI 42.50", report)
         self.assertIn("RSI پایین‌تر از Signal", report)
         self.assertIn("شیب نوک میله‌های هیستوگرام منفی", report)
-        self.assertIn("شیب نوک میله‌های هیستوگرام منفی (همسو SELL)", report)
+        self.assertIn("شیب نوک میله‌های هیستوگرام منفی/نزولی (همسو SELL)", report)
         self.assertNotIn("صفر", report)
 
 if __name__ == "__main__":
@@ -1112,6 +1118,7 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
         d = self._frame(0.2)
         d.iloc[-1, d.columns.get_loc("rsi")] = float("nan")
         d.iloc[-1, d.columns.get_loc("macd")] = float("nan")
+        d.iloc[-1, d.columns.get_loc("macd_hist")] = float("nan")
         result = hourly_filter_diagnostic(d)
         self.assertEqual(result["rsi_position"], "unknown")
         self.assertEqual(result["macd_position"], "unknown")
