@@ -1724,6 +1724,26 @@ class AutomaticSignalReportTests(unittest.TestCase):
         self.assertIn("شیب محور میانی LogReg: -0.12000% (منفی و رو به پایین)", message)
         self.assertTrue(message.splitlines()[-1].startswith("شش دایره Technical Rating بیت‌کوین"))
 
+    def test_btc_context_includes_latest_close_position_and_hourly_macd(self):
+        from scanner import build_btc_signal_context, format_btc_signal_context
+        index = pd.date_range("2026-12-28T08:00:00Z", periods=3, freq="1h")
+        frame = pd.DataFrame({
+            "rsi": [40.0, 60.0, 62.0], "rsi_sig": [50.0, 50.0, 51.0],
+            "close": [99.0, 102.0, 103.0], "lr_mid": [100.0, 101.0, 102.0],
+            "lr_slope_pct": [0.1, 0.2, 0.3],
+            "macd": [-0.8, -0.3, 0.2], "macd_sig": [-0.9, -0.4, 0.1],
+            "macd_hist": [0.1, 0.1, 0.1],
+        }, index=index)
+        context = build_btc_signal_context(frame)
+        self.assertEqual(context["btc_last_close_axis_position"], "بالاتر از خط میانی")
+        self.assertEqual(context["btc_macd_relation"], "MACD بالاتر از Signal")
+        self.assertEqual(context["btc_macd_zero_position"], "مثبت")
+        report = format_btc_signal_context(context, now="2026-12-28T12:00:00Z")
+        self.assertIn("موقعیت آخرین کندل بسته‌شده 1h", report)
+        self.assertIn("MACD بیت‌کوین | 1h", report)
+        self.assertIn("MACD بالاتر از Signal", report)
+        self.assertIn("هیستوگرام", report)
+
     def test_latest_rsi_cross_uses_most_recent_closed_candle_transition(self):
         from scanner import latest_rsi_cross_time
         index = pd.date_range("2026-12-28T00:00:00Z", periods=5, freq="1h")
@@ -1751,6 +1771,10 @@ class AutomaticSignalReportTests(unittest.TestCase):
         self.assertEqual(context["btc_rsi_value"], 62.0)
         self.assertEqual(context["btc_rsi_signal"], 51.0)
         self.assertEqual(context["btc_rsi_cross_axis_position"], "بالای محور میانی")
+        self.assertEqual(context["btc_last_close"], 103.0)
+        self.assertEqual(context["btc_last_close_lr_mid"], 102.0)
+        self.assertEqual(context["btc_last_close_axis_position"], "بالاتر از خط میانی")
+        self.assertEqual(context["btc_macd_value"], None)
         self.assertAlmostEqual(context["btc_lr_slope_pct"], 0.3)
 
     def test_missing_timestamps_are_reported_as_unknown(self):
