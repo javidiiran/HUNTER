@@ -304,6 +304,35 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(image.size, (1200, 1340))
         self.assertEqual(image.format, "PNG")
 
+    def test_flat_market_rsi_is_neutral(self):
+        from scanner import indicators
+        index = pd.date_range("2026-01-01", periods=360, freq="h", tz="UTC")
+        flat = pd.DataFrame({"close": [100.0] * 360}, index=index)
+        result = indicators(flat)
+        self.assertAlmostEqual(float(result["rsi"].iloc[-1]), 50.0)
+        self.assertAlmostEqual(float(result["rsi_sig"].iloc[-1]), 50.0)
+
+    def test_live_ticker_price_prefers_fresh_last_then_quote_fallback(self):
+        from scanner import ticker_market_price
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        fresh = {"last": 101.0, "lastTime": "2026-01-01T11:59:30Z", "bid": 99.0, "ask": 100.0}
+        self.assertEqual(ticker_market_price(fresh, now), 101.0)
+        stale = {"last": 101.0, "lastTime": "2026-01-01T11:50:00Z", "bid": 99.0, "ask": 101.0}
+        self.assertEqual(ticker_market_price(stale, now), 100.0)
+        self.assertIsNone(ticker_market_price({"last": 0, "bid": 0, "ask": 0}, now))
+
+    def test_missing_live_price_blocks_post_grace_zone_eligibility(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:r:m",
+            "setup_time": (now - pd.Timedelta(hours=4)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        setup = update_active_setups(state, None, "PF_TEST", None, 0.1, now=now)
+        self.assertFalse(setup["eligible"])
+        self.assertIsNone(setup["last_price"])
+
 
 if __name__ == "__main__":
     unittest.main()
