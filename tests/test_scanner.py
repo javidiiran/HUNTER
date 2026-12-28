@@ -1496,7 +1496,8 @@ class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
         self.assertIsNone(find_rsi_transition(self._frame("SELL"), "BUY"))
 
     def test_signal_gate_rechecks_crossover_axis_side_for_buy_and_sell(self):
-        from scanner import rsi_cross_axis_matches_side        self.assertTrue(rsi_cross_axis_matches_side({
+        from scanner import rsi_cross_axis_matches_side
+        self.assertTrue(rsi_cross_axis_matches_side({
             "side": "BUY", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
             "rsi_cross_rsi": 55.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": 0.2,
         }))
