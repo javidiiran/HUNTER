@@ -1219,3 +1219,58 @@ class NexusFormulaParityTests(unittest.TestCase):
         self.assertEqual(aligned["technical_rating_position"], "aligned")
         self.assertEqual(opposed["technical_rating_position"], "opposed")
         self.assertEqual(unknown["technical_rating_position"], "unknown")
+
+
+
+class FourCandleRsiPositionTests(unittest.TestCase):
+    def _frame(self, rsi, signal, side="BUY", close=None):
+        n = len(rsi)
+        index = pd.date_range("2026-01-01", periods=n, freq="h", tz="UTC")
+        close = close or ([99.0] * n if side == "BUY" else [101.0] * n)
+        return pd.DataFrame({
+            "lr_slope_pct": [0.2 if side == "BUY" else -0.2] * n,
+            "lr_mid": [100.0] * n, "close": close,
+            "rsi": rsi, "rsi_sig": signal,
+            "macd": [1.0 if side == "BUY" else -1.0] * n,
+            "macd_sig": [0.5 if side == "BUY" else -0.5] * n,
+        }, index=index)
+
+    def test_buy_requires_both_positions_in_four_candles_and_rsi_above_on_last(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame([30, 34, 38, 42], [35, 35, 35, 35])
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["rsi_position"], "aligned")
+        self.assertEqual(result["rsi_cross"], "formed")
+        self.assertEqual(result["rsi_cross_time"], d.index[2].isoformat())
+
+    def test_sell_requires_both_positions_in_four_candles_and_signal_above_on_last(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame([70, 66, 62, 58], [65, 65, 65, 65], side="SELL")
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["rsi_position"], "aligned")
+        self.assertEqual(result["rsi_cross"], "formed")
+
+    def test_buy_rejected_when_all_four_candles_have_rsi_above_signal(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame([38, 39, 40, 42], [35, 35, 35, 35])
+        self.assertEqual(hourly_filter_diagnostic(d)["rsi_cross"], "not_formed")
+
+    def test_buy_rejected_when_last_candle_finishes_with_signal_above_rsi(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame([30, 40, 38, 34], [35, 35, 35, 35])
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["rsi_position"], "opposed")
+        self.assertEqual(result["rsi_cross"], "not_formed")
+
+    def test_sell_rejected_when_last_candle_finishes_with_rsi_above_signal(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame([70, 60, 62, 68], [65, 65, 65, 65], side="SELL")
+        result = hourly_filter_diagnostic(d)
+        self.assertEqual(result["rsi_position"], "opposed")
+        self.assertEqual(result["rsi_cross"], "not_formed")
+
+    def test_transition_candle_must_remain_on_the_correct_logreg_side(self):
+        from scanner import hourly_filter_diagnostic
+        d = self._frame([30, 30, 40, 42], [35, 35, 35, 35],
+                        close=[99, 99, 101, 99])
+        self.assertEqual(hourly_filter_diagnostic(d)["rsi_cross"], "not_formed")
