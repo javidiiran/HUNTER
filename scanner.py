@@ -359,9 +359,8 @@ def rank_candidates(items, limit=TOP_N):
         item["proximity_score"] = proximity
         item["slope_score"] = slope
         item["average_score"] = (proximity + slope) / 2.0
-    ranked = sorted(valid, key=lambda x: (
-        x["average_score"], x["proximity_score"], x["slope_score"]
-    ), reverse=True)[:limit]
+    # The arithmetic mean is the sole ranking key; exact ties keep scan order.
+    ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
     for rank, item in enumerate(ranked, 1):
         item["rank"] = rank
     return ranked
