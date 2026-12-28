@@ -82,6 +82,14 @@ async def send_text(session, text, markup=None):
     return await scanner.telegram(session, text, markup or scanner.report_menu_keyboard())
 
 
+async def render_chart_with_feedback(session, symbol, state):
+    try:
+        await scanner.send_chart(session, symbol, state)
+    except Exception as exc:
+        logging.exception("Chart rendering failed for %s", symbol)
+        await send_text(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:300]}")
+
+
 async def handle_update(session, update):
     message = update.get("message") or {}
     if message:
@@ -147,8 +155,7 @@ async def handle_update(session, update):
             await send_text(session, scanner.format_candidate_detail(candidate, snapshot),
                             scanner.report_menu_keyboard([symbol]))
         # Chart work is detached from the long-poll loop so other button clicks remain responsive.
-        task = asyncio.create_task(scanner.send_chart(session, symbol, state))
-        task.add_done_callback(lambda t: logging.error("Chart task failed: %s", t.exception()) if not t.cancelled() and t.exception() else None)
+        asyncio.create_task(render_chart_with_feedback(session, symbol, state))
     else:
         await send_text(session, "فرمان ناشناخته است؛ /menu را بزنید.")
 
