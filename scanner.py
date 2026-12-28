@@ -574,19 +574,33 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if require_macd or macd_hist_slope is not None:
         try:
             macd_hist_slope = float(macd_hist_slope)
+            macd_value = float(macd_value)
+            macd_signal = float(macd_signal)
         except (TypeError, ValueError):
             return None
-        if not np.isfinite(macd_hist_slope):
+        if not all(np.isfinite(value) for value in (macd_hist_slope, macd_value, macd_signal)):
             return None
-        if macd_hist_slope == 0:
-            setups.pop(symbol, None)
-            return None
-        macd_aligned = macd_hist_slope > 0 if side == "BUY" else macd_hist_slope < 0 if side == "SELL" else False
-        if not macd_aligned:
+        # A one-candle histogram slowdown is not enough to invalidate an RSI setup.
+        # Remove it only when both histogram momentum and the MACD/Signal position
+        # have turned against the setup direction.
+        histogram_opposed = (
+            macd_hist_slope < 0 if side == "BUY"
+            else macd_hist_slope > 0 if side == "SELL" else True
+        )
+        macd_lines_opposed = (
+            macd_value < macd_signal if side == "BUY"
+            else macd_value > macd_signal if side == "SELL" else True
+        )
+        if histogram_opposed and macd_lines_opposed:
             setups.pop(symbol, None)
             return None
         old["macd_hist_slope"] = macd_hist_slope
-        old["macd_relation"] = "شیب نوک میله‌های هیستوگرام مثبت" if macd_hist_slope > 0 else "شیب نوک میله‌های هیستوگرام منفی"
+        old["macd_relation"] = (
+            "مومنتوم هیستوگرام موقتاً خلاف جهت" if histogram_opposed
+            else "شیب نوک میله‌های هیستوگرام مثبت" if macd_hist_slope > 0
+            else "شیب نوک میله‌های هیستوگرام منفی" if macd_hist_slope < 0
+            else "شیب هیستوگرام خنثی"
+        )
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
