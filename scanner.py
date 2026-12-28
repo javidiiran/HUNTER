@@ -1239,8 +1239,11 @@ def format_saved_signal(x, n):
 
 async def send_saved_signals(session, state):
     saved = state.get("saved_signals", [])
+    current = load_candidates().get("candidates", [])
+    current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
+    keyboard = report_menu_keyboard(current_symbols)
     if not saved:
-        delivered = await telegram(session, "🗂 هنوز سیگنالی ذخیره نشده است.", report_menu_keyboard())
+        delivered = await telegram(session, "🗂 هنوز سیگنالی ذخیره نشده است.", keyboard)
         if not delivered:
             raise RuntimeError("Saved-signal empty report was not delivered")
         return
@@ -1248,7 +1251,7 @@ async def send_saved_signals(session, state):
         batch = saved[start:start+5]
         lines = [f"🗂 سیگنال‌های ذخیره‌شده | {start+1} تا {start+len(batch)} از {len(saved)}"]
         lines.extend(format_saved_signal(x, start+i+1) for i, x in enumerate(batch))
-        await telegram(session, "\n\n".join(lines), report_menu_keyboard([x["symbol"] for x in batch if x.get("symbol")]))
+        await telegram(session, "\n\n".join(lines), keyboard)
 
 
 def format_candidate_detail(candidate, snapshot):
@@ -1791,7 +1794,7 @@ async def main():
                     "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است."
                 )
                 logging.info(message.replace("\n", " | "))
-                delivered = await telegram(session, message, report_menu_keyboard([entry['symbol']]))
+                delivered = await telegram(session, message, report_menu_keyboard([x.get("symbol") for x in candidates if x.get("symbol")]))
                 if delivered:
                     archive_signal(state, entry, key)
                     state[entry["symbol"]] = key
