@@ -198,19 +198,43 @@ def indicator_line_snapshot(frame):
 
 
 def build_price_zone(frame, side, lr_mid=None):
-    """Build a fixed support/resistance box from the last 10 CLOSED 1h candles."""
-    if frame is None or len(frame) < 10:
+    """Build a fixed 1h support/resistance box on the correct side of LogReg midline."""
+    if frame is None or len(frame) < 10 or side not in ("BUY", "SELL"):
         return None
     recent = frame.iloc[-10:]
+    if lr_mid is not None:
+        try:
+            axis = float(lr_mid)
+        except (TypeError, ValueError):
+            return None
+        if not np.isfinite(axis) or axis <= 0:
+            return None
+        if side == "BUY":
+            # A BUY support must be structurally below the current 1h LogReg midline.
+            eligible = recent[
+                (recent.low.astype(float) < recent.open.astype(float))
+                & (recent.open.astype(float) < axis)
+            ]
+        else:
+            # A SELL resistance must be structurally above the current 1h LogReg midline.
+            eligible = recent[
+                (recent.high.astype(float) > recent.open.astype(float))
+                & (recent.open.astype(float) > axis)
+            ]
+        if eligible.empty:
+            return None
+    else:
+        # Backward compatibility for callers migrating legacy snapshots.
+        eligible = recent
     if side == "BUY":
-        idx = recent.low.astype(float).idxmin()
-        candle = recent.loc[idx]
+        idx = eligible.low.astype(float).idxmin()
+        candle = eligible.loc[idx]
         low = float(candle.low)
         high = float(candle.open)
         source = "last_10x1h_support"
     else:
-        idx = recent.high.astype(float).idxmax()
-        candle = recent.loc[idx]
+        idx = eligible.high.astype(float).idxmax()
+        candle = eligible.loc[idx]
         high = float(candle.high)
         low = float(candle.open)
         source = "last_10x1h_resistance"
@@ -1578,7 +1602,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
             prior = state.setdefault("active_setups", {}).get(symbol)
             if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
-                refreshed_zone = build_price_zone(closed, prior.get("side"))
+                refreshed_zone = build_price_zone(closed, prior.get("side"), float(d.lr_mid.iloc[-1]))
                 if refreshed_zone:
                     prior.update(refreshed_zone)
                     prior["box_created_at"] = refreshed_zone["zone_created_at"]
