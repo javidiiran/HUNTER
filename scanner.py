@@ -650,7 +650,7 @@ def load_candidates():
         # is missing or now conflicts with their BUY/SELL direction.
         snapshot["candidates"] = [
             item for item in snapshot.get("candidates", [])
-            if isinstance(item, dict) and rsi_position_matches_side(item)
+            if isinstance(item, dict) and oscillator_positions_match_side(item)
         ]
         snapshot["count"] = len(snapshot["candidates"])
         return snapshot
@@ -766,7 +766,7 @@ def report_menu_keyboard(symbols=None):
 def format_candidate_report(snapshot):
     candidates = [
         item for item in snapshot.get("candidates", [])
-        if isinstance(item, dict) and rsi_position_matches_side(item)
+        if isinstance(item, dict) and oscillator_positions_match_side(item)
     ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
              f"تعداد واجد شرایط: {len(candidates)}"]
