@@ -1770,31 +1770,77 @@ def archive_signal(state, entry, key, btc_context=None):
     return True
 
 
-def format_saved_signal(x, n, btc_fallback=None):
-    side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
-    zone_text = (
-        f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
-        if x.get("zone_low") is not None and x.get("zone_high") is not None
-        else "باکس حمایت/مقاومت در دسترس نیست"
+def _saved_checkpoint_price(signal, hours):
+    """Read an archived price checkpoint without deriving or fabricating missing data."""
+    checks = signal.get("price_checks") or signal.get("checkpoints") or {}
+    if isinstance(checks, dict):
+        for key in (f"{hours}h", str(hours), f"{hours}_hour"):
+            value = checks.get(key)
+            if isinstance(value, dict):
+                value = value.get("price")
+            if value is not None:
+                return value
+    for key in (
+        f"price_{hours}h", f"price_after_{hours}h",
+        f"price_at_{hours}h", f"price_{hours}_hours",
+    ):
+        if signal.get(key) is not None:
+            return signal[key]
+    return None
+
+
+def _saved_first_touch(signal):
+    value = (
+        signal.get("first_touch")
+        or signal.get("first_touch_result")
+        or signal.get("first_hit")
+        or signal.get("first_result")
     )
-    ratings = x.get("technical_ratings_all") or {}
-    rating_text = " ".join(
-        technical_rating_dot(ratings.get(tf))
-        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+    if isinstance(value, dict):
+        value = value.get("type") or value.get("result") or value.get("status")
+    normalized = str(value or "").strip().upper()
+    if normalized in ("SL", "STOP", "STOP_LOSS", "STOPLOSS", "LOSS"):
+        return "🟥 SL (حد ضرر زودتر لمس شد)"
+    if normalized in ("TP", "TAKE_PROFIT", "TAKEPROFIT", "PROFIT", "TARGET"):
+        return "🟩 TP (حد سود زودتر لمس شد)"
+    return "⏳ هنوز هیچ‌کدام لمس نشده"
+
+
+def _saved_signal_marker(signal):
+    direction = "🟢🟢" if signal.get("side") == "BUY" else "🔴🔴"
+    if any(signal.get(key) is True for key in (
+        "daily_top10", "is_daily_top10", "daily_top10_member",
+    )):
+        direction += "🟣"
+    return direction
+
+
+def format_saved_signal(x, n=None, btc_fallback=None):
+    """NEXUS-style compact archived-signal line; keep missing checkpoints as dashes."""
+    checkpoints = []
+    for hours, label in ((1, "۱ساعت"), (6, "۶ساعت"), (12, "۱۲ساعت"), (24, "۲۴ساعت")):
+        value = _saved_checkpoint_price(x, hours)
+        price = "—" if value is None else _display_number(value, 8).rstrip("0").rstrip(".")
+        checkpoints.append(f"{label}: {price}")
+    return (
+        f"{_saved_signal_marker(x)} {x.get('symbol', '?')} | "
+        f"صدور: {_display_number(x.get('price'), 8).rstrip('0').rstrip('.')} | "
+        f"SL: {_display_number(x.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
+        f"TP: {_display_number(x.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
+        + " | ".join(checkpoints)
+        + f" | اولین برخورد: {_saved_first_touch(x)}"
     )
-    btc_text = format_btc_signal_context(x.get("btc_context") or btc_fallback or {})
-    return (f"{n}. {side} | {x.get('symbol', '?')} | {x.get('created_at_tehran', '?')} تهران\n"
-            f"{rating_text} | ورود: {float(x.get('price', 0)):.8g} | SL: {float(x.get('stop_loss', 0)):.8g} | "
-            f"TP 24h: {float(x.get('tp_24h', 0)):.8g}\n"
-            f"فاصله استاپ: {float(x.get('stop_distance_pct', 0)):.3f}% | اهرم: {float(x.get('leverage', 0)):.2f}x | "
-            f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
-            f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
-            f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
-            f"تقاطع MACD 1h: {elapsed_duration(x.get('macd_cross'))} قبل؛ محل تقاطع {x.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(x.get('macd_cross_value'), 6)} / Signal {_display_number(x.get('macd_cross_signal'), 6)})\n"
-            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
-            f"خستگی جهت‌دار 1h: {x.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {x.get('hourly_fatigue_status', 'نامشخص')}\n"
-            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}\n"
-            f"{btc_text}")
+
+
+def format_latest_saved_signal(signal):
+    return (
+        f"آخرین سیگنال ذخیره‌شده:\n"
+        f"{_saved_signal_marker(signal)} {signal.get('symbol', '?')} | "
+        f"SL: {_display_number(signal.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
+        f"TP: {_display_number(signal.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
+        f"نتیجه اولین برخورد: "
+        f"{'🟩 TP' if '🟩 TP' in _saved_first_touch(signal) else '🟥 SL' if '🟥 SL' in _saved_first_touch(signal) else '⏳ باز'}"
+    )
 
 
 async def send_saved_signals(session, state):
@@ -1802,7 +1848,6 @@ async def send_saved_signals(session, state):
     snapshot = load_candidates()
     current = snapshot.get("candidates", [])
     current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
-    btc_fallback = snapshot.get("btc_context") or {}
     if not saved:
         delivered = await telegram(
             session, "🗂 هنوز سیگنالی ذخیره نشده است.",
@@ -1811,21 +1856,21 @@ async def send_saved_signals(session, state):
         if not delivered:
             raise RuntimeError("Saved-signal empty report was not delivered")
         return
-    for start in range(0, len(saved), 3):
-        batch = saved[start:start+3]
+    for start in range(0, len(saved), 12):
+        batch = saved[start:start+12]
         batch_symbols = [
             item.get("symbol") for item in batch
             if isinstance(item, dict) and item.get("symbol")
         ]
         keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + batch_symbols)))
-        lines = [f"🗂 سیگنال‌های ذخیره‌شده | {start+1} تا {start+len(batch)} از {len(saved)}"]
-        lines.extend(
-            format_saved_signal(item, start+i+1, btc_fallback)
-            for i, item in enumerate(batch)
+        lines = [format_saved_signal(item) for item in batch]
+        if start + len(batch) >= len(saved):
+            lines.extend(["", format_latest_saved_signal(saved[-1])])
+        delivered = await telegram(
+            session, "\\n".join(lines), keyboard,
         )
-        delivered = await telegram(session, "\n\n".join(lines), keyboard)
         if not delivered:
-            raise RuntimeError(f"Saved-signal report batch {start//3 + 1} was not delivered")
+            raise RuntimeError(f"Saved-signal report batch {start//12 + 1} was not delivered")
 
 
 def format_candidate_detail(candidate, snapshot):
