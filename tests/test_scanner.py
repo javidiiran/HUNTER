@@ -659,6 +659,32 @@ class CrossTests(unittest.TestCase):
         self.assertTrue(signal_already_sent(state, "PF_TEST", "key-1"))
 
 
+    def test_live_active_setup_requires_rsi_values_and_rejects_reversal(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:old",
+            "box_created_at": (now - pd.Timedelta(hours=1)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        missing = update_active_setups(
+            state, None, "PF_TEST", 100.0, 0.1, require_rsi=True, now=now
+        )
+        self.assertIsNone(missing)
+        self.assertNotIn("PF_TEST", state["active_setups"])
+
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:old",
+            "box_created_at": (now - pd.Timedelta(hours=1)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        reversed_lines = update_active_setups(
+            state, None, "PF_TEST", 100.0, 0.1,
+            rsi_value=49.0, rsi_signal=50.0, require_rsi=True, now=now
+        )
+        self.assertIsNone(reversed_lines)
+        self.assertNotIn("PF_TEST", state["active_setups"])
+
     def test_active_setup_removed_each_cycle_when_rsi_lines_reverse_or_touch(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
@@ -735,6 +761,9 @@ class CrossTests(unittest.TestCase):
         report = format_candidate_report(loaded)
         self.assertIn("PF_GOOD_BUY", report)
         self.assertIn("PF_GOOD_SELL", report)
+        self.assertIn("موقعیت دو خط RSI در 1h", report)
+        self.assertIn("RSI بالاتر از Signal (همسو با BUY)", report)
+        self.assertIn("RSI پایین‌تر از Signal (همسو با SELL)", report)
         self.assertNotIn("PF_BAD_BUY", report)
         self.assertNotIn("PF_BAD_SELL", report)
         self.assertNotIn("PF_MISSING", report)
