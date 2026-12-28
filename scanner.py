@@ -53,11 +53,11 @@ def detect(frame):
     start=max(1,len(d)-3)
     buy_rsi=buy_macd=sell_rsi=sell_macd=None
     for i in range(start,len(d)):
-        if crossed_up(d.rsi,d.rsi_sig,i) and d.rsi.iloc[i] < d.lr_mid.iloc[i]:
+        if crossed_up(d.rsi,d.rsi_sig,i) and d.close.iloc[i] < d.lr_mid.iloc[i]:
             buy_rsi=i
         if crossed_up(d.macd,d.macd_sig,i) and d.macd.iloc[i] < 0:
             buy_macd=i
-        if crossed_down(d.rsi,d.rsi_sig,i) and d.rsi.iloc[i] > d.lr_mid.iloc[i]:
+        if crossed_down(d.rsi,d.rsi_sig,i) and d.close.iloc[i] > d.lr_mid.iloc[i]:
             sell_rsi=i
         if crossed_down(d.macd,d.macd_sig,i) and d.macd.iloc[i] > 0:
             sell_macd=i
