@@ -342,8 +342,7 @@ def summarize_filter_diagnostics(per_symbol):
             "all_oscillator_filters_pass": sum(
                 x.get("rsi_position") == "aligned"
                 and x.get("rsi_cross") == "formed"
-                and x.get("macd_position") == "aligned"
-                and x.get("technical_rating_position") == "aligned" for x in rows
+                and x.get("macd_position") == "aligned" for x in rows
             ),
         }
     return summary
@@ -1270,15 +1269,9 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             # remains inside the latest four CLOSED 1h candles.
             if detected is None:
                 return None
-            # TradingView Recommend.All 1h must agree with LogReg direction.
-            # Unknown ratings do not delete the persisted setup.
+            # Technical Rating is report-only: retain its value and diagnostic
+            # classification, but never use it to include/exclude a candidate.
             rating_1h = rating.get("ratings", {}).get("1h")
-            expected_rating = "BULLISH" if setup.get("side") == "BUY" else "BEARISH"
-            if rating_1h != expected_rating:
-                state.setdefault("filter_diagnostics", {})[symbol]["technical_rating_position"] = (
-                    "unknown" if rating_1h is None else "opposed"
-                )
-                return None
             setup["technical_rating_1h"] = rating_1h
             setup["technical_rating_source"] = rating.get("source", "TradingView Recommend.All")
             setup["technical_rating_status"] = rating.get("status", "unavailable")
