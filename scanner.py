@@ -817,8 +817,9 @@ def trigger_15m(frame, side, now=None, rsi_cross_time=None):
     except (TypeError, ValueError):
         return None
     d = indicators(frame).dropna(subset=["ema20", "macd_hist"])
-    d = d[d.index > cross_time]
-    if len(d) < 4:
+    # The RSI cross activates the 15m check; histogram pivots may predate the cross
+    # as long as they remain inside the latest four closed 15m candles.
+    if d.empty or d.index[-1] <= cross_time or len(d) < 4:
         return None
     recent = d.iloc[-4:]
     latest = recent.iloc[-1]
