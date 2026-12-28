@@ -2337,6 +2337,7 @@ async def send_chart(session, symbol, state=None):
         zone = {
             "side": active.get("side"), "low": float(active["zone_low"]),
             "high": float(active["zone_high"]), "source": active.get("zone_source", "last_10x1h"),
+            "created_at": active.get("box_created_at") or active.get("zone_created_at"),
             "valid_until": active.get("zone_valid_until", "34h from box creation"),
         }
     png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
