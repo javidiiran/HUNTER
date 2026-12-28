@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 15:21:50",
+  "updated_at_tehran": "2026-12-28 15:26:47",
   "count": 0,
   "candidates": [],
   "filter_diagnostics": {
@@ -17,7 +17,7 @@
       "technical_rating_aligned": 5,
       "technical_rating_opposed": 101,
       "technical_rating_unknown": 23,
-      "all_oscillator_filters_pass": 0
+      "all_oscillator_filters_pass": 2
     },
     "SELL": {
       "logreg_direction": 66,
