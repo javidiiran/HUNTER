@@ -128,9 +128,10 @@ class CrossTests(unittest.TestCase):
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
         setup = update_active_setups(state, None, "PF_TEST", 110.0, 1.0, now=now)
-        self.assertTrue(setup["eligible"])
-        self.assertFalse(setup["in_zone"])
-        self.assertFalse(entry_zone_allowed(setup, 100.0, now))
+        self.assertIsNone(setup)
+        self.assertIn("PF_TEST", state["active_setups"])
+        self.assertFalse(state["active_setups"]["PF_TEST"]["in_zone"])
+        self.assertFalse(entry_zone_allowed(state["active_setups"]["PF_TEST"], 100.0, now))
 
     def test_box_touch_controls_eligibility_state_but_box_remains_listed(self):
         from scanner import update_active_setups
@@ -142,8 +143,9 @@ class CrossTests(unittest.TestCase):
         }
         state = {"active_setups": {"PF_TEST": dict(base)}}
         outside = update_active_setups(state, None, "PF_TEST", 100.0, -1.0, now=now)
-        self.assertTrue(outside["eligible"])
-        self.assertFalse(outside["in_zone"])
+        self.assertIsNone(outside)
+        self.assertIn("PF_TEST", state["active_setups"])
+        self.assertFalse(state["active_setups"]["PF_TEST"]["in_zone"])
         state["active_setups"]["PF_TEST"] = dict(base)
         inside = update_active_setups(state, None, "PF_TEST", 110.0, -1.0, now=now)
         self.assertTrue(inside["in_zone"])
@@ -215,7 +217,9 @@ class CrossTests(unittest.TestCase):
         first = update_active_setups(state, setup, "PF_TEST", 100.0, 1.0, now=now)
         self.assertTrue(first["in_zone"])
         outside = update_active_setups(state, None, "PF_TEST", 102.0, 1.0, now=now)
-        self.assertFalse(outside["in_zone"])
+        self.assertIsNone(outside)
+        self.assertIn("PF_TEST", state["active_setups"])
+        self.assertFalse(state["active_setups"]["PF_TEST"]["in_zone"])
         returned = update_active_setups(state, None, "PF_TEST", 100.5, 1.0, now=now)
         self.assertTrue(returned["in_zone"])
         self.assertEqual(returned["zone_low"], 99.0)
@@ -230,12 +234,8 @@ class CrossTests(unittest.TestCase):
             "zone_low": 99.0, "zone_high": 101.0, "zone_source": "last_10x1h_support",
         }}}
         broken = update_active_setups(state, None, "PF_TEST", 97.9, -0.1, now=now)
-        self.assertIsNotNone(broken)
-        self.assertFalse(broken["in_zone"])
-        self.assertFalse(broken["signal_valid"])
-        self.assertTrue(broken["eligible"])
-        self.assertEqual(broken["zone_low"], 99.0)
-        self.assertEqual(broken["zone_high"], 101.0)
+        self.assertIsNone(broken)
+        self.assertNotIn("PF_TEST", state["active_setups"])
 
     def test_latest_message_keyboard_contains_all_report_actions_and_chart_shortcuts(self):
         from scanner import report_menu_keyboard
