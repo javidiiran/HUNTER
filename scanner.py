@@ -436,7 +436,9 @@ def format_saved_signal(x, n):
 async def send_saved_signals(session, state):
     saved = state.get("saved_signals", [])
     if not saved:
-        await telegram(session, "🗂 هنوز سیگنالی ذخیره نشده است.", report_menu_keyboard())
+        delivered = await telegram(session, "🗂 هنوز سیگنالی ذخیره نشده است.", report_menu_keyboard())
+        if not delivered:
+            raise RuntimeError("Saved-signal empty report was not delivered")
         return
     for start in range(0, len(saved), 5):
         batch = saved[start:start+5]
