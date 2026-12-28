@@ -475,6 +475,22 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(result["side"], "SELL")
         self.assertLess(result["macd_value"], result["macd_signal"])
 
+    def test_hourly_diagnostic_requires_macd_line_order_even_when_histogram_slope_aligns(self):
+        from scanner import hourly_filter_diagnostic
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_slope_pct": [0.2] * 400,
+            "rsi": [30.0] * 399 + [40.0],
+            "rsi_sig": [35.0] * 400,
+            "macd": [-2.0] * 400,
+            "macd_sig": [-1.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.4],
+            "close": [99.0] * 400,
+            "lr_mid": [100.0] * 400,
+        }, index=index)
+        result = hourly_filter_diagnostic(d, side="BUY")
+        self.assertEqual(result["macd_position"], "opposed")
+
     def test_hourly_detection_rejects_opposite_macd_line_alignment(self):
         from unittest.mock import patch
         from scanner import detect_hourly
@@ -483,7 +499,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [-2.0] * 400, "macd_sig": [-1.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
+            "macd_hist": [-0.5] * 399 + [-0.4], "macd_hist_slope": [0.0] * 399 + [0.1],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
@@ -959,6 +975,17 @@ class OscillatorAlignmentTests(unittest.TestCase):
             "side": "SELL", "rsi_value": 39, "rsi_signal": 44, "macd_hist_slope": 0.2,
             "macd_value": -0.2, "macd_signal": -0.4,
         }))
+
+    def test_frozen_discovery_macd_alignment_survives_later_live_line_recross(self):
+        from scanner import macd_position_matches_side
+        candidate = {
+            "side": "BUY",
+            "macd_setup_value": 0.8, "macd_setup_signal": 0.4,
+            "macd_setup_hist_slope": 0.2,
+            # Live values have since crossed down, but the confirmed setup evidence is fixed.
+            "macd_value": 0.2, "macd_signal": 0.4, "macd_hist_slope": -0.1,
+        }
+        self.assertTrue(macd_position_matches_side(candidate))
 
     def test_rank_and_persistence_reject_candidates_with_macd_in_wrong_direction(self):
         from scanner import rank_candidates, save_candidates, load_candidates
