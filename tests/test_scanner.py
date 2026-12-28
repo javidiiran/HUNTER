@@ -1809,3 +1809,31 @@ class PersistentCrossBoxEligibilityTests(unittest.TestCase):
         self.assertTrue(returned["in_zone"])
         self.assertEqual(returned["zone_low"], 98.0)
         self.assertEqual(returned["zone_high"], 100.0)
+
+class LogRegSideBoxTests(unittest.TestCase):
+    def test_buy_support_and_sell_resistance_are_on_correct_sides_of_midline(self):
+        from scanner import build_price_zone
+        index = pd.date_range("2026-01-01", periods=12, freq="h", tz="UTC")
+        frame = pd.DataFrame({
+            "open": [10.0] * 12, "high": [11.0] * 12,
+            "low": [9.0] * 12, "close": [10.5] * 12,
+        }, index=index)
+        frame.loc[index[2], ["open", "high", "low", "close"]] = [8.8, 9.5, 8.0, 8.5]
+        frame.loc[index[11], ["open", "high", "low", "close"]] = [11.5, 13.0, 11.0, 12.5]
+        buy = build_price_zone(frame, "BUY", lr_mid=10.0)
+        sell = build_price_zone(frame, "SELL", lr_mid=10.0)
+        self.assertIsNotNone(buy)
+        self.assertIsNotNone(sell)
+        self.assertLess(buy["zone_high"], 10.0)
+        self.assertGreater(sell["zone_low"], 10.0)
+
+    def test_box_is_rejected_when_no_support_or_resistance_exists_on_correct_side(self):
+        from scanner import build_price_zone
+        index = pd.date_range("2026-01-01", periods=10, freq="h", tz="UTC")
+        frame = pd.DataFrame({
+            "open": [10.0] * 10, "high": [11.0] * 10,
+            "low": [9.0] * 10, "close": [10.5] * 10,
+        }, index=index)
+        self.assertIsNone(build_price_zone(frame, "BUY", lr_mid=9.0))
+        self.assertIsNone(build_price_zone(frame, "SELL", lr_mid=12.0))
+
