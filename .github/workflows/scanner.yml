@@ -22,6 +22,8 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Compile scanner and Telegram listener modules
+        run: python -m py_compile scanner.py telegram_listener.py telegram_listener_guardian.py
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Scan Kraken Futures
