@@ -896,7 +896,8 @@ class OscillatorReportTests(unittest.TestCase):
             "macd_value": 0.15, "macd_signal": 0.2, "macd_hist_slope": -0.05,
             "macd_relation": "شیب هیستوگرام نزولی",
             "trigger_15m": "t15", "trigger_5m": "t5",
-        }        report = format_saved_signal(saved, 1)
+        }
+        report = format_saved_signal(saved, 1)
         self.assertIn("RSI 42.50", report)
         self.assertIn("RSI پایین‌تر از Signal", report)
         self.assertIn("شیب نوک میله‌های هیستوگرام منفی", report)
