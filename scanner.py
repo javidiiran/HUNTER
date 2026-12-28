@@ -973,19 +973,39 @@ async def check_entry(session, sem, candidate):
             frame1 = closed_candles(frame1, 60 * 60, now)
             frame15 = closed_candles(frame15, 15 * 60, now)
             frame5 = closed_candles(frame5, 5 * 60, now)
+            if frame1 is None or len(frame1) < 10:
+                return None
+            latest_lr = indicators(frame1).dropna(
+                subset=["lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig"]
+            )
+            if latest_lr.empty:
+                return None
+            # Revalidate RSI against the candidate direction again at signal time.
+            # A candidate that has reversed since top-10 publication cannot trigger.
+            signal_indicators = indicator_line_snapshot(latest_lr)
+            live_candidate = {**candidate, **signal_indicators}
+            if not rsi_position_matches_side(live_candidate):
+                logging.info(
+                    "%s %s entry rejected: latest 1h RSI ordering reversed",
+                    symbol, side,
+                )
+                return None
+            latest_slope = float(latest_lr.lr_slope_pct.iloc[-1])
+            if not np.isfinite(latest_slope) or (
+                latest_slope <= 0 if side == "BUY" else latest_slope >= 0
+            ):
+                logging.info("%s %s entry rejected: 1h LogReg slope no longer aligned", symbol, side)
+                return None
             t15 = trigger_15m(frame15, side)
             if not t15:
                 return None
             t5 = trigger_5m(frame5, side)
-            if not t5 or frame1 is None or len(frame1) < 10:
+            if not t5:
                 return None
             entry = float(frame5.close.iloc[-1])
             # The live price must have touched the stored 10x1h support/resistance box;
             # both touch and entry trigger must occur within 24h of box creation.
             if not entry_zone_allowed(candidate, entry, now):
-                return None
-            latest_lr = indicators(frame1).dropna(subset=["lr_mid", "lr_slope_pct"])
-            if latest_lr.empty:
                 return None
             signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
             signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
@@ -995,7 +1015,6 @@ async def check_entry(session, sem, candidate):
             if not plan:
                 logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
                 return None
-            signal_indicators = indicator_line_snapshot(latest_lr)
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "price": entry,
