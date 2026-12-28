@@ -112,7 +112,7 @@ def build_price_zone(frame, side, lr_mid=None):
         "zone_low": low, "zone_high": high,
         "zone_level": (low + high) / 2.0,
         "zone_source": source,
-        "zone_created_at": pd.Timestamp(idx).isoformat(),
+        "zone_created_at": pd.Timestamp(frame.index[-1]).isoformat(),
     }
 
 def detect_hourly(frame):
@@ -557,7 +557,7 @@ def format_candidate_report(snapshot):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
         zone_text = (f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
                      if x.get("zone_low") is not None and x.get("zone_high") is not None
-                     else "سطح SMC هنوز در دسترس نیست؛ مهلت اولیه ۳ساعته")
+                     else "باکس ۱۰ کندلی در دسترس نیست")
         live_price = f"{float(x['last_price']):.8g}" if x.get("last_price") is not None else "ناموجود"
         lines.append(
             f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
@@ -704,17 +704,13 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
                 if market_prices is not None else float(closed.close.iloc[-1])
             )
             current_slope = float(d.lr_slope_pct.iloc[-1])
-            # Migrate persisted legacy pivot zones to the NEXUS SMC 1h OB source.
+            # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
             prior = state.setdefault("active_setups", {}).get(symbol)
-            if prior and not str(prior.get("zone_source", "")).startswith("nexus_smc_1h"):
-                refreshed_zone = build_price_zone(
-                    closed, prior.get("side"), float(prior.get("lr_mid", float(closed.close.iloc[-1])))
-                )
-                for key in ("zone_low", "zone_high", "zone_level", "zone_created_at"):
-                    prior.pop(key, None)
-                prior["zone_source"] = "nexus_smc_pending"
+            if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
+                refreshed_zone = build_price_zone(closed, prior.get("side"))
                 if refreshed_zone:
                     prior.update(refreshed_zone)
+                    prior["box_created_at"] = refreshed_zone["zone_created_at"]
             detected = detect_hourly(closed)
             setup = update_active_setups(state, detected, symbol, current_price, current_slope)
             if not setup or not setup.get("eligible"):
