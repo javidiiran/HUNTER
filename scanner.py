@@ -986,10 +986,37 @@ def report_menu_keyboard(symbols=None):
         ])
     rows.append([
         {"text": "🏆 گزارش ده ارز", "callback_data": "report|top10"},
-        {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"},
+        {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
     ])
+    rows.append([{"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}])
     rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
     return {"inline_keyboard": rows}
+
+
+def format_filter_report(snapshot):
+    """Show the latest scan's independent filter counts for BUY and SELL."""
+    diagnostics = snapshot.get("filter_diagnostics", {})
+    lines = [
+        "🧪 گزارش فیلترهای اسکن یک‌ساعته",
+        f"آخرین چرخه: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
+        f"تعداد کل ارزهای بررسی‌شده: {snapshot.get('scanned_symbols', 'نامشخص')}",
+        "اعداد هر جهت مستقل هستند؛ هر مرحله تعداد عبور/رد/داده نامشخص را نشان می‌دهد.",
+    ]
+    for side, title in (("BUY", "🟢 BUY | شیب مثبت LogReg"), ("SELL", "🔴 SELL | شیب منفی LogReg")):
+        x = diagnostics.get(side, {})
+        lines.extend([
+            "",
+            f"{title}",
+            f"ارزهای دارای این جهت: {x.get('logreg_direction', 0)}",
+            f"RSI آخرین کندل همسو: {x.get('rsi_position_aligned', 0)} | مخالف: {x.get('rsi_position_opposed', 0)} | نامشخص: {x.get('rsi_position_unknown', 0)}",
+            f"شرط دو موقعیت RSI در چهار کندل و وضعیت نهایی: قبول {x.get('rsi_cross_formed', 0)} | رد {x.get('rsi_cross_not_formed', 0)} | نامشخص {x.get('rsi_cross_unknown', 0)}",
+            f"MACD همسو: {x.get('macd_aligned', 0)} | مخالف: {x.get('macd_opposed', 0)} | نامشخص: {x.get('macd_unknown', 0)}",
+            f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
+            f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
+        ])
+    if not diagnostics:
+        lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
+    return "\n".join(lines)
 
 
 def format_candidate_report(snapshot):
@@ -1139,6 +1166,10 @@ async def handle_report_callback(session, state, action):
         snap = load_candidates()
         symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
         await telegram(session, format_candidate_report(snap), report_menu_keyboard(symbols))
+    elif action == "filters":
+        snap = load_candidates()
+        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
+        await telegram(session, format_filter_report(snap), report_menu_keyboard(symbols))
     elif action == "signals":
         await send_saved_signals(session, state)
     elif action == "clear":
