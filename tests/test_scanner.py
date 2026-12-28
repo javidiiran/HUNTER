@@ -1624,6 +1624,8 @@ class AutomaticSignalReportTests(unittest.TestCase):
         btc = {
             "btc_rsi_direction": "نزولی",
             "btc_rsi_relation": "RSI پایین‌تر از Signal",
+            "btc_rsi_value": 44.25,
+            "btc_rsi_signal": 51.75,
             "btc_rsi_cross_time": "2026-12-28T10:00:00+00:00",
             "btc_rsi_cross_axis_position": "بالای محور میانی",
             "btc_rsi_cross_price": 101.0,
@@ -1637,7 +1639,7 @@ class AutomaticSignalReportTests(unittest.TestCase):
         }
         message = format_signal_message(self._entry(), btc, now="2026-12-28T12:00:00Z")
         self.assertIn("آخرین تقاطع RSI: 2 ساعت و 0 دقیقه قبل", message)
-        self.assertIn("وضعیت فعلی دو خط RSI: RSI پایین‌تر از Signal", message)
+        self.assertIn("وضعیت فعلی دو خط RSI: RSI 44.25 در برابر Signal 51.75؛ RSI پایین‌تر از Signal", message)
         self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 ⚪ 🟢 🔴 🟢", message)
         self.assertIn("اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.", message)
         self.assertIn("محل تقاطع: بالای محور میانی", message)
@@ -1668,6 +1670,8 @@ class AutomaticSignalReportTests(unittest.TestCase):
         context = build_btc_signal_context(frame)
         self.assertEqual(context["btc_rsi_cross_time"], index[1].isoformat())
         self.assertEqual(context["btc_rsi_relation"], "RSI بالاتر از Signal")
+        self.assertEqual(context["btc_rsi_value"], 62.0)
+        self.assertEqual(context["btc_rsi_signal"], 51.0)
         self.assertEqual(context["btc_rsi_cross_axis_position"], "بالای محور میانی")
         self.assertAlmostEqual(context["btc_lr_slope_pct"], 0.3)
 
