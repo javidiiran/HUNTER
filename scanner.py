@@ -682,6 +682,19 @@ def macd_position_matches_side(item):
     return value > signal if side == "BUY" else value < signal if side == "SELL" else False
 
 
+def rsi_cross_axis_matches_side(item):
+    """Require the actual RSI crossover candle close to be on the correct side of its LogReg midline."""
+    try:
+        price = float(item["rsi_cross_price"])
+        mid = float(item["rsi_cross_lr_mid"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (np.isfinite(price) and np.isfinite(mid)):
+        return False
+    return price < mid if side == "BUY" else price > mid if side == "SELL" else False
+
+
 def oscillator_positions_match_side(item):
     return rsi_position_matches_side(item) and macd_position_matches_side(item)
 
@@ -1361,7 +1374,15 @@ async def check_entry(session, sem, candidate):
             )
             if latest_lr.empty:
                 return None
-            # Revalidate RSI against the candidate direction again at signal time.
+            # Recheck the original 1h RSI crossover candle against its own LogReg
+            # midline. BUY must have crossed below it; SELL must have crossed above it.
+            if not rsi_cross_axis_matches_side(candidate):
+                logging.info(
+                    "%s %s entry rejected: 1h RSI crossover candle is missing or on the wrong LogReg side",
+                    symbol, side,
+                )
+                return None
+            # Revalidate RSI/MACD and the signed 1h LogReg slope at signal time.
             # A candidate that has reversed since top-10 publication cannot trigger.
             signal_indicators = indicator_line_snapshot(latest_lr)
             live_candidate = {**candidate, **signal_indicators}
@@ -1401,6 +1422,10 @@ async def check_entry(session, sem, candidate):
                 "rank_score": candidate["rank_score"], "price": entry,
                 **signal_indicators,
                 "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_10m": t10,
+                "rsi_cross": candidate.get("rsi_cross"),
+                "rsi_cross_price": candidate.get("rsi_cross_price"),
+                "rsi_cross_lr_mid": candidate.get("rsi_cross_lr_mid"),
+                "rsi_cross_axis_position": candidate.get("rsi_cross_axis_position"),
                 "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
                 "zone_source": candidate.get("zone_source", "unavailable_during_grace"),
                 "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
@@ -1603,6 +1628,7 @@ async def main():
                     f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
                     f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
+                    f"تقاطع RSI 1h: قیمت کندل تقاطع {entry['rsi_cross_price']:.8g} | محور همان کندل {entry['rsi_cross_lr_mid']:.8g} | {entry['rsi_cross_axis_position']}\n"
                     f"موقعیت MACD 1h: MACD {entry['macd_value']:.6g} در برابر Signal {entry['macd_signal']:.6g}؛ {macd_position_description(entry)}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 10m: {entry['trigger_10m']}\n"
