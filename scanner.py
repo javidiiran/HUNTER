@@ -95,16 +95,12 @@ def build_price_zone(frame, side, lr_mid=None):
         candle = recent.loc[idx]
         low = float(candle.low)
         high = float(candle.open)
-        if high <= low:
-            high = float(candle.high)
         source = "last_10x1h_support"
     else:
         idx = recent.high.astype(float).idxmax()
         candle = recent.loc[idx]
         high = float(candle.high)
         low = float(candle.open)
-        if low >= high:
-            low = float(candle.low)
         source = "last_10x1h_resistance"
     if not np.isfinite(low) or not np.isfinite(high) or low <= 0 or high <= low:
         return None

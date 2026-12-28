@@ -555,6 +555,12 @@ class CrossTests(unittest.TestCase):
         self.assertEqual((sell["zone_low"], sell["zone_high"]), (11.5, 13.0))
         self.assertEqual(buy["zone_source"], "last_10x1h_support")
         self.assertEqual(sell["zone_source"], "last_10x1h_resistance")
+        invalid_buy = frame.copy()
+        invalid_buy.loc[index[2], "open"] = 8.0
+        self.assertIsNone(build_price_zone(invalid_buy, "BUY"))
+        invalid_sell = frame.copy()
+        invalid_sell.loc[index[11], "open"] = 13.0
+        self.assertIsNone(build_price_zone(invalid_sell, "SELL"))
 
     def test_15m_trigger_does_not_require_a_new_rsi_cross(self):
         from unittest.mock import patch
