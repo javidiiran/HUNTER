@@ -113,7 +113,7 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
                 LOG.warning("TradingView Recommend.All retry failed for %s: %s", candidate, exc)
         return symbol, best or None
 
-    retries = []
+    retry_symbols: list[tuple[str, str]] = []
     for symbol, ticker in requested.items():
         values = parsed.get(symbol)
         complete = (
@@ -121,24 +121,19 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
             and all(value is not None for value in values[:len(TV_INTERVAL_COLUMNS)])
         )
         if not complete:
-            retries.append(retry_one(symbol, ticker))
-    if retries:
+            retry_symbols.append((symbol, ticker))
+
+    if retry_symbols:
         retry_semaphore = asyncio.Semaphore(8)
+
         async def limited_retry(symbol: str, ticker: str):
             async with retry_semaphore:
                 return await retry_one(symbol, ticker)
-        for symbol, values in await asyncio.gather(*(
-            limited_retry(symbol, ticker) for symbol, ticker in (
-                (symbol, requested[symbol]) for symbol, _ in [
-                    (s, None) for s in requested
-                    if not (
-                        isinstance(parsed.get(s), list)
-                        and len(parsed[s]) >= len(TV_INTERVAL_COLUMNS)
-                        and all(value is not None for value in parsed[s][:len(TV_INTERVAL_COLUMNS)])
-                    )
-                ]
-            )
-        )):
+
+        recovered = await asyncio.gather(*(
+            limited_retry(symbol, ticker) for symbol, ticker in retry_symbols
+        ))
+        for symbol, values in recovered:
             if values is not None:
                 parsed[symbol] = values
 
