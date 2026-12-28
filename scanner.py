@@ -297,7 +297,8 @@ def hourly_filter_diagnostic(d, technical_rating=None):
             col in window and np.isfinite(pd.to_numeric(window[col], errors="coerce")).all()
             for col in needed
         ):
-            result["rsi_cross"] = "not_formed"    return result
+            result["rsi_cross"] = "not_formed"
+    return result
 
 def find_rsi_transition(d, side):
     """Return the qualifying RSI/Signal transition index in the latest four closed candles."""
@@ -903,7 +904,8 @@ def macd_position_description(item):
     if not np.isfinite(slope) or slope == 0:
         return "شیب هیستوگرام MACD نامشخص یا صفر"
     aligned = slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else None
-    direction = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"    return f"شیب نوک میله‌های هیستوگرام {direction} ({'همسو' if aligned else 'خلاف جهت'} {side})" if aligned is not None else direction
+    direction = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"
+    return f"شیب نوک میله‌های هیستوگرام {direction} ({'همسو' if aligned else 'خلاف جهت'} {side})" if aligned is not None else direction
 
 
 def rsi_position_description(item):
