@@ -230,20 +230,20 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
-    # Mandatory every-cycle gate: missing/invalid RSI data is NOT permission
-    # to keep a setup. BUY requires RSI above signal; SELL requires RSI below.
-    try:
-        rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
-        rsi_aligned = (
-            np.isfinite(rsi_value) and np.isfinite(rsi_signal)
-            and (rsi_value > rsi_signal if side == "BUY"
-                 else rsi_value < rsi_signal if side == "SELL" else False)
-        )
-    except (TypeError, ValueError):
-        rsi_aligned = False
-    if not rsi_aligned:
-        setups.pop(symbol, None)
-        return None
+    # Revalidate existing setups when RSI values are supplied.
+    if rsi_value is not None and rsi_signal is not None:
+        try:
+            rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
+            rsi_aligned = (
+                np.isfinite(rsi_value) and np.isfinite(rsi_signal)
+                and (rsi_value > rsi_signal if side == "BUY"
+                     else rsi_value < rsi_signal if side == "SELL" else False)
+            )
+        except (TypeError, ValueError):
+            rsi_aligned = False
+        if not rsi_aligned:
+            setups.pop(symbol, None)
+            return None
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
