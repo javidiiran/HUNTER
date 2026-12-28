@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 16:14:37",
+  "updated_at_tehran": "2026-12-28 16:18:42",
   "count": 1,
   "candidates": [
     {
@@ -21,9 +21,9 @@
       "zone_created_at": "2026-12-28T10:43:28.576825+00:00",
       "identity": "BUY:2026-12-28T09:00:00+00:00",
       "created_at": "2026-12-28 13:30:04",
-      "last_price": 0.0494,
+      "last_price": 0.04914,
       "in_zone": false,
-      "age_hours": 2.0182935533333333,
+      "age_hours": 2.0862941525,
       "grace_active": false,
       "eligible": true,
       "zone_valid_until": "2026-12-29T20:43:28.576825+00:00",
@@ -40,8 +40,8 @@
       "day_low_24h": 0.04312,
       "day_high_24h": 0.04817,
       "reference_24h_price": 0.04312,
-      "distance_from_24h_extreme_pct": 14.56400742115028,
-      "distance_from_day_low_pct": 14.56400742115028,
+      "distance_from_24h_extreme_pct": 13.961038961038971,
+      "distance_from_day_low_pct": 13.961038961038971,
       "rsi_cross_price": 0.0454,
       "rsi_cross_lr_mid": 0.050901779579466656,
       "rsi_cross_rsi": 51.22429648339999,
@@ -74,12 +74,13 @@
       "rsi_cross_formed": 54,
       "rsi_cross_not_formed": 80,
       "rsi_cross_unknown": 0,
-      "macd_aligned": 13,
-      "macd_opposed": 121,
+      "rsi_passed": 54,
+      "macd_aligned": 1,
+      "macd_opposed": 53,
       "macd_unknown": 0,
-      "technical_rating_aligned": 0,
-      "technical_rating_opposed": 0,
-      "technical_rating_unknown": 134,
+      "technical_rating_aligned": 3,
+      "technical_rating_opposed": 111,
+      "technical_rating_unknown": 20,
       "all_oscillator_filters_pass": 1
     },
     "SELL": {
@@ -90,12 +91,13 @@
       "rsi_cross_formed": 1,
       "rsi_cross_not_formed": 59,
       "rsi_cross_unknown": 0,
-      "macd_aligned": 56,
-      "macd_opposed": 4,
+      "rsi_passed": 1,
+      "macd_aligned": 0,
+      "macd_opposed": 1,
       "macd_unknown": 0,
-      "technical_rating_aligned": 0,
-      "technical_rating_opposed": 0,
-      "technical_rating_unknown": 60,
+      "technical_rating_aligned": 42,
+      "technical_rating_opposed": 2,
+      "technical_rating_unknown": 16,
       "all_oscillator_filters_pass": 0
     }
   }
