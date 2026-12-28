@@ -645,13 +645,16 @@ async def main():
         symbols = await instruments(session)
         logging.info("Loaded %d active PF futures contracts", len(symbols))
         state = load_state()
-        # Remove any legacy persistent ReplyKeyboard from earlier bot versions.
-        await telegram(session, "منوی گزارش‌های اسکنر | دکمه‌ها به آخرین پیام ربات متصل هستند.", {"remove_keyboard": True})
+        # Remove any legacy persistent ReplyKeyboard, then publish the current inline controls.
+        await telegram(session, "منوی قدیمی ربات غیرفعال شد.", {"remove_keyboard": True})
+        await telegram(session, "کنترل‌های ربات فقط زیر آخرین پیام نمایش داده می‌شوند.")
         sem = asyncio.Semaphore(WORKERS)
         cycle = 0
         while time.monotonic() < deadline:
             cycle += 1
-            logging.info("Cycle %d: scanning 1h crosses and persistent support/resistance zones", cycle)
+            # Refresh the tradable universe on every cycle; scan every active PF contract.
+            symbols = await instruments(session)
+            logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
             hourly = await asyncio.gather(*(scan_hourly_symbol(session, sem, s, state) for s in symbols))
             candidates = rank_candidates(hourly, TOP_N)
             save_candidates(candidates)
