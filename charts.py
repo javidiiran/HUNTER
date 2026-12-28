@@ -88,7 +88,7 @@ def recent_boxes(rows,seconds):
     events.sort(key=lambda x:-x["time"])
     return events[:1]
 
-def render_chart(symbol,h1,m30,m15,btc_h1):
+def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
     h1=valid(h1); m30=valid(m30); m15=valid(m15); btc_h1=valid(btc_h1)
     if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<40:
         raise ValueError("داده کافی برای ساخت تصویر هم‌فرمت NEXUS موجود نیست")
@@ -101,11 +101,26 @@ def render_chart(symbol,h1,m30,m15,btc_h1):
     upper,middle,lower=log_channel(calc)
     upper,middle,lower=upper[-120:],middle[-120:],lower[-120:]
     highs=[float(x["high"]) for x in visible]; lows=[float(x["low"]) for x in visible]
-    pmin=min(lows+lower); pmax=max(highs+upper); pad=max((pmax-pmin)*.05,1e-12); pmin-=pad;pmax+=pad
+    zone_values = [float(zone[k]) for k in ("low","high")] if zone and zone.get("low") is not None and zone.get("high") is not None else []
+    pmin=min(lows+lower+zone_values); pmax=max(highs+upper+zone_values); pad=max((pmax-pmin)*.05,1e-12); pmin-=pad;pmax+=pad
     def py(v):return int(y1-(v-pmin)/(pmax-pmin)*(y1-y0))
     step=(x1-x0)/len(visible); bw=max(2,int(step*.58))
     for j in range(5):
         yy=y0+j*(y1-y0)//4; d.line((x0,yy,x1,yy),fill=GRID,width=1)
+    # Stored 1h NEXUS SMC support/resistance zone: preserve the original level on every chart.
+    if zone and zone_values:
+        zlow, zhigh = sorted((float(zone["low"]), float(zone["high"])))
+        zcolor = GREEN if zone.get("side") == "BUY" else RED
+        ztop, zbottom = py(zhigh), py(zlow)
+        overlay = Image.new("RGBA", im.size, (0,0,0,0))
+        od = ImageDraw.Draw(overlay)
+        od.rectangle((x0, ztop, x1, zbottom), fill=(*zcolor, 34), outline=(*zcolor, 235), width=3)
+        im = Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
+        d = ImageDraw.Draw(im)
+        label = "NEXUS SMC SUPPORT" if zone.get("side") == "BUY" else "NEXUS SMC RESISTANCE"
+        d.text((x0+8, max(y0, min(y1-22, ztop+4))), f"{label}  {zlow:.8g} - {zhigh:.8g}", font=font(15), fill=zcolor)
+        d.text((x0+8, y0+4), f"Zone valid until: {zone.get('valid_until', '24h from cross')}", font=font(13), fill=zcolor)
+
     # regression channel behind candles
     pts_u=[];pts_m=[];pts_l=[]
     for i,(u,m,l) in enumerate(zip(upper,middle,lower)):
