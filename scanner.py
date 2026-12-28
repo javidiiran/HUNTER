@@ -652,8 +652,7 @@ async def main():
         cycle = 0
         while time.monotonic() < deadline:
             cycle += 1
-            # Refresh the tradable universe on every cycle; scan every active PF contract.
-            symbols = await instruments(session)
+            # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
             logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
             hourly = await asyncio.gather(*(scan_hourly_symbol(session, sem, s, state) for s in symbols))
             candidates = rank_candidates(hourly, TOP_N)
