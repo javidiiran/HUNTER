@@ -238,11 +238,19 @@ async def handle_update(session, update):
                 x for x in snapshot.get("candidates", [])
                 if x.get("symbol") == symbol and scanner.candidate_report_eligible(x)
             ), None)
-            if candidate is None:
-                await send_text(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
-                return
-            await send_text(session, scanner.format_candidate_detail(candidate, snapshot),
-                            scanner.report_menu_keyboard([symbol]))
+            if candidate is not None:
+                await send_text(session, scanner.format_candidate_detail(candidate, snapshot),
+                                scanner.report_menu_keyboard([symbol]))
+            else:
+                archived = next((
+                    item for item in state.get("saved_signals", [])
+                    if isinstance(item, dict) and item.get("symbol") == symbol
+                ), None)
+                if archived is not None:
+                    await send_text(session, scanner.format_saved_signal(archived, 1),
+                                    scanner.report_menu_keyboard([symbol]))
+                else:
+                    await send_text(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
         # Chart work is detached from the long-poll loop so other button clicks remain responsive.
         asyncio.create_task(render_chart_with_feedback(session, symbol, state))
     else:
