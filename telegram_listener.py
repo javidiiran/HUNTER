@@ -247,8 +247,9 @@ async def handle_update(session, update):
                     if isinstance(item, dict) and item.get("symbol") == symbol
                 ), None)
                 if archived is not None:
-                    await send_text(session, scanner.format_saved_signal(archived, 1),
-                                    scanner.report_menu_keyboard([symbol]))
+                    await send_text(session, scanner.format_saved_signal(
+                        archived, 1, snapshot.get("btc_context") or {}
+                    ), scanner.report_menu_keyboard([symbol]))
                 else:
                     await send_text(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
         # Chart work is detached from the long-poll loop so other button clicks remain responsive.
