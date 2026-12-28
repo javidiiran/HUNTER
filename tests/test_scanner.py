@@ -1574,6 +1574,77 @@ class CompactTopTenReportTests(unittest.TestCase):
         self.assertEqual(technical_rating_dot("BEARISH"), "🔴")
 
 
+class AutomaticSignalReportTests(unittest.TestCase):
+    def _entry(self, side="BUY"):
+        return {
+            "side": side, "symbol": "PF_ETHUSD",
+            "technical_ratings_all": {
+                "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
+            },
+            "price": 100.0, "stop_loss": 98.0, "stop_distance_pct": 2.0,
+            "leverage": 15.0, "tp_24h": 105.0, "risk_reward": 2.5,
+            "logreg_slope_pct": 0.2, "zone_low": 98.0, "zone_high": 99.0,
+            "lr_mid": 101.0, "rsi_value": 60.0, "rsi_signal": 55.0,
+            "rsi_cross_price": 97.0, "rsi_cross_lr_mid": 99.0,
+            "rsi_cross_axis_position": "زیر محور میانی",
+            "macd_hist_slope": 0.1, "macd_value": 1.2, "macd_signal": 0.8,
+            "hourly_fatigue_score": 20, "hourly_fatigue_status": "clear",
+            "hourly_fatigue_evidence_groups": 0,
+            "trigger_15m": "2026-12-28T11:45:00+00:00",
+            "trigger_5m": "2026-12-28T11:55:00+00:00",
+            "rsi_cross": "2026-12-28T09:00:00+00:00",
+        }
+
+    def test_signal_starts_with_direction_label_then_six_asset_rating_dots(self):
+        from scanner import format_signal_message
+        message = format_signal_message(self._entry(), now="2026-12-28T12:00:00Z")
+        lines = message.splitlines()
+        self.assertEqual(lines[0], "🟢 سیگنال خودکار")
+        self.assertEqual(lines[1], "🟢 🔴 ⚪ 🟢 🔴 🟢 | PF_ETHUSD | ستاپ BUY")
+        self.assertLess(message.index("🟢 🔴 ⚪ 🟢 🔴 🟢"), message.index("PF_ETHUSD"))
+
+    def test_sell_signal_uses_red_automatic_label(self):
+        from scanner import format_signal_message
+        message = format_signal_message(self._entry("SELL"), now="2026-12-28T12:00:00Z")
+        self.assertTrue(message.startswith("🔴 سیگنال خودکار\n"))
+
+    def test_elapsed_trigger_and_asset_cross_ages_are_reported(self):
+        from scanner import format_signal_message
+        message = format_signal_message(self._entry(), now="2026-12-28T12:00:00Z")
+        self.assertIn("مدت گذشته از تریگر 15m: 15 دقیقه", message)
+        self.assertIn("مدت گذشته از تریگر 5m: 5 دقیقه", message)
+        self.assertIn("مدت گذشته از تقاطع RSI یک‌ساعته ارز: 3 ساعت و 0 دقیقه", message)
+
+    def test_btc_context_reports_latest_rsi_side_cross_age_and_six_rating_dots(self):
+        from scanner import format_signal_message
+        btc = {
+            "btc_rsi_direction": "نزولی",
+            "btc_rsi_cross_time": "2026-12-28T10:00:00+00:00",
+            "btc_technical_ratings_all": {
+                "5m": "BEARISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
+            },
+        }
+        message = format_signal_message(self._entry(), btc, now="2026-12-28T12:00:00Z")
+        self.assertIn("وضعیت بیت‌کوین 1h: نزولی | مدت از آخرین تقاطع RSI: 2 ساعت و 0 دقیقه", message)
+        self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 ⚪ 🟢 🔴 🟢", message)
+        self.assertEqual(message.splitlines()[-1], "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.")
+
+    def test_latest_rsi_cross_uses_most_recent_closed_candle_transition(self):
+        from scanner import latest_rsi_cross_time
+        index = pd.date_range("2026-12-28T00:00:00Z", periods=5, freq="1h")
+        d = pd.DataFrame({
+            "rsi": [40, 60, 65, 45, 40],
+            "rsi_sig": [50, 50, 50, 50, 50],
+        }, index=index)
+        self.assertEqual(latest_rsi_cross_time(d), index[3].isoformat())
+
+    def test_missing_timestamps_are_reported_as_unknown(self):
+        from scanner import elapsed_duration
+        self.assertEqual(elapsed_duration(None, now="2026-12-28T12:00:00Z"), "نامشخص")
+
+
 class TopTenReserveTests(unittest.TestCase):
     def _candidate(self, symbol, rank=1, setup_time="2026-12-28T08:00:00+00:00"):
         return {
