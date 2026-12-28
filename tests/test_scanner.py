@@ -67,7 +67,7 @@ class CrossTests(unittest.TestCase):
              "distance_from_24h_extreme_pct": float(15 - i)}
             for i in range(15)
         ]
-        ranked = rank_candidates(rows, 10)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows], 10)
         self.assertEqual(len(ranked), 10)
         self.assertEqual(ranked[0]["symbol"], "PF_14")
         self.assertEqual(ranked[-1]["symbol"], "PF_5")
@@ -78,7 +78,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_NEAR", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
             {"symbol": "PF_FAR", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
         ]
-        ranked = rank_candidates(rows)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows])
         scores = {x["symbol"]: x["proximity_score"] for x in ranked}
         self.assertGreater(scores["PF_NEAR"], scores["PF_FAR"])
 
@@ -87,7 +87,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_NEAR_HIGH", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
             {"symbol": "PF_FAR_HIGH", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
         ]
-        ranked = rank_candidates(rows)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows])
         scores = {x["symbol"]: x["proximity_score"] for x in ranked}
         self.assertGreater(scores["PF_NEAR_HIGH"], scores["PF_FAR_HIGH"])
 
@@ -96,7 +96,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_WEAK_SELL", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 0.2, "logreg_slope_pct": -0.2, "distance_from_24h_extreme_pct": 1.0},
             {"symbol": "PF_STRONG_SELL", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 1.2, "logreg_slope_pct": -1.2, "distance_from_24h_extreme_pct": 1.0},
         ]
-        ranked = rank_candidates(rows)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows])
         scores = {x["symbol"]: x["slope_score"] for x in ranked}
         self.assertGreater(scores["PF_STRONG_SELL"], scores["PF_WEAK_SELL"])
 
@@ -105,7 +105,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_WEAK_BUY", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 0.2, "logreg_slope_pct": 0.2, "distance_from_24h_extreme_pct": 1.0},
             {"symbol": "PF_STRONG_BUY", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 1.2, "logreg_slope_pct": 1.2, "distance_from_24h_extreme_pct": 1.0},
         ]
-        ranked = rank_candidates(rows)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows])
         scores = {x["symbol"]: x["slope_score"] for x in ranked}
         self.assertGreater(scores["PF_STRONG_BUY"], scores["PF_WEAK_BUY"])
 
@@ -116,7 +116,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_C", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 3.0, "distance_from_24h_extreme_pct": 2.0},
             {"symbol": "PF_D", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 4.0, "distance_from_24h_extreme_pct": 3.0},
         ]
-        ranked = rank_candidates(rows)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows])
         self.assertTrue(all(abs(x["average_score"] - 50.0) < 1e-9 for x in ranked))
 
     def test_entry_is_blocked_without_touching_the_fixed_box_even_in_first_hours(self):
@@ -610,7 +610,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_A", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "rank_score": 0.4, "distance_from_24h_extreme_pct": 1.0},
             {"symbol": "PF_B", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 0.9, "distance_from_24h_extreme_pct": 0.5},
         ]
-        ranked = rank_candidates(rows)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows])
         self.assertEqual([x["rank"] for x in ranked], [1, 2])
 
     def test_signal_dedup_checks_full_saved_history(self):
@@ -713,7 +713,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50,
              "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.3},
         ]
-        ranked = rank_candidates(rows)
+        ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6} for x in rows])
         self.assertEqual({x["symbol"] for x in ranked}, {"PF_GOOD_BUY", "PF_GOOD_SELL"})
 
     def test_active_setup_kept_only_while_rsi_ordering_matches_side(self):
