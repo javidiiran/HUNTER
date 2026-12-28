@@ -213,6 +213,36 @@ class CrossTests(unittest.TestCase):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
         self.assertIsNone(result)
 
+    def test_buy_rejects_rsi_cross_down_even_when_other_filters_align(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
+            "rsi": [40.0] * 400, "rsi_sig": [35.0] * 400,
+            "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
+            "close": [99.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 30.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
+        self.assertIsNone(result)
+
+    def test_sell_rejects_rsi_cross_up_even_when_other_filters_align(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
+            "rsi": [60.0] * 400, "rsi_sig": [65.0] * 400,
+            "macd": [-1.0] * 400, "macd_sig": [-0.5] * 400,
+            "close": [101.0] * 400,
+        }, index=index)
+        d.loc[index[-1], "rsi"] = 70.0
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
+        self.assertIsNone(result)
+
     def test_hourly_detection_accepts_macd_alignment_without_a_macd_cross(self):
         from unittest.mock import patch
         from scanner import detect_hourly
