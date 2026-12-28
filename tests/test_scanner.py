@@ -694,7 +694,8 @@ class CrossTests(unittest.TestCase):
             state, None, "PF_TEST", 100.0, 0.1, require_rsi=True, now=now
         )
         self.assertIsNone(missing)
-        self.assertNotIn("PF_TEST", state["active_setups"])
+        # Unknown RSI is a temporary data gap; keep the active setup for recovery.
+        self.assertIn("PF_TEST", state["active_setups"])
 
         state = {"active_setups": {"PF_TEST": {
             "side": "BUY", "identity": "BUY:old",
