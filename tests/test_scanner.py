@@ -867,3 +867,51 @@ class OscillatorReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OscillatorAlignmentTests(unittest.TestCase):
+    def test_rsi_and_macd_both_must_match_direction(self):
+        from scanner import oscillator_positions_match_side
+        self.assertTrue(oscillator_positions_match_side({
+            "side": "BUY", "rsi_value": 61, "rsi_signal": 55,
+            "macd_value": 0.8, "macd_signal": 0.4,
+        }))
+        self.assertTrue(oscillator_positions_match_side({
+            "side": "SELL", "rsi_value": 39, "rsi_signal": 44,
+            "macd_value": -0.8, "macd_signal": -0.4,
+        }))
+        self.assertFalse(oscillator_positions_match_side({
+            "side": "BUY", "rsi_value": 61, "rsi_signal": 55,
+            "macd_value": 0.2, "macd_signal": 0.4,
+        }))
+        self.assertFalse(oscillator_positions_match_side({
+            "side": "SELL", "rsi_value": 39, "rsi_signal": 44,
+            "macd_value": -0.2, "macd_signal": -0.4,
+        }))
+
+    def test_missing_nan_or_equal_macd_is_rejected(self):
+        from scanner import oscillator_positions_match_side
+        base = {"side": "BUY", "rsi_value": 60, "rsi_signal": 50,
+                "macd_value": 1.0, "macd_signal": 0.5}
+        for patch in (
+            {"macd_value": None}, {"macd_signal": float("nan")},
+            {"macd_value": 0.5, "macd_signal": 0.5},
+        ):
+            self.assertFalse(oscillator_positions_match_side({**base, **patch}))
+
+    def test_active_setup_is_removed_when_live_macd_reverses_or_missing(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-12-28T10:00:00Z")
+        detected = {"side": "BUY", "rsi_cross": "2026-12-28T09:00:00Z",
+                    "setup_time": "2026-12-28T09:00:00Z",
+                    "zone_low": 99.0, "zone_high": 101.0}
+        for macd_value, macd_signal in ((0.2, 0.4), (None, 0.4), (0.4, 0.4)):
+            state = {"active_setups": {}}
+            result = update_active_setups(
+                state, detected, "PF_TEST", 100.0, 0.1,
+                rsi_value=60.0, rsi_signal=50.0,
+                macd_value=macd_value, macd_signal=macd_signal,
+                now=now, require_rsi=True, require_macd=True,
+            )
+            self.assertIsNone(result)
+            self.assertNotIn("PF_TEST", state["active_setups"])
