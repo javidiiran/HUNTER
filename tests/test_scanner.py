@@ -1274,3 +1274,40 @@ class FourCandleRsiPositionTests(unittest.TestCase):
         d = self._frame([30, 30, 40, 42], [35, 35, 35, 35],
                         close=[99, 99, 101, 99])
         self.assertEqual(hourly_filter_diagnostic(d)["rsi_cross"], "not_formed")
+
+
+class FilterReportButtonTests(unittest.TestCase):
+    def test_report_menu_has_scan_filter_button(self):
+        from scanner import report_menu_keyboard
+        keyboard = report_menu_keyboard([])["inline_keyboard"]
+        callbacks = [button["callback_data"] for row in keyboard for button in row]
+        self.assertIn("report|filters", callbacks)
+
+    def test_filter_report_separates_buy_and_sell(self):
+        from scanner import format_filter_report
+        report = format_filter_report({
+            "updated_at_tehran": "2026-12-28 12:00:00",
+            "scanned_symbols": 120,
+            "filter_diagnostics": {
+                "BUY": {"logreg_direction": 60, "rsi_position_aligned": 20,
+                        "rsi_position_opposed": 10, "rsi_position_unknown": 2,
+                        "rsi_cross_formed": 8, "rsi_cross_not_formed": 22,
+                        "rsi_cross_unknown": 2, "macd_aligned": 12,
+                        "macd_opposed": 15, "macd_unknown": 5,
+                        "technical_rating_aligned": 9, "technical_rating_opposed": 11,
+                        "technical_rating_unknown": 2, "all_oscillator_filters_pass": 5},
+                "SELL": {"logreg_direction": 60, "rsi_position_aligned": 18,
+                         "rsi_position_opposed": 12, "rsi_position_unknown": 1,
+                         "rsi_cross_formed": 7, "rsi_cross_not_formed": 24,
+                         "rsi_cross_unknown": 1, "macd_aligned": 13,
+                         "macd_opposed": 14, "macd_unknown": 4,
+                         "technical_rating_aligned": 8, "technical_rating_opposed": 12,
+                         "technical_rating_unknown": 1, "all_oscillator_filters_pass": 4},
+            },
+        })
+        self.assertIn("BUY | شیب مثبت", report)
+        self.assertIn("SELL | شیب منفی", report)
+        self.assertIn("قبول 8 | رد 22 | نامشخص 2", report)
+        self.assertIn("قبول 7 | رد 24 | نامشخص 1", report)
+        self.assertIn("عبور از تمام فیلترهای 1h: 5", report)
+        self.assertIn("عبور از تمام فیلترهای 1h: 4", report)
