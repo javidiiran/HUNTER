@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -139,6 +140,7 @@ async def handle_update(session, update):
         state = await read_repo_json(session, "state.json", {})
         removed = len(state.get("saved_signals", []))
         state["saved_signals"] = []
+        state["saved_signals_cleared_at"] = datetime.now(timezone.utc).isoformat()
         await write_repo_json(session, "state.json", state, "Clear archived Telegram signals")
         await send_text(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.")
     elif action == "report|clear_no":
