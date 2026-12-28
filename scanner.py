@@ -1769,9 +1769,9 @@ async def handle_asset_callback(session, state, symbol):
             if isinstance(item, dict) and item.get("symbol") == symbol
         ), None)
         if archived is None:
-            await telegram(session, f"⚠️ {symbol} نه در فهرست فعلی ده ارز است و نه در سوابق سیگنال ذخیره‌شده.")
-            return
-        await telegram(session, format_saved_signal(archived, 1), report_menu_keyboard([symbol]))
+            await telegram(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
+        else:
+            await telegram(session, format_saved_signal(archived, 1), report_menu_keyboard([symbol]))
     try:
         await send_chart(session, symbol, state)
     except Exception as exc:
