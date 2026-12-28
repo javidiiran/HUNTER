@@ -569,7 +569,13 @@ def save_state(state):
 
 
 def save_candidates(candidates):
-    snapshot = {"updated_at_tehran": tehran_now(), "count": len(candidates), "candidates": candidates}
+    # Last persistence boundary: never write a row whose current RSI ordering
+    # contradicts its BUY/SELL direction (including old in-memory rows).
+    valid = [
+        item for item in candidates
+        if isinstance(item, dict) and rsi_position_matches_side(item)
+    ]
+    snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
 
 
@@ -882,6 +888,18 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             )
             if not setup or not setup.get("eligible"):
                 return None
+            # Hard gate at the source: the candidate must pass using the exact
+            # latest CLOSED 1h RSI values, not a stored setup snapshot.
+            live_rsi = indicator_line_snapshot(d)
+            setup.update(live_rsi)
+            if not rsi_position_matches_side(setup):
+                logging.info(
+                    "%s rejected before top-10: %s RSI %.4f vs signal %.4f",
+                    symbol, setup.get("side"),
+                    live_rsi.get("rsi_value"), live_rsi.get("rsi_signal"),
+                )
+                state.setdefault("active_setups", {}).pop(symbol, None)
+                return None
             # Compare BUYs with the 24h low and SELLs with the 24h high,
             # using the last 24 CLOSED 1h candles and the live market price.
             day_window = closed.iloc[-24:]
@@ -898,7 +916,9 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
                 return None
             # Carry the exact closed-1h RSI ordering into the final ranker.
             # Refresh every displayed oscillator value from this cycle's latest CLOSED 1h candle.
-            setup.update(indicator_line_snapshot(d))
+            # Keep the same validated snapshot all the way into ranking and Telegram.
+            if not rsi_position_matches_side(setup):
+                return None
             setup["rank_score"] = float(directional_slope)
             setup["logreg_slope_pct"] = float(current_slope)
             reference_24h = day_low if side == "BUY" else day_high
