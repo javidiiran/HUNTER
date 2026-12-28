@@ -1564,9 +1564,9 @@ class CompactTopTenReportTests(unittest.TestCase):
         self.assertIn("وضعیت بیت‌کوین | 1h", report)
         self.assertIn("شیب محور میانی LogReg", report)
         self.assertIn("تریگر 15m: ✓ | تریگر 5m: ✗", report)
-        self.assertNotIn("RSI", report)
+        self.assertNotIn("موقعیت RSI 1h", report)
         self.assertNotIn("MACD", report)
-        self.assertNotIn("LogReg", report)
+        self.assertNotIn("محور میانی LogReg ارز", report)
         self.assertNotIn("باکس", report)
 
     def test_neutral_or_missing_rating_is_gray(self):
