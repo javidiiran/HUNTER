@@ -1,0 +1,233 @@
+import asyncio
+import base64
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+import aiohttp
+import scanner
+
+API = "https://api.telegram.org"
+GITHUB_API = "https://api.github.com"
+REPO = os.getenv("GITHUB_REPOSITORY", "javidiiran/XAUT-DIRECTION-1H")
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+CHAT_ID = str(os.getenv("TELEGRAM_CHAT_ID", ""))
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+LISTENER_WINDOW_SECONDS = 5 * 60 * 60 + 40 * 60
+LONG_POLL_SECONDS = 15
+OFFSET_FILE = "telegram_listener_state.json"
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+
+async def telegram_api(session, method, payload):
+    url = f"{API}/bot{TOKEN}/{method}"
+    async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=30)) as response:
+        response.raise_for_status()
+        data = await response.json()
+        if not data.get("ok"):
+            raise RuntimeError(f"Telegram {method}: {data.get('error_code')} {data.get('description')}")
+        return data.get("result")
+
+
+async def github_api(session, method, path, payload=None):
+    if not GITHUB_TOKEN:
+        raise RuntimeError("GITHUB_TOKEN is required for persistent listener offsets and snapshots")
+    url = f"{GITHUB_API}/repos/{REPO}/{path.lstrip('/')}"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    async with session.request(method, url, headers=headers, json=payload,
+                               timeout=aiohttp.ClientTimeout(total=30)) as response:
+        body = await response.text()
+        if response.status >= 400:
+            raise RuntimeError(f"GitHub {method} {path}: HTTP {response.status}: {body[:500]}")
+        return json.loads(body) if body else {}
+
+
+async def read_repo_json(session, path, default):
+    try:
+        item = await github_api(session, "GET", f"contents/{path}")
+        raw = base64.b64decode(item["content"]).decode("utf-8")
+        return json.loads(raw)
+    except Exception as exc:
+        if "HTTP 404" in str(exc):
+            return default
+        raise
+
+
+async def write_repo_json(session, path, value, message):
+    # Retry a contents-API SHA conflict so a concurrent scanner commit cannot lose this update.
+    for attempt in range(4):
+        current = await github_api(session, "GET", f"contents/{path}")
+        encoded = base64.b64encode(
+            json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8")
+        ).decode("ascii")
+        payload = {"message": message, "content": encoded, "sha": current["sha"], "branch": "main"}
+        try:
+            await github_api(session, "PUT", f"contents/{path}", payload)
+            return
+        except Exception as exc:
+            if "HTTP 409" not in str(exc) and "HTTP 422" not in str(exc):
+                raise
+            if attempt == 3:
+                raise
+            await asyncio.sleep(1 + attempt)
+
+
+async def send_text(session, text, markup=None):
+    return await scanner.telegram(session, text, markup or scanner.report_menu_keyboard())
+
+
+async def handle_update(session, update):
+    message = update.get("message") or {}
+    if message:
+        chat = str((message.get("chat") or {}).get("id", ""))
+        command = (message.get("text") or "").strip().split(" ", 1)[0].lower()
+        if chat == CHAT_ID and command in ("/start", "/menu"):
+            snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
+            symbols = [x.get("symbol") for x in snapshot.get("candidates", []) if x.get("symbol")]
+            await send_text(session, "XAUT DIRECTION | منوی کنترل ربات\nگزارش‌ها از آخرین داده ذخیره‌شده خوانده می‌شوند.", scanner.report_menu_keyboard(symbols))
+        return
+
+    callback = update.get("callback_query")
+    if not callback:
+        return
+    chat = str(((callback.get("message") or {}).get("chat") or {}).get("id", ""))
+    if chat != CHAT_ID:
+        await telegram_api(session, "answerCallbackQuery", {
+            "callback_query_id": callback["id"], "text": "این دکمه برای این گفتگو مجاز نیست."
+        })
+        return
+
+    action = str(callback.get("data") or "")
+    notice = "گزارش ذخیره‌شده در حال ارسال است." if action in (
+        "report|top10", "report|signals", "report|clear"
+    ) else "جزئیات و نمودار ارز در حال آماده‌سازی است." if action.startswith("asset|") or action.startswith("chart|") else "درخواست دریافت شد."
+    await telegram_api(session, "answerCallbackQuery", {
+        "callback_query_id": callback["id"], "text": notice
+    })
+
+    if action == "report|top10":
+        snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
+        symbols = [x.get("symbol") for x in snapshot.get("candidates", []) if x.get("symbol")]
+        await send_text(session, scanner.format_candidate_report(snapshot), scanner.report_menu_keyboard(symbols))
+    elif action == "report|signals":
+        state = await read_repo_json(session, "state.json", {})
+        await scanner.send_saved_signals(session, state)
+    elif action == "report|clear":
+        keyboard = {"inline_keyboard": [
+            [{"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
+             {"text": "انصراف", "callback_data": "report|clear_no"}]
+        ]}
+        await send_text(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", keyboard)
+    elif action == "report|clear_yes":
+        state = await read_repo_json(session, "state.json", {})
+        removed = len(state.get("saved_signals", []))
+        state["saved_signals"] = []
+        await write_repo_json(session, "state.json", state, "Clear archived Telegram signals")
+        await send_text(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.")
+    elif action == "report|clear_no":
+        await send_text(session, "عملیات پاک کردن لغو شد.")
+    elif action.startswith("asset|") or action.startswith("chart|"):
+        symbol = action.split("|", 1)[1]
+        if not symbol.startswith("PF_") or len(symbol) > 32:
+            await send_text(session, "⚠️ شناسه ارز معتبر نیست.")
+            return
+        state = await read_repo_json(session, "state.json", {})
+        if action.startswith("asset|"):
+            snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
+            candidate = next((x for x in snapshot.get("candidates", []) if x.get("symbol") == symbol), None)
+            if candidate is None:
+                await send_text(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
+                return
+            await send_text(session, scanner.format_candidate_detail(candidate, snapshot),
+                            scanner.report_menu_keyboard([symbol]))
+        # Chart work is detached from the long-poll loop so other button clicks remain responsive.
+        task = asyncio.create_task(scanner.send_chart(session, symbol, state))
+        task.add_done_callback(lambda t: logging.error("Chart task failed: %s", t.exception()) if not t.cancelled() and t.exception() else None)
+    else:
+        await send_text(session, "فرمان ناشناخته است؛ /menu را بزنید.")
+
+
+async def dispatch_successor(session):
+    path = f"repos/{REPO}/actions/workflows/telegram-listener.yml/dispatches"
+    payload = {"ref": "main"}
+    last_error = None
+    for attempt in range(5):
+        try:
+            await github_api(session, "POST", path, payload)
+            logging.info("Next Telegram listener runner dispatched.")
+            return
+        except Exception as exc:
+            last_error = exc
+            delay = min(30, 2 ** (attempt + 1))
+            logging.warning("Listener restart dispatch attempt %d failed: %s", attempt + 1, exc)
+            if attempt < 4:
+                await asyncio.sleep(delay)
+    raise RuntimeError(f"Could not dispatch successor listener: {last_error}")
+
+
+async def main():
+    if not TOKEN or not CHAT_ID or not GITHUB_TOKEN:
+        raise RuntimeError("Missing TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID or GITHUB_TOKEN")
+    connector = aiohttp.TCPConnector(limit=20)
+    async with aiohttp.ClientSession(connector=connector) as session:
+        try:
+            await telegram_api(session, "deleteWebhook", {"drop_pending_updates": False})
+        except Exception as exc:
+            logging.warning("deleteWebhook failed (continuing with long polling): %s", exc)
+
+        state = await read_repo_json(session, "state.json", {})
+        offset_state = await read_repo_json(session, OFFSET_FILE, {})
+        offset = int(offset_state.get("offset", state.get("telegram_offset", 0)))
+        snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
+        symbols = [x.get("symbol") for x in snapshot.get("candidates", []) if x.get("symbol")]
+        await send_text(session, "XAUT DIRECTION | لیسنر مستقل تلگرام فعال شد.\nبرای گزارش فهرست ذخیره‌شده، دکمه زیر را بزنید.",
+                        scanner.report_menu_keyboard(symbols))
+
+        deadline = time.monotonic() + LISTENER_WINDOW_SECONDS
+        errors = 0
+        logging.info("Independent Telegram long-poll listener started for 340 minutes.")
+        while time.monotonic() < deadline:
+            try:
+                pending = await telegram_api(session, "getUpdates", {
+                    "offset": offset, "timeout": LONG_POLL_SECONDS,
+                    "allowed_updates": ["message", "callback_query"],
+                })
+                errors = 0
+            except Exception as exc:
+                errors += 1
+                delay = 5 if "409" in str(exc) else min(30, 2 ** min(errors, 5))
+                logging.warning("Telegram long-poll error (%d): %s; retry in %ss", errors, exc, delay)
+                await asyncio.sleep(delay)
+                continue
+
+            for item in sorted(pending or [], key=lambda x: x.get("update_id", 0)):
+                next_offset = int(item["update_id"]) + 1
+                try:
+                    await handle_update(session, item)
+                    offset = next_offset
+                    await write_repo_json(session, OFFSET_FILE, {"offset": offset},
+                                           "Persist Telegram listener update offset")
+                except Exception as exc:
+                    logging.exception("Telegram update %s failed", item.get("update_id"))
+                    try:
+                        await send_text(session, f"⚠️ اجرای درخواست ناموفق بود: {str(exc)[:500]}\nلطفاً دوباره دکمه را بزنید.")
+                        offset = next_offset
+                        await write_repo_json(session, OFFSET_FILE, {"offset": offset},
+                                               "Advance Telegram listener after reported error")
+                    except Exception:
+                        # Keep this update pending; the next long-poll iteration retries it.
+                        break
+
+        await write_repo_json(session, OFFSET_FILE, {"offset": offset},
+                              "Save Telegram listener offset before chaining")
+        await dispatch_successor(session)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
