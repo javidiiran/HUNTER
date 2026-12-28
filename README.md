@@ -13,9 +13,10 @@ Kraken Futures scanner: one-hour setup discovery, top-10 ranking, then 15m + 5m 
   - BUY: MACD crosses upward through signal below zero.
   - SELL: MACD crosses downward through signal above zero.
 - Both RSI and MACD crosses must be found in the latest three completed 1h candles, and the current LogReg centerline slope must agree with the side.
-- After a valid cross, the scanner builds a support (BUY) or resistance (SELL) zone from confirmed 1h pivot lows/highs near the LogReg centerline. Zone width adapts to 1h ATR; it is not a fixed percentage offset.
-- Each symbol's setup and original zone are persisted in `state.json`. Moving outside the zone temporarily does not remove the setup, so returning to the same zone makes it eligible for the top ten again. A setup is invalidated if the LogReg slope reverses or price breaks beyond the zone by more than one ATR.
-- A symbol enters the live top ten only while its current price is inside its saved zone. The 5m entry price must also still be inside that zone when both lower-timeframe triggers confirm.
+- A valid RSI and MACD cross pair in the latest three completed 1h candles admits the symbol to the candidate list; finding a price zone is not a prerequisite for the initial admission.
+- The support/resistance range is selected from the active 1h NEXUS SMC order-block levels (internal and swing), using the nearest matching-side level without a restrictive LogReg-distance cutoff. BUY uses bullish SMC support; SELL uses bearish SMC resistance.
+- The original cross time, selected SMC zone and its bounds are stored in `state.json`. During the first three hours after the cross, 15m and 5m triggers may confirm without any price-in-zone restriction, even if the SMC zone is unavailable.
+- From hour 3 through hour 24, the current price must be inside the stored SMC zone for the symbol to remain eligible and for the 5m entry to fire. The original zone is not recalculated as price moves; it remains the reference support/resistance level for 24 hours after the cross, then expires.
 - If more than ten symbols qualify, only the ten with the strongest directional percentage slope of the LogReg centerline are selected. BUY and SELL candidates compete in one combined top-ten ranking.
 
 ## Entry triggers (implemented)
@@ -46,7 +47,7 @@ Every final BUY/SELL report includes:
 - 24h TP estimate: current 300-candle Log Regression centerline projected 24 hourly bars using its fitted log-price slope. The plan is rejected if the projected target is not beyond entry in the trade direction.
 - Risk/reward ratio is shown. No order is placed.
 
-The top-ten list and every final signal carry inline Telegram chart buttons. Pressing a symbol button requests its chart; images are not sent automatically. The image renderer follows the NEXUS-style 1200x1340 dark layout: 120 visible 1h candles with 300-candle Log Regression channel, symbol-specific 30m/15m SMC overlays, 1h Impulse MACD, 1h two-line RSI, and separate asset/BTC WaveTrend panels calculated from the latest 40 one-hour candles. Callback clicks are polled during the scanner's GitHub Actions runtime; a click made between scheduled runs is processed on the next run.
+The top-ten list and every final signal carry inline Telegram chart buttons. Pressing a symbol button requests its chart; images are not sent automatically. The image renderer follows the NEXUS-style 1200x1340 dark layout: 120 visible 1h candles with 300-candle Log Regression channel, the stored 1h NEXUS SMC support/resistance zone with its exact price bounds and 24h validity, symbol-specific 30m/15m SMC overlays, 1h Impulse MACD, 1h two-line RSI, and separate asset/BTC WaveTrend panels calculated from the latest 40 one-hour candles. Callback clicks are polled during the scanner's GitHub Actions runtime; a click made between scheduled runs is processed on the next run.
 
 ## Telegram report menu and saved history
 
