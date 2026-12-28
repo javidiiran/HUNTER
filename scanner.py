@@ -378,7 +378,7 @@ def format_candidate_report(snapshot):
                      f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
                      f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}")
     if not candidates:
-        lines.append("در آخرین چرخه هیچ ارزی داخل باکس معتبر نبوده است.")
+        lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
     return "\n".join(lines)
 
 
@@ -396,13 +396,17 @@ def archive_signal(state, entry, key):
 
 def format_saved_signal(x, n):
     side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+    zone_text = (
+        f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
+        if x.get("zone_low") is not None and x.get("zone_high") is not None
+        else "در مهلت اولیه ۳ساعته بدون محدودیت باکس"
+    )
     return (f"{n}. {side} | {x.get('symbol', '?')} | {x.get('created_at_tehran', '?')} تهران\n"
             f"ورود: {float(x.get('price', 0)):.8g} | SL: {float(x.get('stop_loss', 0)):.8g} | "
             f"TP 24h: {float(x.get('tp_24h', 0)):.8g}\n"
             f"فاصله استاپ: {float(x.get('stop_distance_pct', 0)):.3f}% | اهرم: {float(x.get('leverage', 0)):.2f}x | "
             f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
-            f"باکس: {float(x.get('zone_low', 0)):.8g} تا {float(x.get('zone_high', 0)):.8g} | "
-            f"شیب: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"حریم NEXUS SMC: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
 
 
@@ -663,10 +667,13 @@ async def main():
                     lines = ["🏆 فهرست ۱۰ ارز برتر آماده پایش (رتبه‌بندی بر اساس شیب LogReg):"]
                     for n, c in enumerate(candidates, 1):
                         arrow = "🟢 BUY" if c["side"] == "BUY" else "🔴 SELL"
+                        zone_text = (
+                            f"{c['zone_low']:.8g} تا {c['zone_high']:.8g}"
+                            if c.get("zone_low") is not None and c.get("zone_high") is not None
+                            else "در مهلت اولیه ۳ساعته، بدون محدودیت باکس"
+                        )
                         lines.append(
-                            f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}% | "
-                            f"حریم SMC: "
-                            f"{(f'{c[\"zone_low\"]:.8g} تا {c[\"zone_high\"]:.8g}') if c.get('zone_low') is not None and c.get('zone_high') is not None else 'در مهلت اولیه ۳ساعته، بدون محدودیت باکس'}"
+                            f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}% | حریم SMC: {zone_text}"
                         )
                     list_sent = await telegram(session, "\n".join(lines), report_menu_keyboard([x["symbol"] for x in candidates]))
                 else:
@@ -682,6 +689,11 @@ async def main():
                 if state.get(entry["symbol"]) == key:
                     continue
                 label = "🟢 BUY" if entry["side"] == "BUY" else "🔴 SELL"
+                zone_text = (
+                    f"{entry['zone_low']:.8g} تا {entry['zone_high']:.8g}"
+                    if entry.get("zone_low") is not None and entry.get("zone_high") is not None
+                    else "در مهلت اولیه ۳ساعته بدون محدودیت باکس"
+                )
                 message = (
                     f"{label} | {entry['symbol']}\n"
                     f"قیمت ورود: {entry['price']:.8g}\n"
@@ -691,6 +703,7 @@ async def main():
                     f"حد سود تخمینی 24h: {entry['tp_24h']:.8g}\n"
                     f"نسبت سود به زیان: 1:{entry['risk_reward']:.2f}\n"
                     f"شیب LogReg یک‌ساعته: {entry['rank_score']:.5f}%\n"
+                    f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 5m: {entry['trigger_5m']}\n"
