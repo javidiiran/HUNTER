@@ -117,7 +117,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         od.rectangle((x0, ztop, x1, zbottom), fill=(*zcolor, 34), outline=(*zcolor, 235), width=3)
         im = Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
         d = ImageDraw.Draw(im)
-        label = "NEXUS SMC SUPPORT" if zone.get("side") == "BUY" else "NEXUS SMC RESISTANCE"
+        label = "10x1H SUPPORT BOX" if zone.get("side") == "BUY" else "10x1H RESISTANCE BOX"
         d.text((x0+8, max(y0, min(y1-22, ztop+4))), f"{label}  {zlow:.8g} - {zhigh:.8g}", font=font(15), fill=zcolor)
         d.text((x0+8, y0+4), f"Zone valid until: {zone.get('valid_until', '24h from cross')}", font=font(13), fill=zcolor)
 
