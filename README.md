@@ -43,7 +43,7 @@ Both completed-candle triggers are required:
 Before sending a signal, the current market price and 5m entry price must both be inside the stored box and the 24h box window must still be active.
 
 The signal includes:
-- Entry from the latest completed 5m candle.
+- Entry from the fresh live Kraken ticker snapshot after both closed-candle triggers pass.
 - BUY stop at the lowest Low, or SELL stop at the highest High, among the latest 10 completed 1h candles.
 - Theoretical leverage `0.30 / stop_distance_fraction`, corresponding to approximately 30% isolated-margin loss at the stop before fees, funding, slippage and exchange limits.
 - A 24h target projected from the signal-time LogReg centerline and slope. The plan is rejected if the target is not beyond entry in the trade direction.
@@ -56,4 +56,4 @@ Signals are deduplicated by symbol, direction and the original hourly setup cand
 - A separate Telegram long-poll listener handles commands and buttons; it persists its update offset in `telegram_listener_state.json`. Its own guardian recovers the listener.
 - GitHub Actions writes `top10.json` and `state.json` to the `main` branch. The listener reads saved data and does not launch a market scan.
 - Add repository secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. The workflow-provided `GITHUB_TOKEN` needs Actions and Contents permissions.
-- The menu offers the saved top-ten report, archived signals, per-asset details and on-demand charts. The chart includes 120 visible 1h candles, the 300-candle LogReg channel, 30m/15m SMC overlays, 1h Impulse MACD, 1h two-line RSI and asset/BTC WaveTrend panels.
+- The menu offers the saved top-ten report, archived signals, per-asset details and on-demand charts. Images are never sent automatically. The NEXUS-format chart includes 120 visible 1h candles, a 300-candle LogReg channel with RSI overlay, 30m/15m SMC overlays, 1h Impulse MACD, a separate 1h RSI(14)/SMA9 panel, and asset/BTC WaveTrend panels based on 40 candles.
