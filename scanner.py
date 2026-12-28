@@ -901,8 +901,10 @@ def macd_position_matches_side(item):
     # MACD values may move later without erasing the fixed support/resistance box.
     value = item.get("macd_setup_value", item.get("macd_value"))
     signal = item.get("macd_setup_signal", item.get("macd_signal"))
-    if value is None or signal is None:
+    if value is None and signal is None:
         return True  # Legacy snapshots: retain the previous histogram-only gate.
+    if value is None or signal is None:
+        return False
     try:
         value, signal = float(value), float(signal)
     except (TypeError, ValueError):
@@ -1894,12 +1896,14 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             directional_slope = current_slope if side == "BUY" else -current_slope
             if not np.isfinite(directional_slope) or directional_slope <= 0:
                 return None
-            # Ranking uses the immutable discovery cross/MACD evidence plus the
-            # still-aligned live LogReg slope; current RSI/MACD line position is informational.
+            # Set the live signed LogReg slope before the final eligibility gate:
+            # the fixed RSI-cross evidence is checked against this current slope.
+            setup["logreg_slope_pct"] = float(current_slope)
+            # Ranking uses immutable discovery RSI/MACD evidence plus the
+            # still-aligned live LogReg slope; later oscillator wiggles do not erase the box.
             if not candidate_report_eligible(setup):
                 return None
             setup["rank_score"] = float(directional_slope)
-            setup["logreg_slope_pct"] = float(current_slope)
             reference_24h = day_low if side == "BUY" else day_high
             distance_from_extreme_pct = (
                 max(0.0, (float(current_price) - day_low) / day_low * 100.0)
