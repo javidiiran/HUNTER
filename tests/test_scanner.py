@@ -1892,6 +1892,9 @@ class TopTenPersistencePolicyTests(unittest.TestCase):
             button for row in keyboard["inline_keyboard"] for button in row
         ]
         callbacks = [button["callback_data"] for button in buttons]
+        self.assertIn("report|btc", callbacks)
+        btc_button = next(button for button in buttons if button["callback_data"] == "report|btc")
+        self.assertEqual(btc_button["text"], "₿ آخرین وضعیت بیت‌کوین")
         self.assertIn("report|top10", callbacks)
         self.assertIn("asset|PF_BTCUSD", callbacks)
         self.assertIn("asset|PF_ETHUSD", callbacks)
