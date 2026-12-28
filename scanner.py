@@ -784,7 +784,7 @@ def histogram_tip_slope_matches_side(histogram, side):
     return slope is not None and (slope > 0 if side == "BUY" else slope < 0)
 
 
-def histogram_tip_shape(histogram, side, window=4):
+def histogram_tip_shape(histogram, side, window=4, require_pivot=False):
     """Detect a rising valley for BUY or falling peak for SELL in connected MACD histogram tips."""
     values = np.asarray(histogram, dtype=float)[-window:]
     if len(values) < 4 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
@@ -794,11 +794,13 @@ def histogram_tip_shape(histogram, side, window=4):
     if side == "BUY":
         pivot = next((i for i in range(1, len(values) - 1)
                       if values[i] <= values[i - 1] and values[i] < values[i + 1]), None)
-        valid = slope > 0 and int(np.sum(diffs > 0)) >= 2 and (pivot is None or values[-1] > values[pivot])
+        pivot_ok = pivot is not None and values[-1] > values[pivot]
+        valid = slope > 0 and int(np.sum(diffs > 0)) >= 2 and (pivot_ok if require_pivot else (pivot is None or pivot_ok))
     else:
         pivot = next((i for i in range(1, len(values) - 1)
                       if values[i] >= values[i - 1] and values[i] > values[i + 1]), None)
-        valid = slope < 0 and int(np.sum(diffs < 0)) >= 2 and (pivot is None or values[-1] < values[pivot])
+        pivot_ok = pivot is not None and values[-1] < values[pivot]
+        valid = slope < 0 and int(np.sum(diffs < 0)) >= 2 and (pivot_ok if require_pivot else (pivot is None or pivot_ok))
     return bool(valid), (pivot + 1 if pivot is not None else len(values) - 1) if valid else None
 
 
@@ -821,7 +823,7 @@ def trigger_15m(frame, side, now=None, rsi_cross_time=None):
     recent = d.iloc[-4:]
     latest = recent.iloc[-1]
     price_aligned = latest.close > latest.ema20 if side == "BUY" else latest.close < latest.ema20
-    shape_ok, confirmation = histogram_tip_shape(recent.macd_hist.to_numpy(), side, 4)
+    shape_ok, confirmation = histogram_tip_shape(recent.macd_hist.to_numpy(), side, 4, require_pivot=True)
     if shape_ok and price_aligned:
         return recent.index[int(confirmation)].isoformat()
     return None
