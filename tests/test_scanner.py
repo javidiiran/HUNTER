@@ -1067,7 +1067,8 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
         return pd.DataFrame({
             "lr_mid": [100.0] * 5, "lr_slope_pct": [slope] * 5,
             "close": [99.0 if slope > 0 else 101.0] * 5,
-            "rsi": [30.0, 30.0, 30.0, 30.0, 40.0 if slope > 0 else 20.0],
+            "rsi": ([30.0, 30.0, 30.0, 30.0, 40.0] if slope > 0
+                    else [40.0, 40.0, 40.0, 40.0, 20.0]),
             "rsi_sig": [35.0] * 5,
             "macd": [-2.0, -2.0, -2.0, -2.0, -1.0 if slope > 0 else -3.0],
             "macd_sig": [-1.5] * 5,
