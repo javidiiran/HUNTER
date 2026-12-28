@@ -647,6 +647,14 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             setups[symbol] = old
     if not old:
         return None
+    if not old.get("setup_time"):
+        old["setup_time"] = old.get("hour_candle") or (now or pd.Timestamp.now(tz="UTC")).isoformat()
+    if not old.get("box_created_at"):
+        old["box_created_at"] = old.get("zone_created_at") or old["setup_time"]
+    age = setup_age_hours(old, now)
+    if age >= 34.0:
+        setups.pop(symbol, None)
+        return None
     # Invalidate a stored setup as soon as the signed 1h LogReg slope reverses.
     try:
         signed_slope = float(current_slope)
@@ -659,14 +667,6 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         # LogReg reversal blocks list eligibility, but must not erase the box
         # needed for chart rendering and a later return-to-box recheck.
         old["directional_setup_active"] = False
-        return None
-    if not old.get("setup_time"):
-        old["setup_time"] = old.get("hour_candle") or (now or pd.Timestamp.now(tz="UTC")).isoformat()
-    if not old.get("box_created_at"):
-        old["box_created_at"] = old.get("zone_created_at") or old["setup_time"]
-    age = setup_age_hours(old, now)
-    if age >= 34.0:
-        setups.pop(symbol, None)
         return None
     old["directional_setup_active"] = True
     side = old.get("side")
