@@ -71,6 +71,34 @@ class CrossTests(unittest.TestCase):
         }
         self.assertIsNone(update_active_setups(state, None, "PF_TEST", 100.0, -0.1))
 
+    def test_report_menu_has_three_requested_actions(self):
+        from scanner import report_menu_keyboard
+        keyboard = report_menu_keyboard(["PF_TEST"])
+        actions = [button["callback_data"] for row in keyboard["inline_keyboard"] for button in row]
+        self.assertIn("report|top10", actions)
+        self.assertIn("report|signals", actions)
+        self.assertIn("report|clear", actions)
+        self.assertIn("chart|PF_TEST", actions)
+
+    def test_saved_signal_keeps_original_tp_sl_and_deduplicates(self):
+        from scanner import archive_signal, format_saved_signal
+        state = {}
+        signal = {
+            "symbol": "PF_TEST", "side": "BUY", "price": 100.0,
+            "stop_loss": 95.0, "tp_24h": 112.0,
+            "stop_distance_pct": 5.0, "leverage": 6.0,
+            "risk_reward": 2.4, "zone_low": 99.0, "zone_high": 101.0,
+            "rank_score": 0.8, "trigger_15m": "t15", "trigger_5m": "t5",
+        }
+        self.assertTrue(archive_signal(state, signal, "unique-key"))
+        self.assertFalse(archive_signal(state, signal, "unique-key"))
+        saved = state["saved_signals"][0]
+        self.assertEqual(saved["stop_loss"], 95.0)
+        self.assertEqual(saved["tp_24h"], 112.0)
+        report = format_saved_signal(saved, 1)
+        self.assertIn("SL: 95", report)
+        self.assertIn("TP 24h: 112", report)
+
     def test_buy_plan_uses_lowest_of_last_ten_and_30pct_margin_loss(self):
         from scanner import calculate_trade_plan
         candles = [{"low": 95.0, "high": 105.0} for _ in range(10)]
