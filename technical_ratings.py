@@ -122,11 +122,12 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
     except Exception as exc:
         LOG.warning("TradingView Recommend.All batch failed: %s", exc)
 
-    async def retry_one(symbol: str, ticker: str) -> tuple[str, list[Any] | None]:
+    async def retry_one(symbol: str, ticker: str, initial_values: list[Any] | None) -> tuple[str, list[Any] | None, str]:
         candidates = [ticker]
         if ticker == "KRAKEN:XBTUSD":
             candidates.append("KRAKEN:BTCUSD")
-        best: list[Any] = []
+        best: list[Any] = list(initial_values) if isinstance(initial_values, list) else []
+        selected_ticker = ticker
         for candidate in candidates:
             try:
                 rows = await _request(session, [candidate])
@@ -138,11 +139,14 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
                 if isinstance(values, list):
                     if len(values) > len(best):
                         best = list(values)
+                        selected_ticker = candidate
                     elif len(values) == len(best):
                         best = [
                             new if old is None else old
                             for old, new in zip(best, values)
                         ]
+                        if candidate != ticker and values:
+                            selected_ticker = candidate
                 if len(best) >= len(TV_INTERVAL_COLUMNS) and all(
                     value is not None for value in best[:len(TV_INTERVAL_COLUMNS)]
                 ):
@@ -168,14 +172,15 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
 
         async def limited_retry(symbol: str, ticker: str):
             async with retry_semaphore:
-                return await retry_one(symbol, ticker)
+                return await retry_one(symbol, ticker, parsed.get(symbol))
 
         recovered = await asyncio.gather(*(
             limited_retry(symbol, ticker) for symbol, ticker in retry_symbols
         ))
-        for symbol, values in recovered:
+        for symbol, values, selected_ticker in recovered:
             if values is not None:
                 parsed[symbol] = values
+                output[symbol]["ticker"] = selected_ticker
 
     for symbol, values in parsed.items():
         ratings = {}
