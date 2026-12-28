@@ -420,60 +420,51 @@ class CrossTests(unittest.TestCase):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
         self.assertIsNone(result)
 
-    def test_hourly_detection_accepts_macd_alignment_without_a_macd_cross(self):
+    def test_hourly_detection_rejects_macd_alignment_without_a_recent_macd_cross(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
         d = pd.DataFrame({
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
-            "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
+            "rsi": [30.0] * 399 + [40.0], "rsi_sig": [35.0] * 400,
             "macd": [-1.0] * 400, "macd_sig": [-1.5] * 400,
             "macd_hist": [-0.5] * 399 + [-0.4],
             "macd_hist_slope": [0.0] * 399 + [0.1],
             "close": [99.0] * 400,
         }, index=index)
-        d.loc[index[-1], "rsi"] = 40.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNotNone(result)
-        self.assertEqual(result["side"], "BUY")
-        self.assertGreater(result["macd_value"], result["macd_signal"])
+        self.assertIsNone(result)
 
-    def test_buy_macd_alignment_does_not_require_macd_below_zero(self):
+    def test_buy_macd_cross_above_zero_is_rejected(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
         d = pd.DataFrame({
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
-            "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
-            "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.4], "macd_hist_slope": [0.0] * 399 + [0.1],
+            "rsi": [30.0] * 399 + [40.0], "rsi_sig": [35.0] * 400,
+            "macd": [0.1] * 399 + [1.0], "macd_sig": [0.5] * 400,
+            "macd_hist": [-0.5] * 399 + [0.5], "macd_hist_slope": [0.0] * 399 + [1.0],
             "close": [99.0] * 400,
         }, index=index)
-        d.loc[index[-1], "rsi"] = 40.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNotNone(result)
-        self.assertEqual(result["side"], "BUY")
-        self.assertGreater(result["macd_value"], result["macd_signal"])
+        self.assertIsNone(result)
 
-    def test_sell_macd_alignment_does_not_require_macd_above_zero(self):
+    def test_sell_macd_cross_below_zero_is_rejected(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
         d = pd.DataFrame({
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
-            "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
-            "macd": [-1.0] * 400, "macd_sig": [-0.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
+            "rsi": [70.0] * 399 + [60.0], "rsi_sig": [65.0] * 400,
+            "macd": [-1.0] * 399 + [-2.0], "macd_sig": [-1.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-1.0], "macd_hist_slope": [0.0] * 399 + [-0.5],
             "close": [101.0] * 400,
         }, index=index)
-        d.loc[index[-1], "rsi"] = 60.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
-        self.assertIsNotNone(result)
-        self.assertEqual(result["side"], "SELL")
-        self.assertLess(result["macd_value"], result["macd_signal"])
+        self.assertIsNone(result)
 
     def test_hourly_diagnostic_requires_macd_line_order_even_when_histogram_slope_aligns(self):
         from scanner import hourly_filter_diagnostic
@@ -1185,8 +1176,9 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
             "rsi": ([30.0, 30.0, 30.0, 30.0, 40.0] if slope > 0
                     else [40.0, 40.0, 40.0, 40.0, 20.0]),
             "rsi_sig": [35.0] * 5,
-            "macd": [-2.0, -2.0, -2.0, -2.0, -1.0 if slope > 0 else -3.0],
-            "macd_sig": [-1.5] * 5,
+            "macd": ([-2.0, -2.0, -2.0, -2.0, -1.0] if slope > 0
+                     else [2.0, 2.0, 2.0, 2.0, 1.0]),
+            "macd_sig": ([-1.5] * 5 if slope > 0 else [1.5] * 5),
             "macd_hist": ([-0.5, -0.5, -0.4, -0.3, -0.2] if slope > 0 else [-0.5, -0.5, -0.6, -0.7, -0.8]),
             "macd_hist_slope": ([0.0, 0.0, 0.1, 0.1, 0.1] if slope > 0 else [0.0, 0.0, -0.1, -0.1, -0.1]),
         }, index=index)
