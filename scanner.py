@@ -1497,8 +1497,8 @@ def format_btc_signal_context(btc, now=None):
     return (
         "━━ وضعیت بیت‌کوین | 1h ━━\n"
         f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
-        f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\\n"
-        f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\\n"
+        f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\n"
+        f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\n"
         f"شیب محور میانی LogReg: {slope_text}"
     )
 
