@@ -169,7 +169,7 @@ def detect_hourly(frame):
     """Find a fresh RSI cross in the last three CLOSED 1h candles with aligned MACD lines."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
-    d = indicators(frame).dropna(subset=["lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig"])
+    d = indicators(frame).dropna(subset=["lr_mid", "lr_slope_pct", "rsi", "rsi_sig", "macd", "macd_sig"])
     if len(d) < 4:
         return None
 
@@ -253,7 +253,7 @@ def setup_age_hours(setup, now=None):
     return max(0.0, (now.tz_convert("UTC") - stamp).total_seconds() / 3600.0)
 
 
-def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, now=None, require_rsi=False):
+def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, macd_value=None, macd_signal=None, now=None, require_rsi=False, require_macd=False):
     """Keep each RSI-confirmed 10-candle level visible for 34h; allow touch-trigger entries for 24h."""
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
@@ -302,6 +302,18 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["rsi_value"] = rsi_value
         old["rsi_signal"] = rsi_signal
         old["rsi_position"] = "RSI بالاتر از Signal" if side == "BUY" else "RSI پایین‌تر از Signal"
+    if require_macd or macd_value is not None or macd_signal is not None:
+        try:
+            macd_value, macd_signal = float(macd_value), float(macd_signal)
+            macd_aligned = (np.isfinite(macd_value) and np.isfinite(macd_signal)
+                and (macd_value > macd_signal if side == "BUY" else macd_value < macd_signal if side == "SELL" else False))
+        except (TypeError, ValueError):
+            macd_aligned = False
+        if not macd_aligned:
+            setups.pop(symbol, None)
+            return None
+        old["macd_value"], old["macd_signal"] = macd_value, macd_signal
+        old["macd_relation"] = "MACD بالاتر از Signal" if macd_value > macd_signal else "MACD پایین‌تر از Signal"
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
@@ -419,6 +431,35 @@ def rsi_position_matches_side(item):
     return False
 
 
+def macd_position_matches_side(item):
+    """Fail closed unless the latest closed 1h MACD lines agree with BUY/SELL."""
+    try:
+        value, signal = float(item["macd_value"]), float(item["macd_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    return value > signal if side == "BUY" else value < signal if side == "SELL" else False
+
+
+def oscillator_positions_match_side(item):
+    return rsi_position_matches_side(item) and macd_position_matches_side(item)
+
+
+def macd_position_description(item):
+    try:
+        value, signal = float(item["macd_value"]), float(item["macd_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return "موقعیت MACD نامشخص"
+    if not (np.isfinite(value) and np.isfinite(signal)):
+        return "موقعیت MACD نامشخص"
+    relation = "MACD بالاتر از Signal" if value > signal else "MACD پایین‌تر از Signal" if value < signal else "MACD برابر Signal"
+    aligned = value > signal if side == "BUY" else value < signal if side == "SELL" else None
+    return relation if aligned is None else f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
+
+
 def rsi_position_description(item):
     """Build the displayed RSI relationship from numeric values, never stale text fields."""
     try:
@@ -445,7 +486,7 @@ def rank_candidates(items, limit=TOP_N):
         if not item:
             continue
         # Final selection gate: reject missing, equal, invalid, or reversed RSI lines.
-        if not rsi_position_matches_side(item):
+        if not oscillator_positions_match_side(item):
             continue
         distance = item.get("distance_from_24h_extreme_pct")
         if distance is None:
@@ -592,7 +633,7 @@ def save_candidates(candidates):
     # contradicts its BUY/SELL direction (including old in-memory rows).
     valid = [
         item for item in candidates
-        if isinstance(item, dict) and rsi_position_matches_side(item)
+        if isinstance(item, dict) and oscillator_positions_match_side(item)
     ]
     snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
@@ -743,7 +784,7 @@ def format_candidate_report(snapshot):
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')}\n"
-            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {x.get('macd_relation', 'نامشخص')} | {x.get('macd_zero_position', 'نامشخص')}\n"
+            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)} | {x.get('macd_zero_position', 'نامشخص')}\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
@@ -823,7 +864,7 @@ def format_candidate_detail(candidate, snapshot):
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
         f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
-        f"موقعیت MACD 1h: MACD {_display_number(candidate.get('macd_value'), 6)} در برابر Signal {_display_number(candidate.get('macd_signal'), 6)}؛ {candidate.get('macd_relation', 'نامشخص')} | {candidate.get('macd_zero_position', 'نامشخص')}\n"
+        f"موقعیت MACD 1h: MACD {_display_number(candidate.get('macd_value'), 6)} در برابر Signal {_display_number(candidate.get('macd_signal'), 6)}؛ {macd_position_description(candidate)} | {candidate.get('macd_zero_position', 'نامشخص')}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
         f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
@@ -903,7 +944,9 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
                 state, detected, symbol, current_price, current_slope,
                 rsi_value=float(d.rsi.iloc[-1]) if pd.notna(d.rsi.iloc[-1]) else None,
                 rsi_signal=float(d.rsi_sig.iloc[-1]) if pd.notna(d.rsi_sig.iloc[-1]) else None,
-                require_rsi=True,
+                macd_value=float(d.macd.iloc[-1]) if pd.notna(d.macd.iloc[-1]) else None,
+                macd_signal=float(d.macd_sig.iloc[-1]) if pd.notna(d.macd_sig.iloc[-1]) else None,
+                require_rsi=True, require_macd=True,
             )
             if not setup or not setup.get("eligible"):
                 return None
@@ -911,11 +954,12 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             # latest CLOSED 1h RSI values, not a stored setup snapshot.
             live_rsi = indicator_line_snapshot(d)
             setup.update(live_rsi)
-            if not rsi_position_matches_side(setup):
+            if not oscillator_positions_match_side(setup):
                 logging.info(
-                    "%s rejected before top-10: %s RSI %.4f vs signal %.4f",
-                    symbol, setup.get("side"),
-                    live_rsi.get("rsi_value"), live_rsi.get("rsi_signal"),
+                    "%s rejected before top-10: %s RSI %.4f/%.4f MACD %.8f/%.8f",
+                    symbol, setup.get("side"), live_rsi.get("rsi_value"),
+                    live_rsi.get("rsi_signal"), live_rsi.get("macd_value"),
+                    live_rsi.get("macd_signal"),
                 )
                 state.setdefault("active_setups", {}).pop(symbol, None)
                 return None
@@ -1003,9 +1047,9 @@ async def check_entry(session, sem, candidate):
             # A candidate that has reversed since top-10 publication cannot trigger.
             signal_indicators = indicator_line_snapshot(latest_lr)
             live_candidate = {**candidate, **signal_indicators}
-            if not rsi_position_matches_side(live_candidate):
+            if not oscillator_positions_match_side(live_candidate):
                 logging.info(
-                    "%s %s entry rejected: latest 1h RSI ordering reversed",
+                    "%s %s entry rejected: latest closed 1h RSI/MACD lines are missing, equal, or reversed",
                     symbol, side,
                 )
                 return None
