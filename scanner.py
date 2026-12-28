@@ -755,6 +755,37 @@ async def process_telegram_callbacks(session, state):
     except Exception as exc:
         logging.warning("Telegram update polling failed: %s", exc)
 
+async def dispatch_scanner_successor(session):
+    token = os.getenv("GITHUB_TOKEN")
+    repository = os.getenv("GITHUB_REPOSITORY")
+    if not token or not repository:
+        logging.error("Cannot chain scanner run: GITHUB_TOKEN or GITHUB_REPOSITORY is missing.")
+        return False
+    url = f"https://api.github.com/repos/{repository}/actions/workflows/scanner.yml/dispatches"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for attempt in range(5):
+        try:
+            async with session.post(
+                url, json={"ref": "main"}, headers=headers,
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as response:
+                if response.status in (201, 204):
+                    logging.info("Next continuous scanner run dispatched.")
+                    return True
+                body = await response.text()
+                raise RuntimeError(f"GitHub dispatch HTTP {response.status}: {body[:300]}")
+        except Exception as exc:
+            logging.warning("Scanner successor dispatch attempt %d/5 failed: %s", attempt + 1, exc)
+            if attempt < 4:
+                await asyncio.sleep(min(30, 2 ** (attempt + 1)))
+    logging.error("Scanner successor was not dispatched; guardian will recover it.")
+    return False
+
+
 def tehran_now():
     return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -821,6 +852,8 @@ async def main():
             remaining = deadline - time.monotonic()
             if remaining > 0:
                 await asyncio.sleep(min(POLL_SECONDS, remaining))
+        # Queue the next bounded GitHub Actions run before this runner exits.
+        await dispatch_scanner_successor(session)
 
 
 if __name__ == "__main__":
