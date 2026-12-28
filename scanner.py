@@ -266,8 +266,8 @@ def hourly_filter_diagnostic(d, technical_rating=None):
         (lambda a, b: a > b) if side == "BUY" else (lambda a, b: a < b),
     )
     try:
-        hist_now = float(d["macd_hist"].iloc[-1])
-        hist_previous = float(d["macd_hist"].iloc[-2])
+        hist_now = float(frame["macd_hist"].iloc[-1])
+        hist_previous = float(frame["macd_hist"].iloc[-2])
         hist_slope = hist_now - hist_previous
         if np.isfinite(hist_now) and np.isfinite(hist_previous) and hist_slope != 0:
             result["macd_position"] = "aligned" if (hist_slope > 0 if side == "BUY" else hist_slope < 0) else "opposed"
