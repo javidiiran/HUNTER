@@ -1,5 +1,8 @@
 name: XAUT Direction Futures Scanner
 on:
+  push:
+    branches: [main]
+    paths-ignore: [state.json]
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
