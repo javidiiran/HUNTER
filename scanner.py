@@ -591,8 +591,25 @@ def trigger_15m(frame, side):
     return d.index[i].isoformat() if aligned else None
 
 
-def trigger_5m(frame, side):
-    """5m entry: close breaks the previous three-bar range with elevated volume and EMA alignment."""
+def aggregate_10m_candles(frame5, now=None):
+    """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
+    if frame5 is None or frame5.empty:
+        return None
+    now = now or pd.Timestamp.now(tz="UTC")
+    closed5 = closed_candles(frame5, 5 * 60, now)
+    if closed5 is None or closed5.empty:
+        return None
+    grouped = closed5.resample("10min", label="left", closed="left", origin="epoch").agg({
+        "open": "first", "high": "max", "low": "min", "close": "last",
+        "volume": "sum", "close_count": ("close", "count"),
+    })
+    grouped = grouped[grouped["close_count"] == 2].drop(columns=["close_count"])
+    grouped = closed_candles(grouped, 10 * 60, now)
+    return grouped if grouped is not None and not grouped.empty else None
+
+
+def trigger_10m(frame, side):
+    """10m entry: close breaks the previous three-bar range with elevated volume and EMA alignment."""
     if frame is None or len(frame) < 30:
         return None
     d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21"])
@@ -1100,7 +1117,7 @@ def format_saved_signal(x, n):
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
-            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
+            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 10m: {x.get('trigger_10m', '?')}")
 
 
 async def send_saved_signals(session, state):
@@ -1229,7 +1246,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 return None
             # An old retained box is not a fresh 1h RSI setup. Keep its state,
             # but only let it enter this scan's top-10 while the actual RSI cross
-            # remains inside the latest three CLOSED 1h candles.
+            # remains inside the latest four CLOSED 1h candles.
             if detected is None:
                 return None
             # TradingView Recommend.All 1h must agree with LogReg direction.
@@ -1335,7 +1352,7 @@ async def check_entry(session, sem, candidate):
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
             frame15 = closed_candles(frame15, 15 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
+            frame10 = aggregate_10m_candles(frame5, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             latest_lr = indicators(frame1).dropna(
@@ -1362,10 +1379,10 @@ async def check_entry(session, sem, candidate):
             t15 = trigger_15m(frame15, side)
             if not t15:
                 return None
-            t5 = trigger_5m(frame5, side)
-            if not t5:
+            t10 = trigger_10m(frame10, side)
+            if not t10:
                 return None
-            entry = float(frame5.close.iloc[-1])
+            entry = float(frame10.close.iloc[-1])
             # The live price must have touched the stored 10x1h support/resistance box;
             # both touch and entry trigger must occur within 24h of box creation.
             if not entry_zone_allowed(candidate, entry, now):
@@ -1382,7 +1399,7 @@ async def check_entry(session, sem, candidate):
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "price": entry,
                 **signal_indicators,
-                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
+                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_10m": t10,
                 "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
                 "zone_source": candidate.get("zone_source", "unavailable_during_grace"),
                 "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
@@ -1587,7 +1604,7 @@ async def main():
                     f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
                     f"موقعیت MACD 1h: MACD {entry['macd_value']:.6g} در برابر Signal {entry['macd_signal']:.6g}؛ {macd_position_description(entry)}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
-                    f"تریگر 5m: {entry['trigger_5m']}\n"
+                    f"تریگر 10m: {entry['trigger_10m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
                     "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است."
                 )
