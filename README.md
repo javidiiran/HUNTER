@@ -47,3 +47,13 @@ Every final BUY/SELL report includes:
 - Risk/reward ratio is shown. No order is placed.
 
 The top-ten list and every final signal carry inline Telegram chart buttons. Pressing a symbol button requests its chart; images are not sent automatically. The image renderer follows the NEXUS-style 1200x1340 dark layout: 120 visible 1h candles with 300-candle Log Regression channel, symbol-specific 30m/15m SMC overlays, 1h Impulse MACD, 1h two-line RSI, and separate asset/BTC WaveTrend panels calculated from the latest 40 one-hour candles. Callback clicks are polled during the scanner's GitHub Actions runtime; a click made between scheduled runs is processed on the next run.
+
+## Telegram report menu and saved history
+
+A report menu is posted when each scanner runtime starts and is also attached to top-ten and signal reports:
+
+- **🏆 ده ارز برتر** reads the latest saved `top10.json` snapshot. The snapshot is refreshed on every scan cycle, including its Tehran timestamp, direction, rank, price, LogReg values and support/resistance zone. It is committed to the repository after the Actions run.
+- **🗂 سیگنال‌های ذخیره‌شده** reads the archived signal history from `state.json` and displays the saved trade details.
+- **🧹 پاک کردن سیگنال‌های ذخیره‌شده** asks for confirmation, then clears only the signal archive. It does not clear active setups, the top-ten snapshot or scanner state.
+
+Each delivered signal is archived with its original entry, stop loss, 24h take profit, stop distance, leverage estimate, risk/reward, zone, LogReg slope, trigger timestamps and Tehran creation time. TP and SL are immutable historical values and are not recalculated when later scan cycles run. The archive is retained until the user confirms deletion. No exchange orders are submitted.
