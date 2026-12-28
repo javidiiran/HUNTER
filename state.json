@@ -19,9 +19,9 @@
       "zone_created_at": "2026-12-28T04:00:00+00:00",
       "identity": "BUY:2026-12-28T09:00:00+00:00",
       "created_at": "2026-12-28 13:30:04",
-      "last_price": 0.0462,
+      "last_price": 0.04598,
       "in_zone": false,
-      "age_hours": 1.4374550022222221,
+      "age_hours": 1.5269245838888887,
       "grace_active": true,
       "eligible": true,
       "zone_valid_until": "2026-12-29T09:00:00+00:00"
