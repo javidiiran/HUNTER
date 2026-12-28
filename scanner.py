@@ -247,6 +247,41 @@ def detect_hourly(frame):
     }
 
 
+def cross_snapshot_from_indicators(d, side, cross_time):
+    """Recover immutable RSI-cross evidence for legacy active setups from closed 1h data."""
+    if d is None or d.empty or side not in ("BUY", "SELL") or not cross_time:
+        return {}
+    stamp = pd.to_datetime(cross_time, utc=True, errors="coerce")
+    if pd.isna(stamp):
+        return {}
+    try:
+        index = d.index.get_indexer([stamp])[0]
+    except (TypeError, ValueError):
+        return {}
+    if index <= 0:
+        return {}
+    crossed = (
+        crossed_up(d.rsi, d.rsi_sig, index)
+        if side == "BUY"
+        else crossed_down(d.rsi, d.rsi_sig, index)
+    )
+    close = float(d.close.iloc[index])
+    mid = float(d.lr_mid.iloc[index])
+    on_correct_side = close < mid if side == "BUY" else close > mid
+    if not crossed or not on_correct_side:
+        return {}
+    return {
+        "rsi_cross_price": close,
+        "rsi_cross_lr_mid": mid,
+        "rsi_cross_rsi": float(d.rsi.iloc[index]),
+        "rsi_cross_signal": float(d.rsi_sig.iloc[index]),
+        "rsi_cross_axis_position": (
+            "زیر محور میانی" if close < mid else
+            "بالای محور میانی" if close > mid else "روی محور میانی"
+        ),
+    }
+
+
 def setup_age_hours(setup, now=None):
     raw = setup.get("box_created_at") or setup.get("zone_created_at") or setup.get("setup_time") or setup.get("hour_candle")
     if not raw:
@@ -968,6 +1003,12 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             )
             if not setup or not setup.get("eligible"):
                 return None
+            # Backfill cross-candle values for setups created before those report
+            # fields existed; recover only from the exact stored closed-candle timestamp.
+            if setup.get("rsi_cross") and not setup.get("rsi_cross_price"):
+                setup.update(cross_snapshot_from_indicators(
+                    d, setup.get("side"), setup.get("rsi_cross")
+                ))
             # Hard gate at the source: the candidate must pass using the exact
             # latest CLOSED 1h RSI values, not a stored setup snapshot.
             live_rsi = indicator_line_snapshot(d)
