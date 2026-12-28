@@ -5,7 +5,7 @@ from telegram_listener import split_telegram_text
 
 class TelegramTextSplitTests(unittest.TestCase):
     def test_long_report_is_split_under_telegram_limit_without_losing_text(self):
-        text = "\\n".join(f"candidate-{i}: " + ("detail " * 90) for i in range(10))
+        text = "\n".join(f"candidate-{i}: " + ("detail " * 90) for i in range(10))
         chunks = split_telegram_text(text)
         self.assertGreater(len(chunks), 1)
         self.assertTrue(all(len(chunk) <= 3800 for chunk in chunks))
