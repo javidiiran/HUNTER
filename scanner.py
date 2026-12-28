@@ -370,13 +370,16 @@ def load_candidates():
 
 
 def report_menu_keyboard(symbols=None):
-    """All controls are inline and attached to the latest bot message, never a persistent chat menu."""
-    symbols = symbols or []
+    """NEXUS-style inline controls: each asset opens its saved details and chart on demand."""
+    symbols = list(dict.fromkeys(str(s) for s in (symbols or []) if str(s).startswith("PF_")))
     rows = []
     for i in range(0, len(symbols), 2):
-        rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
+        rows.append([
+            {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
+            for s in symbols[i:i+2]
+        ])
     rows.append([
-        {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+        {"text": "🏆 گزارش ده ارز", "callback_data": "report|top10"},
         {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"},
     ])
     rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
@@ -440,6 +443,42 @@ async def send_saved_signals(session, state):
         lines = [f"🗂 سیگنال‌های ذخیره‌شده | {start+1} تا {start+len(batch)} از {len(saved)}"]
         lines.extend(format_saved_signal(x, start+i+1) for i, x in enumerate(batch))
         await telegram(session, "\n\n".join(lines), report_menu_keyboard([x["symbol"] for x in batch if x.get("symbol")]))
+
+
+def format_candidate_detail(candidate, snapshot):
+    side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
+    low, high = candidate.get("zone_low"), candidate.get("zone_high")
+    zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "در مهلت اولیه ۳ساعته؛ بدون الزام باکس"
+    return (
+        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\\n"
+        f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\\n"
+        f"شیب LogReg یک‌ساعته: {float(candidate.get('rank_score', 0)):.5f}%\\n"
+        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('last_price', candidate.get('price', 0))):.8g}\\n"
+        f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\\n"
+        f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\\n"
+        f"تقاطع MACD: {candidate.get('macd_cross', '?')}\\n"
+        f"حریم NEXUS SMC: {zone}\\n"
+        f"اعتبار ستاپ تا: {candidate.get('zone_valid_until', 'نامشخص')}\\n"
+        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
+    )
+
+
+async def handle_asset_callback(session, state, symbol):
+    """NEXUS-style lazy detail action: read the saved top-10 row, then send its chart."""
+    if not symbol.startswith("PF_") or len(symbol) > 32:
+        await telegram(session, "⚠️ شناسه ارز معتبر نیست.")
+        return
+    snapshot = load_candidates()
+    candidates = snapshot.get("candidates", [])
+    candidate = next((item for item in candidates if item.get("symbol") == symbol), None)
+    if candidate is None:
+        await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
+        return
+    await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
+    try:
+        await send_chart(session, symbol, state)
+    except Exception as exc:
+        await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
 
 
 async def handle_report_callback(session, state, action):
@@ -628,7 +667,11 @@ async def process_telegram_callbacks(session, state):
                 ) as response:
                     response.raise_for_status()
                 action = str(callback.get("data") or "")
-                if action.startswith("chart|"):
+                if action.startswith("asset|"):
+                    symbol = action.split("|", 1)[1]
+                    await handle_asset_callback(session, state, symbol)
+                elif action.startswith("chart|"):
+                    # Backward compatibility for already-delivered chart buttons.
                     symbol = action.split("|", 1)[1]
                     if symbol.startswith("PF_"):
                         try:
