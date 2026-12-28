@@ -279,9 +279,11 @@ class CrossTests(unittest.TestCase):
             "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
+        d.loc[index[-2], "macd"] = 2.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
         self.assertEqual(result["side"], "SELL")
+        self.assertEqual(result["macd_cross"], index[-1].isoformat())
         self.assertLess(result["rank_score"], 1.0)
 
     def test_hourly_detection_rejects_sell_cross_below_midline(self):
@@ -375,10 +377,7 @@ class CrossTests(unittest.TestCase):
         d.loc[index[-1], "rsi"] = 40.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNotNone(result)
-        self.assertEqual(result["side"], "BUY")
-        self.assertEqual(result["macd_direction"], "BUY")
-        self.assertNotIn("macd_cross", result)
+        self.assertIsNone(result)
 
     def test_buy_macd_alignment_does_not_require_macd_below_zero(self):
         from unittest.mock import patch
@@ -393,8 +392,7 @@ class CrossTests(unittest.TestCase):
         d.loc[index[-1], "rsi"] = 40.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNotNone(result)
-        self.assertGreater(result["macd_value"], result["macd_signal"])
+        self.assertIsNone(result)
 
     def test_sell_macd_alignment_does_not_require_macd_above_zero(self):
         from unittest.mock import patch
@@ -409,8 +407,7 @@ class CrossTests(unittest.TestCase):
         d.loc[index[-1], "rsi"] = 60.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
-        self.assertIsNotNone(result)
-        self.assertGreater(result["macd_signal"], result["macd_value"])
+        self.assertIsNone(result)
 
     def test_hourly_detection_rejects_opposite_macd_line_alignment(self):
         from unittest.mock import patch
@@ -446,7 +443,7 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(migrated["identity"], "BUY:rsi-time")
         self.assertEqual(migrated["setup_time"], detected["setup_time"])
         self.assertEqual((migrated["zone_low"], migrated["zone_high"]), (99.0, 101.0))
-        self.assertNotIn("macd_cross", migrated)
+        self.assertEqual(migrated["macd_cross"], "macd-time")
 
     def test_asset_detail_uses_the_saved_top10_candidate(self):
         from scanner import format_candidate_detail
@@ -800,9 +797,9 @@ class StrictRsiAdmissionTests(unittest.TestCase):
         from unittest.mock import patch
         from scanner import save_candidates, load_candidates, format_candidate_report
         rows = [
-            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2},
+            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": True},
             {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
-            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2},
+            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2, "in_zone": True},
             {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
         ]
         with TemporaryDirectory() as directory:
@@ -898,12 +895,14 @@ class OscillatorAlignmentTests(unittest.TestCase):
         rows = [
             {"symbol": "PF_BUY_OK", "side": "BUY", "rsi_value": 60, "rsi_signal": 50,
              "macd_value": 1.0, "macd_signal": 0.5, "rank_score": 1.0,
+             "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": True,
              "distance_from_24h_extreme_pct": 0.5},
             {"symbol": "PF_BUY_BAD_MACD", "side": "BUY", "rsi_value": 60, "rsi_signal": 50,
              "macd_value": 0.4, "macd_signal": 0.5, "rank_score": 1.0,
              "distance_from_24h_extreme_pct": 0.5},
             {"symbol": "PF_SELL_OK", "side": "SELL", "rsi_value": 40, "rsi_signal": 50,
              "macd_value": -1.0, "macd_signal": -0.5, "rank_score": 1.0,
+             "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": 0.1, "macd_cross_signal": 0.2, "in_zone": True,
              "distance_from_24h_extreme_pct": 0.5},
             {"symbol": "PF_SELL_BAD_MACD", "side": "SELL", "rsi_value": 40, "rsi_signal": 50,
              "macd_value": -0.4, "macd_signal": -0.5, "rank_score": 1.0,
