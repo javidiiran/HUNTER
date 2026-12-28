@@ -1,5 +1,8 @@
 {
   "active_setups": {},
   "__top10_signature__": "",
-  "telegram_offset": 625018813
+  "telegram_offset": 625018813,
+  "saved_signals": [],
+  "saved_signals_cleared_at": null,
+  "sent_signal_keys": []
 }
