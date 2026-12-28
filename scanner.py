@@ -1677,7 +1677,7 @@ def archive_signal(state, entry, key, btc_context=None):
     return True
 
 
-def format_saved_signal(x, n):
+def format_saved_signal(x, n, btc_fallback=None):
     side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
     zone_text = (
         f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
@@ -1689,7 +1689,7 @@ def format_saved_signal(x, n):
         technical_rating_dot(ratings.get(tf))
         for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
     )
-    btc_text = format_btc_signal_context(x.get("btc_context") or {})
+    btc_text = format_btc_signal_context(x.get("btc_context") or btc_fallback or {})
     return (f"{n}. {side} | {x.get('symbol', '?')} | {x.get('created_at_tehran', '?')} تهران\n"
             f"{rating_text} | ورود: {float(x.get('price', 0)):.8g} | SL: {float(x.get('stop_loss', 0)):.8g} | "
             f"TP 24h: {float(x.get('tp_24h', 0)):.8g}\n"
@@ -1705,22 +1705,30 @@ def format_saved_signal(x, n):
 
 async def send_saved_signals(session, state):
     saved = state.get("saved_signals", [])
-    current = load_candidates().get("candidates", [])
+    snapshot = load_candidates()
+    current = snapshot.get("candidates", [])
     current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
-    saved_symbols = [
-        item.get("symbol") for item in saved
-        if isinstance(item, dict) and item.get("symbol")
-    ]
-    keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + saved_symbols)))
+    btc_fallback = snapshot.get("btc_context") or {}
     if not saved:
-        delivered = await telegram(session, "🗂 هنوز سیگنالی ذخیره نشده است.", keyboard)
+        delivered = await telegram(
+            session, "🗂 هنوز سیگنالی ذخیره نشده است.",
+            report_menu_keyboard(current_symbols),
+        )
         if not delivered:
             raise RuntimeError("Saved-signal empty report was not delivered")
         return
     for start in range(0, len(saved), 3):
         batch = saved[start:start+3]
+        batch_symbols = [
+            item.get("symbol") for item in batch
+            if isinstance(item, dict) and item.get("symbol")
+        ]
+        keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + batch_symbols)))
         lines = [f"🗂 سیگنال‌های ذخیره‌شده | {start+1} تا {start+len(batch)} از {len(saved)}"]
-        lines.extend(format_saved_signal(x, start+i+1) for i, x in enumerate(batch))
+        lines.extend(
+            format_saved_signal(item, start+i+1, btc_fallback)
+            for i, item in enumerate(batch)
+        )
         delivered = await telegram(session, "\n\n".join(lines), keyboard)
         if not delivered:
             raise RuntimeError(f"Saved-signal report batch {start//3 + 1} was not delivered")
@@ -1771,7 +1779,7 @@ async def handle_asset_callback(session, state, symbol):
         if archived is None:
             await telegram(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
         else:
-            await telegram(session, format_saved_signal(archived, 1), report_menu_keyboard([symbol]))
+            await telegram(session, format_saved_signal(archived, 1, snapshot.get("btc_context") or {}), report_menu_keyboard([symbol]))
     try:
         await send_chart(session, symbol, state)
     except Exception as exc:
