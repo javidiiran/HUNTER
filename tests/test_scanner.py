@@ -596,7 +596,8 @@ class CrossTests(unittest.TestCase):
         invalid_sell.loc[index[11], "open"] = 13.0
         self.assertIsNone(build_price_zone(invalid_sell, "SELL"))
 
-    def test_15m_trigger_does_not_require_a_new_rsi_cross(self):        from unittest.mock import patch
+    def test_15m_trigger_does_not_require_a_new_rsi_cross(self):
+        from unittest.mock import patch
         from scanner import trigger_15m
         index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
         d = pd.DataFrame({
