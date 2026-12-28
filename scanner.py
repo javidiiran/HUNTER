@@ -1833,8 +1833,14 @@ def format_candidate_detail(candidate, snapshot):
     low, high = candidate.get("zone_low"), candidate.get("zone_high")
     zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "باکس حمایت/مقاومت در دسترس نیست"
     live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
+    ratings = candidate.get("technical_ratings_all") or {}
+    rating_text = " ".join(
+        f"{tf} {technical_rating_dot(ratings.get(tf))}"
+        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+    )
     return (
         f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
+        f"Technical Rating: {rating_text}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
         f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
         f"امتیاز نزدیکی به {'کف' if candidate.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
@@ -1846,6 +1852,7 @@ def format_candidate_detail(candidate, snapshot):
         f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(candidate.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(candidate.get('rsi_cross_lr_mid'), 8)} ({candidate.get('rsi_cross_axis_position', 'نامشخص')})\n"
         f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
+        f"تقاطع MACD 1h: {elapsed_duration(candidate.get('macd_cross'))} قبل؛ محل تقاطع {candidate.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(candidate.get('macd_cross_value'), 6)} / Signal {_display_number(candidate.get('macd_cross_signal'), 6)})\n"
         f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
         f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
