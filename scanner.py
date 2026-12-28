@@ -98,6 +98,8 @@ def indicators(frame):
         first_position = int(np.flatnonzero(valid_macd)[0])
         macd_signal_values[first_position:first_position + len(signal_values)] = signal_values
     macd_sig = pd.Series(macd_signal_values, index=c.index, dtype=float)
+    macd_hist = macd - macd_sig
+    macd_hist_slope = macd_hist.diff()
     ema20 = c.ewm(span=20, adjust=False).mean()
     ema9 = c.ewm(span=9, adjust=False).mean()
     ema21 = c.ewm(span=21, adjust=False).mean()
@@ -113,6 +115,8 @@ def indicators(frame):
         "rsi_sig": rsi_sig,
         "macd": macd,
         "macd_sig": macd_sig,
+        "macd_hist": macd_hist,
+        "macd_hist_slope": macd_hist_slope,
         "ema20": ema20,
         "ema9": ema9,
         "ema21": ema21,
@@ -161,6 +165,7 @@ def indicator_line_snapshot(frame):
     result = {
         "rsi_value": None, "rsi_signal": None, "rsi_relation": "نامشخص",
         "macd_value": None, "macd_signal": None, "macd_relation": "نامشخص",
+        "macd_hist": None, "macd_hist_previous": None, "macd_hist_slope": None,
     }
     if frame is None or frame.empty:
         return result
@@ -179,6 +184,15 @@ def indicator_line_snapshot(frame):
         result[f"{prefix}_relation"] = (
             f"{prefix.upper()} {_relative_position(value, signal)} Signal"
         )
+    if "macd_hist" in frame and len(frame) >= 2:
+        try:
+            current_hist = float(frame["macd_hist"].iloc[-1])
+            previous_hist = float(frame["macd_hist"].iloc[-2])
+            hist_slope = current_hist - previous_hist
+            if np.isfinite(current_hist) and np.isfinite(previous_hist):
+                result.update({"macd_hist": current_hist, "macd_hist_previous": previous_hist, "macd_hist_slope": hist_slope})
+        except (TypeError, ValueError):
+            pass
     return result
 
 
@@ -214,7 +228,8 @@ def hourly_filter_diagnostic(d, technical_rating=None):
         "side": None, "slope": None,
         "rsi_position": "unknown", "rsi_cross": "unknown",
         "macd_position": "unknown", "rsi_value": None, "rsi_signal": None,
-        "macd_value": None, "macd_signal": None, "rsi_cross_time": None,
+        "macd_value": None, "macd_signal": None, "macd_hist": None,
+        "macd_hist_previous": None, "macd_hist_slope": None, "rsi_cross_time": None,
         "technical_rating_1h": None, "technical_rating_status": "unknown", "technical_rating_position": "unknown",
     }
     if d is None or d.empty:
@@ -250,10 +265,15 @@ def hourly_filter_diagnostic(d, technical_rating=None):
         row.get("rsi"), row.get("rsi_sig"),
         (lambda a, b: a > b) if side == "BUY" else (lambda a, b: a < b),
     )
-    result["macd_position"] = pair_status(
-        row.get("macd"), row.get("macd_sig"),
-        (lambda a, b: a > b) if side == "BUY" else (lambda a, b: a < b),
-    )
+    try:
+        hist_now = float(d["macd_hist"].iloc[-1])
+        hist_previous = float(d["macd_hist"].iloc[-2])
+        hist_slope = hist_now - hist_previous
+        if np.isfinite(hist_now) and np.isfinite(hist_previous) and hist_slope != 0:
+            result["macd_position"] = "aligned" if (hist_slope > 0 if side == "BUY" else hist_slope < 0) else "opposed"
+            result.update({"macd_hist": hist_now, "macd_hist_previous": hist_previous, "macd_hist_slope": hist_slope})
+    except (KeyError, IndexError, TypeError, ValueError):
+        pass
     for key, col in (("rsi_value", "rsi"), ("rsi_signal", "rsi_sig"),
                      ("macd_value", "macd"), ("macd_signal", "macd_sig")):
         try:
@@ -407,6 +427,9 @@ def detect_hourly(frame, calculated=None):
         "rsi_cross_axis_position": "زیر محور میانی" if cross_close < cross_mid else "بالای محور میانی" if cross_close > cross_mid else "روی محور میانی",
         "macd_value": macd_value,
         "macd_signal": macd_signal,
+        "macd_hist": float(d.macd_hist.iloc[last]),
+        "macd_hist_previous": float(d.macd_hist.iloc[last - 1]),
+        "macd_hist_slope": float(d.macd_hist_slope.iloc[last]),
         "macd_direction": side,
         "hour_candle": d.index[last].isoformat(),
         "setup_time": rsi_cross_time,
@@ -465,7 +488,7 @@ def setup_age_hours(setup, now=None):
     return max(0.0, (now.tz_convert("UTC") - stamp).total_seconds() / 3600.0)
 
 
-def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, macd_value=None, macd_signal=None, now=None, require_rsi=False, require_macd=False):
+def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, macd_value=None, macd_signal=None, macd_hist_slope=None, now=None, require_rsi=False, require_macd=False):
     """Keep each RSI-confirmed 10-candle level visible for 34h; allow touch-trigger entries for 24h."""
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
@@ -534,22 +557,19 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["rsi_value"] = rsi_value
         old["rsi_signal"] = rsi_signal
         old["rsi_position"] = "RSI بالاتر از Signal" if side == "BUY" else "RSI پایین‌تر از Signal"
-    if require_macd or macd_value is not None or macd_signal is not None:
+    if require_macd or macd_hist_slope is not None:
         try:
-            macd_value, macd_signal = float(macd_value), float(macd_signal)
+            macd_hist_slope = float(macd_hist_slope)
         except (TypeError, ValueError):
             return None
-        if not (np.isfinite(macd_value) and np.isfinite(macd_signal)):
+        if not np.isfinite(macd_hist_slope) or macd_hist_slope == 0:
             return None
-        macd_aligned = (
-            macd_value > macd_signal if side == "BUY"
-            else macd_value < macd_signal if side == "SELL" else False
-        )
+        macd_aligned = macd_hist_slope > 0 if side == "BUY" else macd_hist_slope < 0 if side == "SELL" else False
         if not macd_aligned:
             setups.pop(symbol, None)
             return None
-        old["macd_value"], old["macd_signal"] = macd_value, macd_signal
-        old["macd_relation"] = "MACD بالاتر از Signal" if macd_value > macd_signal else "MACD پایین‌تر از Signal"
+        old["macd_hist_slope"] = macd_hist_slope
+        old["macd_relation"] = "شیب نوک میله‌های هیستوگرام مثبت" if macd_hist_slope > 0 else "شیب نوک میله‌های هیستوگرام منفی"
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
@@ -690,15 +710,15 @@ def rsi_position_matches_side(item):
 
 
 def macd_position_matches_side(item):
-    """Fail closed unless the latest closed 1h MACD lines agree with BUY/SELL."""
+    """Fail closed unless the last two closed 1h MACD histogram tips slope with BUY/SELL."""
     try:
-        value, signal = float(item["macd_value"]), float(item["macd_signal"])
+        slope = float(item["macd_hist_slope"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(value) and np.isfinite(signal)):
+    if not np.isfinite(slope) or slope == 0:
         return False
-    return value > signal if side == "BUY" else value < signal if side == "SELL" else False
+    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
 
 
 def rsi_cross_axis_matches_side(item):
@@ -733,15 +753,15 @@ def candidate_report_eligible(item):
 
 def macd_position_description(item):
     try:
-        value, signal = float(item["macd_value"]), float(item["macd_signal"])
+        slope = float(item["macd_hist_slope"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
-        return "موقعیت MACD نامشخص"
-    if not (np.isfinite(value) and np.isfinite(signal)):
-        return "موقعیت MACD نامشخص"
-    relation = "MACD بالاتر از Signal" if value > signal else "MACD پایین‌تر از Signal" if value < signal else "MACD برابر Signal"
-    aligned = value > signal if side == "BUY" else value < signal if side == "SELL" else None
-    return relation if aligned is None else f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
+        return "شیب هیستوگرام MACD نامشخص"
+    if not np.isfinite(slope) or slope == 0:
+        return "شیب هیستوگرام MACD نامشخص یا صفر"
+    aligned = slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else None
+    direction = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"
+    return f"شیب نوک میله‌های هیستوگرام {direction} ({'همسو' if aligned else 'خلاف جهت'} {side})" if aligned is not None else direction
 
 
 def rsi_position_description(item):
@@ -1098,7 +1118,7 @@ def format_candidate_report(snapshot):
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
             f"RSI/Signal لحظه تقاطع: {_display_number(x.get('rsi_cross_rsi'), 2)} / {_display_number(x.get('rsi_cross_signal'), 2)}\n"
-            f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
+            f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(x.get('macd_hist_slope'), 6)}؛ {macd_position_description(x)}\n"
             f"Technical Rating ALL: " + " | ".join(
                 f"{tf}={((x.get('technical_ratings_all') or {}).get(tf) or 'نامشخص')}"
                 for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
@@ -1182,7 +1202,7 @@ def format_candidate_detail(candidate, snapshot):
         f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(candidate.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(candidate.get('rsi_cross_lr_mid'), 8)} ({candidate.get('rsi_cross_axis_position', 'نامشخص')})\n"
         f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
-        f"موقعیت MACD 1h: MACD {_display_number(candidate.get('macd_value'), 6)} در برابر Signal {_display_number(candidate.get('macd_signal'), 6)}؛ {macd_position_description(candidate)}\n"
+        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
         f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
@@ -1270,6 +1290,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 rsi_signal=float(d.rsi_sig.iloc[-1]) if pd.notna(d.rsi_sig.iloc[-1]) else None,
                 macd_value=float(d.macd.iloc[-1]) if pd.notna(d.macd.iloc[-1]) else None,
                 macd_signal=float(d.macd_sig.iloc[-1]) if pd.notna(d.macd_sig.iloc[-1]) else None,
+                macd_hist_slope=float(d.macd_hist_slope.iloc[-1]) if pd.notna(d.macd_hist_slope.iloc[-1]) else None,
                 require_rsi=True, require_macd=False,
             )
             if not setup or not setup.get("eligible"):
@@ -1640,7 +1661,7 @@ async def main():
                     f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
                     f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
                     f"تقاطع RSI 1h: قیمت کندل تقاطع {entry['rsi_cross_price']:.8g} | محور همان کندل {entry['rsi_cross_lr_mid']:.8g} | {entry['rsi_cross_axis_position']}\n"
-                    f"موقعیت MACD 1h: MACD {entry['macd_value']:.6g} در برابر Signal {entry['macd_signal']:.6g}؛ {macd_position_description(entry)}\n"
+                    f"موقعیت MACD 1h: شیب هیستوگرام {entry.get('macd_hist_slope', float('nan')):+.6g}؛ {macd_position_description(entry)}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 10m: {entry['trigger_10m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
