@@ -770,5 +770,50 @@ class CrossTests(unittest.TestCase):
 
 
 
+
+class OscillatorReportTests(unittest.TestCase):
+    def test_indicator_snapshot_reports_rsi_and_macd_relative_to_signal_and_zero(self):
+        from scanner import indicator_line_snapshot
+        frame = pd.DataFrame([{
+            "rsi": 61.25, "rsi_sig": 54.5,
+            "macd": -0.125, "macd_sig": -0.25,
+        }])
+        result = indicator_line_snapshot(frame)
+        self.assertEqual(result["rsi_relation"], "RSI بالاتر Signal")
+        self.assertEqual(result["macd_relation"], "MACD بالاتر Signal")
+        self.assertEqual(result["macd_zero_position"], "MACD پایین صفر | MACD Signal پایین صفر")
+        self.assertEqual(result["rsi_value"], 61.25)
+        self.assertEqual(result["macd_signal"], -0.25)
+
+    def test_indicator_snapshot_handles_equal_and_missing_lines(self):
+        from scanner import indicator_line_snapshot
+        equal = indicator_line_snapshot(pd.DataFrame([{
+            "rsi": 50, "rsi_sig": 50, "macd": 0, "macd_sig": 0,
+        }]))
+        self.assertEqual(equal["rsi_relation"], "RSI برابر Signal")
+        self.assertEqual(equal["macd_zero_position"], "MACD روی صفر | MACD Signal روی صفر")
+        missing = indicator_line_snapshot(pd.DataFrame([{"rsi": 50}]))
+        self.assertEqual(missing["macd_relation"], "نامشخص")
+
+    def test_final_and_saved_signal_reports_include_both_indicator_line_positions(self):
+        from scanner import format_saved_signal
+        saved = {
+            "symbol": "PF_TEST", "side": "SELL", "created_at_tehran": "12:00",
+            "price": 100, "stop_loss": 105, "tp_24h": 90,
+            "stop_distance_pct": 5, "leverage": 6, "risk_reward": 2,
+            "zone_low": 101, "zone_high": 103, "rank_score": 0.8,
+            "rsi_value": 42.5, "rsi_signal": 48.0,
+            "rsi_relation": "RSI پایین‌تر Signal",
+            "macd_value": 0.15, "macd_signal": 0.2,
+            "macd_relation": "MACD پایین‌تر Signal",
+            "macd_zero_position": "MACD بالای صفر | MACD Signal بالای صفر",
+            "trigger_15m": "t15", "trigger_5m": "t5",
+        }
+        report = format_saved_signal(saved, 1)
+        self.assertIn("RSI 42.50", report)
+        self.assertIn("RSI پایین‌تر Signal", report)
+        self.assertIn("MACD 0.150000", report)
+        self.assertIn("MACD بالای صفر", report)
+
 if __name__ == "__main__":
     unittest.main()
