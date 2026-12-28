@@ -6,6 +6,11 @@ on:
     paths:
       - 'scanner.py'
       - 'telegram_listener.py'
+      - 'charts.py'
+      - 'smc_breakout.py'
+      - 'technical_ratings.py'
+      - 'fatigue_guard.py'
+      - 'requirements.txt'
       - '.github/workflows/telegram-listener.yml'
   workflow_dispatch:
 
