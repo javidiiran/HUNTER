@@ -782,26 +782,7 @@ async def main():
             ))
             candidates = rank_candidates(hourly, TOP_N)
             save_candidates(candidates)
-            signature = "|".join(f"{c['symbol']}:{c['side']}" for c in candidates)
-            if state.get("__top10_signature__") != signature:
-                if candidates:
-                    lines = ["🏆 فهرست ۱۰ ارز برتر آماده پایش (رتبه‌بندی بر اساس شیب LogReg):"]
-                    for n, c in enumerate(candidates, 1):
-                        arrow = "🟢 BUY" if c["side"] == "BUY" else "🔴 SELL"
-                        zone_text = (
-                            f"{c['zone_low']:.8g} تا {c['zone_high']:.8g}"
-                            if c.get("zone_low") is not None and c.get("zone_high") is not None
-                            else "در مهلت اولیه ۳ساعته، بدون محدودیت باکس"
-                        )
-                        lines.append(
-                            f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}% | حریم SMC: {zone_text}"
-                        )
-                    list_sent = await telegram(session, "\n".join(lines), report_menu_keyboard([x["symbol"] for x in candidates]))
-                else:
-                    list_sent = await telegram(session, "فهرست ده ارز برتر فعلاً خالی است؛ هیچ ارز واجد شرایط یک‌ساعته نیست.", report_menu_keyboard())
-                if list_sent:
-                    state["__top10_signature__"] = signature
-
+            # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
             entries = await asyncio.gather(*(check_entry(session, sem, c) for c in candidates))
             for entry in entries:
                 if not entry:
