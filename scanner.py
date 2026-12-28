@@ -299,7 +299,6 @@ def hourly_filter_diagnostic(d, technical_rating=None):
         ):
             result["rsi_cross"] = "not_formed"    return result
 
-
 def find_rsi_transition(d, side):
     """Return the qualifying RSI/Signal transition index in the latest four closed candles."""
     if d is None or len(d) < 4 or side not in ("BUY", "SELL"):
@@ -553,7 +552,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     # Missing/non-finite oscillator data is a temporary data-quality gap, not
     # evidence that a valid setup has reversed. Preserve the setup, but keep it
     # out of this scan's candidate list until fresh values are available.
-    if require_rsi:
+    if require_rsi or rsi_value is not None or rsi_signal is not None:
         try:
             rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
         except (TypeError, ValueError):
@@ -570,7 +569,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["rsi_value"] = rsi_value
         old["rsi_signal"] = rsi_signal
         old["rsi_position"] = "RSI بالاتر از Signal" if side == "BUY" else "RSI پایین‌تر از Signal"
-    if require_macd:
+    if require_macd or macd_hist_slope is not None:
         try:
             macd_hist_slope = float(macd_hist_slope)
             macd_value = float(macd_value)
@@ -597,8 +596,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         old["macd_relation"] = (
             "مومنتوم هیستوگرام موقتاً خلاف جهت" if histogram_opposed
             else "شیب نوک میله‌های هیستوگرام مثبت" if macd_hist_slope > 0            else "شیب نوک میله‌های هیستوگرام منفی" if macd_hist_slope < 0
-            else "شیب هیستوگرام خنثی"
-        )
+            else "شیب هیستوگرام خنثی"        )
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
@@ -873,6 +871,14 @@ def candidate_report_eligible(item):
         return False
     if item.get("side") not in ("BUY", "SELL"):
         return False
+    # Legacy snapshots have no immutable RSI-cross candle fields; keep their
+    # previous strict live-oscillator validation during migration.
+    discovery_fields = (
+        "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
+        "rsi_cross_signal", "logreg_slope_pct", "zone_low", "zone_high",
+    )
+    if any(item.get(field) is None for field in discovery_fields):
+        return oscillator_positions_match_side(item)
     try:
         slope = float(item.get("logreg_slope_pct"))
         low, high = float(item.get("zone_low")), float(item.get("zone_high"))
@@ -897,8 +903,7 @@ def macd_position_description(item):
     if not np.isfinite(slope) or slope == 0:
         return "شیب هیستوگرام MACD نامشخص یا صفر"
     aligned = slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else None
-    direction = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"
-    return f"شیب نوک میله‌های هیستوگرام {direction} ({'همسو' if aligned else 'خلاف جهت'} {side})" if aligned is not None else direction
+    direction = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"    return f"شیب نوک میله‌های هیستوگرام {direction} ({'همسو' if aligned else 'خلاف جهت'} {side})" if aligned is not None else direction
 
 
 def rsi_position_description(item):
@@ -1197,8 +1202,7 @@ def merge_persisted_state(local, remote):
         ]
     else:
         signals = list(remote.get("saved_signals", [])) + list(local.get("saved_signals", []))
-        if clear_at:
-            signals = [
+        if clear_at:            signals = [
                 item for item in signals
                 if item.get("created_at_utc") and item["created_at_utc"] > clear_at
             ]
@@ -1497,8 +1501,7 @@ def format_candidate_detail(candidate, snapshot):
         f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
         f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
-        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
-        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
+        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
     )
 
 
@@ -1798,7 +1801,6 @@ async def check_entry(session, sem, candidate, market_prices=None):
         except Exception as exc:
             logging.warning("Entry trigger %s: %s", symbol, exc)
             return None
-
 
 
 def chart_keyboard(symbols):
