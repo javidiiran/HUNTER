@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from charts import render_chart
 
 import aiohttp
 import numpy as np
@@ -108,6 +109,7 @@ def detect_hourly(frame):
             "hour_candle": d.index[last].isoformat(),
             "price": float(d.close.iloc[last]),
             "lr_mid": float(d.lr_mid.iloc[last]),
+            "lr_slope_log": float(np.log1p(slope / 100.0)),
         }
     if slope < 0 and sell_rsi is not None and sell_macd is not None:
         return {
@@ -213,14 +215,17 @@ async def candles(session, symbol, timeframe, count):
     return df.dropna(subset=["close"])
 
 
-async def telegram(session, message):
+async def telegram(session, message, reply_markup=None):
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat = os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat:
         logging.warning("Telegram secrets are not configured; message not delivered.")
         return False
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    async with session.post(url, json={"chat_id": chat, "text": message}, timeout=20) as response:
+    payload = {"chat_id": chat, "text": message}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    async with session.post(url, json=payload, timeout=20) as response:
         response.raise_for_status()
         return bool((await response.json()).get("ok"))
 
@@ -259,28 +264,104 @@ async def check_entry(session, sem, candidate):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
-            frame15, frame5 = await asyncio.gather(
+            frame1, frame15, frame5 = await asyncio.gather(
+                candles(session, symbol, "1h", LOOKBACK + 35),
                 candles(session, symbol, "15m", 100),
                 candles(session, symbol, "5m", 100),
             )
             now = pd.Timestamp.now(tz="UTC")
+            frame1 = closed_candles(frame1, 60 * 60, now)
             frame15 = closed_candles(frame15, 15 * 60, now)
             frame5 = closed_candles(frame5, 5 * 60, now)
             t15 = trigger_15m(frame15, side)
             if not t15:
                 return None
             t5 = trigger_5m(frame5, side)
-            if not t5:
+            if not t5 or frame1 is None or len(frame1) < 10:
                 return None
+            entry = float(frame5.close.iloc[-1])
+            last10 = frame1.iloc[-10:]
+            stop = float(last10.low.min()) if side == "BUY" else float(last10.high.max())
+            risk_distance = (entry - stop) if side == "BUY" else (stop - entry)
+            if risk_distance <= 0 or entry <= 0:
+                logging.info("%s: invalid stop geometry; no signal", symbol)
+                return None
+            risk_fraction = risk_distance / entry
+            leverage = 0.30 / risk_fraction
+            tp = float(candidate["lr_mid"]) * float(np.exp(candidate["lr_slope_log"] * 24))
+            if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
+                logging.info("%s: 24h LogReg projection is not a profitable directional target", symbol)
+                return None
+            reward_distance = (tp - entry) if side == "BUY" else (entry - tp)
+            rr = reward_distance / risk_distance
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
-                "rank_score": candidate["rank_score"], "price": float(frame5.close.iloc[-1]),
+                "rank_score": candidate["rank_score"], "price": entry,
                 "lr_mid": candidate["lr_mid"], "trigger_15m": t15, "trigger_5m": t5,
+                "stop_loss": stop, "tp_24h": tp, "leverage": leverage,
+                "stop_distance_pct": risk_fraction * 100.0, "margin_loss_pct": 30.0,
+                "risk_reward": rr, "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
             }
         except Exception as exc:
             logging.warning("Entry trigger %s: %s", symbol, exc)
             return None
 
+
+
+def chart_keyboard(symbols):
+    rows = []
+    for i in range(0, len(symbols), 2):
+        rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
+    return {"inline_keyboard": rows}
+
+
+async def send_chart(session, symbol):
+    h1, m30, m15, btc = await asyncio.gather(
+        candles(session, symbol, "1h", 480), candles(session, symbol, "30m", 480),
+        candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480))
+    now = pd.Timestamp.now(tz="UTC")
+    def rows(frame, seconds):
+        frame = closed_candles(frame, seconds, now)
+        if frame is None: return []
+        data = frame.reset_index()
+        data["time"] = data["time"].astype("int64") // 10**6
+        return data.to_dict("records")
+    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600))
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    form = aiohttp.FormData()
+    form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
+    form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
+    async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
+                            timeout=aiohttp.ClientTimeout(total=90)) as response:
+        response.raise_for_status()
+        result = await response.json()
+        if not result.get("ok"): raise RuntimeError(f"Telegram sendPhoto failed: {result}")
+
+
+async def process_telegram_callbacks(session, state):
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), str(os.getenv("TELEGRAM_CHAT_ID", ""))
+    if not token or not chat: return
+    try:
+        data = await get_json(session, f"https://api.telegram.org/bot{token}/getUpdates",
+                              {"offset": int(state.get("telegram_offset",0)), "timeout": 0,
+                               "allowed_updates": '["callback_query"]'})
+        for update in sorted(data.get("result",[]), key=lambda x:x.get("update_id",0)):
+            state["telegram_offset"] = int(update["update_id"])+1
+            callback=update.get("callback_query") or {}; message=callback.get("message") or {}
+            if str((message.get("chat") or {}).get("id","")) != chat: continue
+            async with session.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                                    json={"callback_query_id":callback.get("id"),
+                                          "text":"در حال آماده‌سازی تصویر ارز..."},timeout=20) as response:
+                response.raise_for_status()
+            action=str(callback.get("data") or "")
+            if action.startswith("chart|"):
+                symbol=action.split("|",1)[1]
+                if symbol.startswith("PF_"):
+                    try: await send_chart(session,symbol)
+                    except Exception as exc:
+                        await telegram(session,f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
+    except Exception as exc:
+        logging.warning("Telegram callback polling failed: %s",exc)
 
 def tehran_now():
     return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
@@ -309,7 +390,7 @@ async def main():
                     for n, c in enumerate(candidates, 1):
                         arrow = "🟢 BUY" if c["side"] == "BUY" else "🔴 SELL"
                         lines.append(f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}%")
-                    list_sent = await telegram(session, "\n".join(lines))
+                    list_sent = await telegram(session, "\n".join(lines), chart_keyboard([x["symbol"] for x in candidates]))
                 else:
                     list_sent = await telegram(session, "فهرست ده ارز برتر فعلاً خالی است؛ هیچ ارز واجد شرایط یک‌ساعته نیست.")
                 if list_sent:
@@ -324,19 +405,25 @@ async def main():
                     continue
                 label = "🟢 BUY" if entry["side"] == "BUY" else "🔴 SELL"
                 message = (
-                    f"{label} | {entry['symbol']}\n"
-                    f"قیمت ورود: {entry['price']:.8g}\n"
-                    f"شیب LogReg یک‌ساعته: {entry['rank_score']:.5f}%\n"
-                    f"محور میانی LogReg: {entry['lr_mid']:.8g}\n"
-                    f"تریگر 15m: {entry['trigger_15m']}\n"
-                    f"تریگر 5m: {entry['trigger_5m']}\n"
-                    f"زمان تهران: {tehran_now()}\n"
-                    "تأیید: ستاپ 1h + تریگر 15m + شکست 5m با حجم"
+                    f"{label} | {entry['symbol']}\\n"
+                    f"قیمت ورود: {entry['price']:.8g}\\n"
+                    f"حد ضرر: {entry['stop_loss']:.8g}\\n"
+                    f"فاصله استاپ: {entry['stop_distance_pct']:.3f}%\\n"
+                    f"اهرم محاسباتی: {entry['leverage']:.2f}x (زیان مارجین در استاپ ≈ 30%)\\n"
+                    f"حد سود تخمینی 24h: {entry['tp_24h']:.8g}\\n"
+                    f"نسبت سود به زیان: 1:{entry['risk_reward']:.2f}\\n"
+                    f"شیب LogReg یک‌ساعته: {entry['rank_score']:.5f}%\\n"
+                    f"محور میانی LogReg: {entry['lr_mid']:.8g}\\n"
+                    f"تریگر 15m: {entry['trigger_15m']}\\n"
+                    f"تریگر 5m: {entry['trigger_5m']}\\n"
+                    f"زمان تهران: {tehran_now()}\\n"
+                    "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است."
                 )
                 logging.info(message.replace("\n", " | "))
-                delivered = await telegram(session, message)
+                delivered = await telegram(session, message, chart_keyboard([entry['symbol']]))
                 if delivered:
                     state[entry["symbol"]] = key
+            await process_telegram_callbacks(session, state)
             save_state(state)
             remaining = deadline - time.monotonic()
             if remaining > 0:
