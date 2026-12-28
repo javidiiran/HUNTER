@@ -314,7 +314,9 @@ class CrossTests(unittest.TestCase):
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
-        d.loc[index[-1], "macd"] = -1.0
+        # No MACD/Signal cross; MACD also remains below Signal. The rising
+        # line between the final two histogram tips alone must pass the filter.
+        d.loc[index[-1], "macd"] = -2.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
         self.assertEqual(result["side"], "BUY")
@@ -327,11 +329,11 @@ class CrossTests(unittest.TestCase):
         d = pd.DataFrame({
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
-            "macd": [1.0] * 400, "macd_sig": [1.5] * 400,
+            "macd": [2.0] * 400, "macd_sig": [1.5] * 400,
             "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],            "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
-        d.loc[index[-2], "macd"] = 2.0
+        # No MACD/Signal cross and the lines remain opposite the SELL direction.
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
         self.assertEqual(result["side"], "SELL")
