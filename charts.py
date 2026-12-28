@@ -143,7 +143,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
 
     # regression channel behind candles
     pts_u=[];pts_m=[];pts_l=[];pts_iu=[];pts_il=[]
-    channel_start=max(0,len(visible)-100)
+    channel_start=max(0,len(visible)-1-100)
     for i,(u,m,l,iu,il) in enumerate(zip(upper,middle,lower,inner_upper,inner_lower)):
         xx=int(x0+(channel_start+i+.5)*step)
         pts_u.append((xx,py(u)));pts_m.append((xx,py(m)));pts_l.append((xx,py(l)))
