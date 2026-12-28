@@ -604,6 +604,7 @@ class CrossTests(unittest.TestCase):
         d = pd.DataFrame({
             "rsi": [60.0] * 50, "rsi_sig": [50.0] * 50,
             "macd": [2.0] * 50, "macd_sig": [1.0] * 50,
+            "macd_hist": [1.0] * 50,
             "close": [102.0] * 50, "ema20": [100.0] * 50,
         }, index=index)
         with patch("scanner.indicators", return_value=d):
