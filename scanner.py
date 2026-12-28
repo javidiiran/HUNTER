@@ -175,8 +175,6 @@ def detect_hourly(frame):
     rsi_cross = rsi_crosses[-1]
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
-    if not zone:
-        return None
     return {
         "side": side, "rank_score": abs(slope),
         "rsi_cross": rsi_cross_time,
