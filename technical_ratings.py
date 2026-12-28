@@ -151,11 +151,9 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
                     value is not None for value in best[:len(TV_INTERVAL_COLUMNS)]
                 ):
                     break
-                if candidate != ticker and values:
-                    output[symbol]["ticker"] = candidate
             except Exception as exc:
                 LOG.warning("TradingView Recommend.All retry failed for %s: %s", candidate, exc)
-        return symbol, best or None
+        return symbol, best or None, selected_ticker
 
     retry_symbols: list[tuple[str, str]] = []
     for symbol, ticker in requested.items():
