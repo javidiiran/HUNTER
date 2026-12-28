@@ -31,6 +31,46 @@ class CrossTests(unittest.TestCase):
         ]
         self.assertEqual([x["symbol"] for x in rank_candidates(rows)], ["PF_B"])
 
+    def test_rank_mixes_buy_and_sell_by_absolute_directional_slope(self):
+        rows = [
+            {"symbol": "PF_BUY", "side": "BUY", "rank_score": 0.8},
+            {"symbol": "PF_SELL", "side": "SELL", "rank_score": 1.2},
+        ]
+        self.assertEqual(
+            [x["symbol"] for x in rank_candidates(rows)],
+            ["PF_SELL", "PF_BUY"],
+        )
+
+    def test_active_zone_survives_temporary_exit_and_allows_reentry(self):
+        from scanner import update_active_setups
+        state = {}
+        setup = {
+            "side": "BUY", "rank_score": 1.0,
+            "rsi_cross": "rsi-time", "macd_cross": "macd-time",
+            "zone_low": 99.0, "zone_high": 101.0, "zone_atr": 1.0,
+        }
+        first = update_active_setups(state, setup, "PF_TEST", 100.0, 1.0)
+        self.assertTrue(first["in_zone"])
+        outside = update_active_setups(state, None, "PF_TEST", 102.0, 1.0)
+        self.assertFalse(outside["in_zone"])
+        returned = update_active_setups(state, None, "PF_TEST", 100.5, 1.0)
+        self.assertTrue(returned["in_zone"])
+        self.assertEqual(returned["zone_low"], 99.0)
+        self.assertEqual(returned["zone_high"], 101.0)
+
+    def test_active_zone_invalidates_after_decisive_break_or_slope_flip(self):
+        from scanner import update_active_setups
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:r:m",
+            "zone_low": 99.0, "zone_high": 101.0, "zone_atr": 1.0,
+        }}}
+        self.assertIsNone(update_active_setups(state, None, "PF_TEST", 97.9, 1.0))
+        state["active_setups"]["PF_TEST"] = {
+            "side": "BUY", "identity": "BUY:r:m",
+            "zone_low": 99.0, "zone_high": 101.0, "zone_atr": 1.0,
+        }
+        self.assertIsNone(update_active_setups(state, None, "PF_TEST", 100.0, -0.1))
+
     def test_buy_plan_uses_lowest_of_last_ten_and_30pct_margin_loss(self):
         from scanner import calculate_trade_plan
         candles = [{"low": 95.0, "high": 105.0} for _ in range(10)]
