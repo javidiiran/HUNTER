@@ -889,7 +889,7 @@ def macd_position_matches_side(item):
     """Require discovery MACD line order and histogram-tip slope to agree with BUY/SELL."""
     side = item.get("side")
     try:
-        slope = float(item.get("macd_setup_hist_slope", item["macd_hist_slope"]))
+        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")) )
     except (KeyError, TypeError, ValueError):
         return False
     if not np.isfinite(slope) or slope == 0:
@@ -994,8 +994,8 @@ def macd_position_description(item):
         else False
     )
     return (
-        f"{line_text}؛ شیب هیستوگرام {histogram_text} "
-        f"({'تأیید اولیه همسو' if aligned else 'تأیید اولیه خلاف جهت'} {side})"
+        f"{line_text}؛ شیب نوک میله‌های هیستوگرام {histogram_text} "
+        f"({'همسو' if aligned else 'خلاف جهت'} {side})"
     )
 
 
