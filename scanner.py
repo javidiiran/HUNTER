@@ -146,8 +146,11 @@ async def main():
                          f"کندل یک‌ساعته: {candle_time}\\nکشف: {stamp}\\n"
                          "شرایط: LogReg + RSI cross + MACD cross")
                 logging.info(message.replace("\\n"," | "))
-                await telegram(session,message)
-                state[symbol]=key
+                delivered=await telegram(session,message)
+                if delivered:
+                    state[symbol]=key
+                else:
+                    logging.warning("%s signal remains unacknowledged and will be retried",symbol)
             save_state(state)
             remaining=deadline-time.monotonic()
             if remaining>0: await asyncio.sleep(min(POLL_SECONDS,remaining))
