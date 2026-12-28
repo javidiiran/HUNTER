@@ -1560,7 +1560,7 @@ class CompactTopTenReportTests(unittest.TestCase):
         self.assertIn("🟢 BUY PF_ETHUSD", report)
         self.assertIn("امتیاز میانگین: 82.4/100", report)
         self.assertIn("خستگی 1h: 24/100", report)
-        self.assertIn("5m 🟢 | 15m 🔴 | 30m ⚪ | 1h ⚪ | 4h 🟢 | 1d 🔴", report)
+        self.assertIn("5m 🟢 | 15m 🔴 | 30m ⚪ | 1h ⚫ | 4h 🟢 | 1d 🔴", report)
         self.assertIn("وضعیت بیت‌کوین | 1h", report)
         self.assertIn("شیب محور میانی LogReg", report)
         self.assertIn("تریگر 15m: ✓ | تریگر 5m: ✗", report)
@@ -1572,7 +1572,7 @@ class CompactTopTenReportTests(unittest.TestCase):
     def test_neutral_or_missing_rating_is_gray(self):
         from scanner import technical_rating_dot
         self.assertEqual(technical_rating_dot("NEUTRAL"), "⚪")
-        self.assertEqual(technical_rating_dot(None), "⚪")
+        self.assertEqual(technical_rating_dot(None), "⚫")
         self.assertEqual(technical_rating_dot("BULLISH"), "🟢")
         self.assertEqual(technical_rating_dot("BEARISH"), "🔴")
 
