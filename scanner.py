@@ -1065,7 +1065,7 @@ def candidate_report_eligible(item):
 def macd_position_description(item):
     side = item.get("side")
     try:
-        slope = float(item.get("macd_setup_hist_slope", item["macd_hist_slope"]))
+        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
     except (KeyError, TypeError, ValueError):
         return "تأیید MACD نامشخص"
     value = item.get("macd_setup_value", item.get("macd_value"))
@@ -1709,6 +1709,7 @@ def format_signal_message(entry, btc_context=None, now=None):
         f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
         f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
         f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
+        f'تقاطع MACD 1h: {elapsed_duration(entry.get("macd_cross"), now)} قبل؛ محل تقاطع {entry.get("macd_cross_zero_position", "نامشخص")} (MACD { _display_number(entry.get("macd_cross_value"), 6)} / Signal {_display_number(entry.get("macd_cross_signal"), 6)})\n'
         f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
         f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
         f'زمان تهران: {tehran_now()}\n'
@@ -1789,6 +1790,7 @@ def format_saved_signal(x, n, btc_fallback=None):
             f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
+            f"تقاطع MACD 1h: {elapsed_duration(x.get('macd_cross'))} قبل؛ محل تقاطع {x.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(x.get('macd_cross_value'), 6)} / Signal {_display_number(x.get('macd_cross_signal'), 6)})\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
             f"خستگی جهت‌دار 1h: {x.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {x.get('hourly_fatigue_status', 'نامشخص')}\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}\n"
@@ -2150,6 +2152,10 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 "macd_setup_value": candidate.get("macd_setup_value", candidate.get("macd_value")),
                 "macd_setup_signal": candidate.get("macd_setup_signal", candidate.get("macd_signal")),
                 "macd_setup_hist_slope": candidate.get("macd_setup_hist_slope", candidate.get("macd_hist_slope")),
+                "macd_cross": candidate.get("macd_cross"),
+                "macd_cross_value": candidate.get("macd_cross_value"),
+                "macd_cross_signal": candidate.get("macd_cross_signal"),
+                "macd_cross_zero_position": candidate.get("macd_cross_zero_position"),
                 "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
                 "rsi_cross": candidate.get("rsi_cross"),
                 "rsi_cross_price": candidate.get("rsi_cross_price"),
