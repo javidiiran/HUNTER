@@ -1799,9 +1799,9 @@ def _saved_first_touch(signal):
     if isinstance(value, dict):
         value = value.get("type") or value.get("result") or value.get("status")
     normalized = str(value or "").strip().upper()
-    if normalized in ("SL", "STOP", "STOP_LOSS", "STOPLOSS", "LOSS"):
+    if normalized in ("SL", "STOP", "STOP_LOSS", "STOPLOSS", "LOSS") or "🟥 SL" in normalized or normalized.startswith("SL "):
         return "🟥 SL (حد ضرر زودتر لمس شد)"
-    if normalized in ("TP", "TAKE_PROFIT", "TAKEPROFIT", "PROFIT", "TARGET"):
+    if normalized in ("TP", "TAKE_PROFIT", "TAKEPROFIT", "PROFIT", "TARGET") or "🟩 TP" in normalized or normalized.startswith("TP "):
         return "🟩 TP (حد سود زودتر لمس شد)"
     return "⏳ هنوز هیچ‌کدام لمس نشده"
 
