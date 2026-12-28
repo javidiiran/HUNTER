@@ -499,7 +499,7 @@ class CrossTests(unittest.TestCase):
             "stop_loss": 95.0, "tp_24h": 112.0,
             "stop_distance_pct": 5.0, "leverage": 6.0,
             "risk_reward": 2.4, "zone_low": 99.0, "zone_high": 101.0,
-            "rank_score": 0.8, "trigger_15m": "t15", "trigger_5m": "t5",
+            "rank_score": 0.8, "trigger_15m": "t15", "trigger_10m": "t5",
         }
         self.assertTrue(archive_signal(state, signal, "unique-key"))
         self.assertFalse(archive_signal(state, signal, "unique-key"))
@@ -881,7 +881,7 @@ class OscillatorReportTests(unittest.TestCase):
             "rsi_relation": "RSI پایین‌تر Signal",
             "macd_value": 0.15, "macd_signal": 0.2,
             "macd_relation": "MACD پایین‌تر Signal",
-            "trigger_15m": "t15", "trigger_5m": "t5",
+            "trigger_15m": "t15", "trigger_10m": "t5",
         }
         report = format_saved_signal(saved, 1)
         self.assertIn("RSI 42.50", report)
