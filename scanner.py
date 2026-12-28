@@ -1380,7 +1380,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار {side_label}\n'
+        f'{side_emoji} سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
