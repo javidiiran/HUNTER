@@ -233,6 +233,33 @@ class CrossTests(unittest.TestCase):
         self.assertEqual((again["zone_low"], again["zone_high"]), (98.0, 99.0))
 
 
+    def test_fixed_box_stays_in_memory_through_logreg_reversal_until_34h_expiry(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:fixed", "setup_time": "2026-01-01T08:00:00Z",
+            "box_created_at": "2026-01-01T08:00:00Z",
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        blocked = update_active_setups(state, None, "PF_TEST", 110.0, -0.1, now=now)
+        self.assertIsNone(blocked)
+        self.assertIn("PF_TEST", state["active_setups"])
+        self.assertEqual(
+            (state["active_setups"]["PF_TEST"]["zone_low"],
+             state["active_setups"]["PF_TEST"]["zone_high"]),
+            (99.0, 101.0),
+        )
+        self.assertFalse(state["active_setups"]["PF_TEST"]["directional_setup_active"])
+
+        returned = update_active_setups(
+            state, None, "PF_TEST", 100.0, 0.1,
+            now=now + pd.Timedelta(hours=1),
+        )
+        self.assertIsNotNone(returned)
+        self.assertTrue(returned["directional_setup_active"])
+        self.assertTrue(returned["in_zone"])
+        self.assertEqual((returned["zone_low"], returned["zone_high"]), (99.0, 101.0))
+
     def test_active_box_survives_temporary_exit_and_allows_reentry(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
