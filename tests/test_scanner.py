@@ -1556,7 +1556,7 @@ class SmartEntryTriggerTests(unittest.TestCase):
         self.assertFalse(histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "SELL")[0])
         self.assertFalse(histogram_tip_shape([-0.4, -0.1, -0.2, -0.5], "BUY")[0])
 
-    def test_15m_macd_signal_alignment_cannot_bypass_histogram_shape(self):
+    def test_15m_requires_a_real_histogram_valley_not_monotonic_alignment(self):
         from scanner import trigger_15m
         from unittest.mock import patch
         index = pd.date_range("2026-01-01T00:00:00Z", periods=50, freq="15min")
