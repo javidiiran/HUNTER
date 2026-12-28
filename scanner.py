@@ -1264,7 +1264,7 @@ def report_menu_keyboard(symbols=None):
             for s in symbols[i:i+2]
         ])
     rows.append([
-        {"text": "🏆 گزارش ده ارز", "callback_data": "report|top10"},
+        {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
     ])
     rows.append([{"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}])
@@ -1396,11 +1396,11 @@ def format_signal_message(entry, btc_context=None, now=None):
         f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
         f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
         f'زمان تهران: {tehran_now()}\n'
+        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
         f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
         f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
         f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
         f'وضعیت بیت‌کوین 1h: RSI {btc.get("btc_rsi_direction", "نامشخص")} | مدت از آخرین تقاطع RSI: {elapsed_duration(btc.get("btc_rsi_cross_time"), now)} | شش دایره Technical Rating (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
-        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.'
     )
 
 def signal_already_sent(state, symbol, key):
