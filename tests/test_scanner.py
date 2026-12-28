@@ -332,7 +332,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [40.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.4],
+            "macd_hist": [-0.5] * 399 + [-0.4], "macd_hist_slope": [0.0] * 399 + [0.1],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 30.0
@@ -416,6 +416,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.4], "macd_hist_slope": [0.0] * 399 + [0.1],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
@@ -433,6 +434,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
             "macd": [-1.0] * 400, "macd_sig": [-0.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
             "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
