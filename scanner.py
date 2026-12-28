@@ -1404,10 +1404,17 @@ async def check_entry(session, sem, candidate):
             frame10 = aggregate_10m_candles(frame5, now)
             if frame1 is None or len(frame1) < 10:
                 return None
-            latest_lr = indicators(frame1).dropna(
-                subset=["lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig"]
-            )
+            # Preserve the actual latest CLOSED candle. Dropping NaN rows here
+            # would silently backfill RSI/MACD confirmation from an older candle.
+            latest_lr = indicators(frame1)
             if latest_lr.empty:
+                return None
+            latest_row = latest_lr.iloc[-1]
+            required_latest = ("lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig")
+            if any(
+                col not in latest_row or not np.isfinite(float(latest_row[col]))
+                for col in required_latest
+            ):
                 return None
             # Recheck the original 1h RSI crossover candle against its own LogReg
             # midline. BUY must have crossed below it; SELL must have crossed above it.
