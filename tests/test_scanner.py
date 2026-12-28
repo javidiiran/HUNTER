@@ -397,7 +397,9 @@ class CrossTests(unittest.TestCase):
         d.loc[index[-1], "rsi"] = 40.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["side"], "BUY")
+        self.assertGreater(result["macd_value"], result["macd_signal"])
 
     def test_buy_macd_alignment_does_not_require_macd_below_zero(self):
         from unittest.mock import patch
@@ -412,7 +414,9 @@ class CrossTests(unittest.TestCase):
         d.loc[index[-1], "rsi"] = 40.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["side"], "BUY")
+        self.assertGreater(result["macd_value"], result["macd_signal"])
 
     def test_sell_macd_alignment_does_not_require_macd_above_zero(self):
         from unittest.mock import patch
@@ -427,7 +431,9 @@ class CrossTests(unittest.TestCase):
         d.loc[index[-1], "rsi"] = 60.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
-        self.assertIsNone(result)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["side"], "SELL")
+        self.assertLess(result["macd_value"], result["macd_signal"])
 
     def test_hourly_detection_rejects_opposite_macd_line_alignment(self):
         from unittest.mock import patch
@@ -449,7 +455,7 @@ class CrossTests(unittest.TestCase):
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
             "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "identity": "BUY:rsi-time:macd-time",
-            "rsi_cross": "rsi-time", "macd_cross": "macd-time",
+            "rsi_cross": "rsi-time",
             "setup_time": "2026-01-01T10:00:00+00:00",
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
@@ -463,7 +469,8 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(migrated["identity"], "BUY:rsi-time")
         self.assertEqual(migrated["setup_time"], detected["setup_time"])
         self.assertEqual((migrated["zone_low"], migrated["zone_high"]), (99.0, 101.0))
-        self.assertEqual(migrated["macd_cross"], "macd-time")
+        self.assertEqual(migrated["macd_value"], -1.0)
+        self.assertEqual(migrated["macd_signal"], -1.5)
 
     def test_asset_detail_uses_the_saved_top10_candidate(self):
         from scanner import format_candidate_detail
