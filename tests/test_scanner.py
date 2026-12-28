@@ -1574,6 +1574,86 @@ class CompactTopTenReportTests(unittest.TestCase):
         self.assertEqual(technical_rating_dot("BEARISH"), "🔴")
 
 
+class TopTenReserveTests(unittest.TestCase):
+    def _candidate(self, symbol, rank=1, setup_time="2026-12-28T08:00:00+00:00"):
+        return {
+            "symbol": symbol, "side": "BUY", "setup_time": setup_time,
+            "rank": rank, "average_score": 90.0 - rank,
+        }
+
+    def test_only_a_rank_displaced_former_top10_member_enters_reserve(self):
+        from scanner import update_top10_reserve
+        state = {"top10_members": [{
+            "symbol": "PF_OLD", "side": "BUY",
+            "setup_time": "2026-12-28T08:00:00+00:00",
+            "last_top10_at": "2026-12-28T09:00:00+00:00",
+        }]}
+        ranked = [self._candidate("PF_NEW", 1), self._candidate("PF_OLD", 11)]
+        reserve = update_top10_reserve(
+            state, ranked, [ranked[0]], now="2026-12-28T10:00:00Z"
+        )
+        self.assertEqual([x["symbol"] for x in reserve], ["PF_OLD"])
+        self.assertEqual(reserve[0]["last_top10_at"], "2026-12-28T09:00:00+00:00")
+        self.assertEqual(reserve[0]["displaced_at"], "2026-12-28T10:00:00+00:00")
+
+    def test_hard_invalidated_or_ineligible_setup_is_removed(self):
+        from scanner import update_top10_reserve
+        old = self._candidate("PF_OLD", 11)
+        old.update({"last_top10_at": "2026-12-28T09:00:00+00:00",
+                    "displaced_at": "2026-12-28T09:30:00+00:00"})
+        state = {"top10_members": [], "top10_reserve": [old]}
+        reserve = update_top10_reserve(
+            state, [self._candidate("PF_OTHER", 1)],
+            [self._candidate("PF_OTHER", 1)], now="2026-12-28T10:00:00Z"
+        )
+        self.assertEqual(reserve, [])
+
+    def test_return_to_top10_promotes_and_deduplicates_reserve_member(self):
+        from scanner import update_top10_reserve
+        old = self._candidate("PF_OLD", 11)
+        old.update({"last_top10_at": "2026-12-28T09:00:00+00:00",
+                    "displaced_at": "2026-12-28T09:30:00+00:00"})
+        state = {"top10_members": [], "top10_reserve": [old]}
+        promoted = self._candidate("PF_OLD", 1)
+        reserve = update_top10_reserve(
+            state, [promoted], [promoted], now="2026-12-28T10:00:00Z"
+        )
+        self.assertEqual(reserve, [])
+        self.assertEqual([x["symbol"] for x in state["top10_members"]], ["PF_OLD"])
+
+    def test_reserve_is_capped_at_ten_and_newest_displacement_wins(self):
+        from scanner import update_top10_reserve
+        previous = []
+        ranked = [self._candidate("PF_MAIN", 1)]
+        for i in range(12):
+            symbol = f"PF_OLD{i:02d}"
+            previous.append({
+                "symbol": symbol, "side": "BUY",
+                "setup_time": "2026-12-28T08:00:00+00:00",
+                "last_top10_at": f"2026-12-28T{str(i % 10).zfill(2)}:00:00+00:00",
+            })
+            ranked.append(self._candidate(symbol, i + 11))
+        state = {"top10_members": previous}
+        reserve = update_top10_reserve(
+            state, ranked, [ranked[0]], now="2026-12-28T12:00:00Z"
+        )
+        self.assertEqual(len(reserve), 10)
+        self.assertEqual(reserve[0]["symbol"], "PF_OLD11")
+        self.assertNotIn("PF_OLD00", [x["symbol"] for x in reserve])
+
+    def test_changed_setup_identity_does_not_inherit_old_reserve_slot(self):
+        from scanner import update_top10_reserve
+        old = self._candidate("PF_OLD", 11, "2026-12-28T07:00:00+00:00")
+        old["displaced_at"] = "2026-12-28T09:30:00+00:00"
+        state = {"top10_members": [], "top10_reserve": [old]}
+        new_setup = self._candidate("PF_OLD", 11, "2026-12-28T10:00:00+00:00")
+        reserve = update_top10_reserve(
+            state, [new_setup], [self._candidate("PF_MAIN", 1)],
+            now="2026-12-28T11:00:00Z"
+        )
+        self.assertEqual(reserve, [])
+
+
 class TopTenPersistencePolicyTests(unittest.TestCase):
     def test_rsi_cross_age_is_measured_from_cross_not_box_creation(self):
         from scanner import setup_timestamp_age_hours
