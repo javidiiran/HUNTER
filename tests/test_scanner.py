@@ -351,5 +351,43 @@ class CrossTests(unittest.TestCase):
         self.assertFalse(signal_already_sent(state, "PF_TEST", key + ":new"))
 
 
+    def test_persisted_state_merge_respects_clear_and_keeps_new_signals(self):
+        from scanner import merge_persisted_state
+        clear_at = "2026-01-01T11:00:00+00:00"
+        local = {
+            "saved_signals_cleared_at": "2026-01-01T10:00:00+00:00",
+            "saved_signals": [
+                {"signal_key": "old", "created_at_utc": "2026-01-01T09:00:00+00:00"},
+                {"signal_key": "new", "created_at_utc": "2026-01-01T11:30:00+00:00"},
+            ],
+            "sent_signal_keys": ["old", "new"],
+        }
+        remote = {
+            "saved_signals_cleared_at": clear_at,
+            "saved_signals": [
+                {"signal_key": "remote-new", "created_at_utc": "2026-01-01T11:15:00+00:00"}
+            ],
+            "sent_signal_keys": ["old"],
+            "telegram_offset": 50,
+        }
+        merged = merge_persisted_state(local, remote)
+        self.assertEqual(
+            {x["signal_key"] for x in merged["saved_signals"]},
+            {"new", "remote-new"},
+        )
+        self.assertEqual(set(merged["sent_signal_keys"]), {"old", "new"})
+        self.assertEqual(merged["telegram_offset"], 50)
+        self.assertEqual(merged["saved_signals_cleared_at"], clear_at)
+
+    def test_signal_archive_records_immutable_dedup_key(self):
+        from scanner import archive_signal, signal_already_sent
+        state = {}
+        signal = {"symbol": "PF_TEST", "side": "BUY"}
+        self.assertTrue(archive_signal(state, signal, "key-1"))
+        self.assertIn("key-1", state["sent_signal_keys"])
+        self.assertTrue(state["saved_signals"][0].get("created_at_utc"))
+        self.assertTrue(signal_already_sent(state, "PF_TEST", "key-1"))
+
+
 if __name__ == "__main__":
     unittest.main()
