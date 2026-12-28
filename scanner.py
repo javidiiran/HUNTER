@@ -1369,7 +1369,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             # Afterwards require a live box touch and both directional triggers
             # on closed 15m/5m candles before it can remain in the ranked universe.
             cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
-            if detected is None and cross_age >= 3.0:
+            if cross_age >= 3.0:
                 if not setup.get("in_zone"):
                     return None
                 try:
