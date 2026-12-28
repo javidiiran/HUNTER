@@ -60,12 +60,32 @@ async def read_repo_json(session, path, default):
         raise
 
 
+def merge_cleared_state(current, requested):
+    """Clear only the signal archive while preserving the newest scanner state."""
+    merged = {**requested, **current}
+    merged["saved_signals"] = []
+    merged["saved_signals_cleared_at"] = requested.get("saved_signals_cleared_at")
+    merged["sent_signal_keys"] = sorted(
+        set(current.get("sent_signal_keys", []))
+        | set(requested.get("sent_signal_keys", []))
+    )
+    return merged
+
+
 async def write_repo_json(session, path, value, message):
-    # Retry a contents-API SHA conflict so a concurrent scanner commit cannot lose this update.
+    # Re-read and merge on every retry: a concurrent scanner commit must not be overwritten.
     for attempt in range(4):
         current = await github_api(session, "GET", f"contents/{path}")
+        outgoing = value
+        if path == "state.json":
+            try:
+                current_raw = base64.b64decode(current.get("content", "")).decode("utf-8")
+                current_state = json.loads(current_raw) if current_raw else {}
+            except (ValueError, json.JSONDecodeError):
+                current_state = {}
+            outgoing = merge_cleared_state(current_state, value)
         encoded = base64.b64encode(
-            json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8")
+            json.dumps(outgoing, ensure_ascii=False, indent=2).encode("utf-8")
         ).decode("ascii")
         payload = {"message": message, "content": encoded, "sha": current["sha"], "branch": "main"}
         try:

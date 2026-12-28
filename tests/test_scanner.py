@@ -4,6 +4,29 @@ import pandas as pd
 from scanner import crossed_up, crossed_down, rank_candidates
 
 
+class ListenerStateMergeTests(unittest.TestCase):
+    def test_archive_clear_preserves_latest_scanner_state_and_dedup_keys(self):
+        from telegram_listener import merge_cleared_state
+        current = {
+            "active_setups": {"PF_NEW": {"side": "BUY"}},
+            "saved_signals": [{"signal_key": "new-signal"}],
+            "sent_signal_keys": ["old-key", "new-key"],
+            "telegram_offset": 75,
+        }
+        requested = {
+            "active_setups": {},
+            "saved_signals": [],
+            "saved_signals_cleared_at": "2026-12-28T10:00:00+00:00",
+            "sent_signal_keys": ["old-key"],
+        }
+        merged = merge_cleared_state(current, requested)
+        self.assertEqual(merged["active_setups"], current["active_setups"])
+        self.assertEqual(merged["saved_signals"], [])
+        self.assertEqual(merged["sent_signal_keys"], ["new-key", "old-key"])
+        self.assertEqual(merged["telegram_offset"], 75)
+        self.assertEqual(merged["saved_signals_cleared_at"], requested["saved_signals_cleared_at"])
+
+
 class SMCFreshBreakoutTests(unittest.TestCase):
     def test_only_latest_closed_candle_can_be_a_fresh_first_breakout(self):
         from smc_breakout import Candle, OrderBlock, first_post_creation_breakout
