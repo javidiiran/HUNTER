@@ -659,5 +659,39 @@ class CrossTests(unittest.TestCase):
         self.assertTrue(signal_already_sent(state, "PF_TEST", "key-1"))
 
 
+    def test_active_setup_removed_each_cycle_when_rsi_lines_reverse_or_touch(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        for side, rsi, signal in (("BUY", 49.0, 50.0), ("SELL", 51.0, 50.0),
+                                  ("BUY", 50.0, 50.0), ("SELL", 50.0, 50.0)):
+            state = {"active_setups": {"PF_TEST": {
+                "side": side, "identity": f"{side}:old",
+                "box_created_at": (now - pd.Timedelta(hours=1)).isoformat(),
+                "zone_low": 99.0, "zone_high": 101.0,
+            }}}
+            result = update_active_setups(
+                state, None, "PF_TEST", 100.0, 0.1 if side == "BUY" else -0.1,
+                rsi_value=rsi, rsi_signal=signal, now=now,
+            )
+            self.assertIsNone(result)
+            self.assertNotIn("PF_TEST", state["active_setups"])
+
+    def test_active_setup_kept_only_while_rsi_ordering_matches_side(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        for side, rsi, signal in (("BUY", 51.0, 50.0), ("SELL", 49.0, 50.0)):
+            state = {"active_setups": {"PF_TEST": {
+                "side": side, "identity": f"{side}:old",
+                "box_created_at": (now - pd.Timedelta(hours=1)).isoformat(),
+                "zone_low": 99.0, "zone_high": 101.0,
+            }}}
+            result = update_active_setups(
+                state, None, "PF_TEST", 100.0, 0.1 if side == "BUY" else -0.1,
+                rsi_value=rsi, rsi_signal=signal, now=now,
+            )
+            self.assertIsNotNone(result)
+            self.assertTrue(result["eligible"])
+
+
 if __name__ == "__main__":
     unittest.main()
