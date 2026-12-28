@@ -42,21 +42,61 @@ def indicators(frame):
     lr_mid = np.exp(intercept + slope * x[-1])
     lr_slope_pct = (np.exp(slope) - 1.0) * 100.0
 
-    delta = c.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1 / RSI_LENGTH, adjust=False, min_periods=RSI_LENGTH).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1 / RSI_LENGTH, adjust=False, min_periods=RSI_LENGTH).mean()
-    rs = gain / loss.replace(0, np.nan)
-    rsi = 100 - 100 / (1 + rs)
-    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
-    # A perfectly flat/no-movement history has no directional RSI evidence.
-    # Keep it NaN rather than fabricating a neutral 50 that can create a false filter pass.
-    rsi = rsi.mask((gain == 0) & (loss == 0), np.nan)
-    rsi_sig = rsi.rolling(RSI_SIGNAL_LENGTH).mean()
+    # Match NEXUS SMC Engine 1 exactly: Wilder SMMA seeded from the first
+    # gain/loss observation, RSI signal = SMA(9) of the RSI stream.
+    delta = c.diff().fillna(0.0)
+    gains = delta.clip(lower=0).to_numpy(dtype=float)
+    losses = (-delta.clip(upper=0)).to_numpy(dtype=float)
 
-    ema_fast = c.ewm(span=MACD_FAST, adjust=False).mean()
-    ema_slow = c.ewm(span=MACD_SLOW, adjust=False).mean()
-    macd = ema_fast - ema_slow
-    macd_sig = macd.ewm(span=MACD_SIGNAL, adjust=False).mean()
+    def smma_series(values, length):
+        out = np.full(len(values), np.nan, dtype=float)
+        if not len(values):
+            return out
+        out[0] = float(values[0])
+        for i in range(1, len(values)):
+            out[i] = (out[i - 1] * (length - 1) + float(values[i])) / length
+        return out
+
+    avg_gain = smma_series(gains, RSI_LENGTH)
+    avg_loss = smma_series(losses, RSI_LENGTH)
+    rsi_values = []
+    for gain_value, loss_value in zip(avg_gain, avg_loss):
+        if gain_value + loss_value == 0:
+            rsi_values.append(50.0)
+        elif loss_value == 0:
+            rsi_values.append(100.0)
+        else:
+            rsi_values.append(100.0 - 100.0 / (1.0 + gain_value / loss_value))
+    rsi = pd.Series(rsi_values, index=c.index, dtype=float)
+    rsi_sig = rsi.rolling(RSI_SIGNAL_LENGTH, min_periods=RSI_SIGNAL_LENGTH).mean()
+
+    # Match NEXUS SMC _macd(): SMA-seeded EMA(12/26), then SMA-seeded
+    # EMA(9) of the complete MACD line. Do not use pandas' different EWM seed.
+    def seeded_ema(values, length):
+        values = np.asarray(values, dtype=float)
+        out = np.full(len(values), np.nan, dtype=float)
+        if len(values) < length:
+            return out
+        alpha = 2.0 / (length + 1.0)
+        out[length - 1] = float(np.mean(values[:length]))
+        for i in range(length, len(values)):
+            out[i] = alpha * values[i] + (1.0 - alpha) * out[i - 1]
+        return out
+
+    close_values = c.to_numpy(dtype=float)
+    ema_fast = seeded_ema(close_values, MACD_FAST)
+    ema_slow = seeded_ema(close_values, MACD_SLOW)
+    macd_values = np.full(len(c), np.nan, dtype=float)
+    valid_macd = np.isfinite(ema_fast) & np.isfinite(ema_slow)
+    macd_values[valid_macd] = ema_fast[valid_macd] - ema_slow[valid_macd]
+    macd = pd.Series(macd_values, index=c.index, dtype=float)
+    valid_line = macd.dropna()
+    signal_values = seeded_ema(valid_line.to_numpy(dtype=float), MACD_SIGNAL)
+    macd_signal_values = np.full(len(c), np.nan, dtype=float)
+    if len(valid_line):
+        first_position = int(np.flatnonzero(valid_macd)[0])
+        macd_signal_values[first_position:first_position + len(signal_values)] = signal_values
+    macd_sig = pd.Series(macd_signal_values, index=c.index, dtype=float)
     ema20 = c.ewm(span=20, adjust=False).mean()
     ema9 = c.ewm(span=9, adjust=False).mean()
     ema21 = c.ewm(span=21, adjust=False).mean()
