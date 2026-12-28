@@ -341,7 +341,8 @@ def format_candidate_report(snapshot):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
         lines.append(f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
                      f"باکس: {float(x.get('zone_low', 0)):.8g} تا {float(x.get('zone_high', 0)):.8g}\n"
-                     f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}")
+                     f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
+                     f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}")
     if not candidates:
         lines.append("در آخرین چرخه هیچ ارزی داخل باکس معتبر نبوده است.")
     return "\n".join(lines)
@@ -531,7 +532,7 @@ async def process_telegram_callbacks(session, state):
             if str((message.get("chat") or {}).get("id","")) != chat: continue
             async with session.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
                                     json={"callback_query_id":callback.get("id"),
-                                          "text":"در حال آماده‌سازی تصویر ارز..."},timeout=20) as response:
+                                          "text":"درخواست دریافت شد."},timeout=20) as response:
                 response.raise_for_status()
             action=str(callback.get("data") or "")
             if action.startswith("chart|"):
