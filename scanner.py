@@ -1707,7 +1707,11 @@ async def send_saved_signals(session, state):
     saved = state.get("saved_signals", [])
     current = load_candidates().get("candidates", [])
     current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
-    keyboard = report_menu_keyboard(current_symbols)
+    saved_symbols = [
+        item.get("symbol") for item in saved
+        if isinstance(item, dict) and item.get("symbol")
+    ]
+    keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + saved_symbols)))
     if not saved:
         delivered = await telegram(session, "🗂 هنوز سیگنالی ذخیره نشده است.", keyboard)
         if not delivered:
@@ -1757,10 +1761,17 @@ async def handle_asset_callback(session, state, symbol):
     candidates = snapshot.get("candidates", [])
     candidate = next((item for item in candidates
                       if item.get("symbol") == symbol and candidate_report_eligible(item)), None)
-    if candidate is None:
-        await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
-        return
-    await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
+    if candidate is not None:
+        await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
+    else:
+        archived = next((
+            item for item in state.get("saved_signals", [])
+            if isinstance(item, dict) and item.get("symbol") == symbol
+        ), None)
+        if archived is None:
+            await telegram(session, f"⚠️ {symbol} نه در فهرست فعلی ده ارز است و نه در سوابق سیگنال ذخیره‌شده.")
+            return
+        await telegram(session, format_saved_signal(archived, 1), report_menu_keyboard([symbol]))
     try:
         await send_chart(session, symbol, state)
     except Exception as exc:
@@ -2256,7 +2267,11 @@ async def main():
                     continue
                 message = format_signal_message(entry, btc_hourly)
                 logging.info(message.replace("\n", " | "))
-                delivered = await telegram(session, message, report_menu_keyboard([x.get("symbol") for x in candidates if x.get("symbol")]))
+                signal_symbols = list(dict.fromkeys(
+                    [x.get("symbol") for x in candidates if x.get("symbol")]
+                    + [entry.get("symbol")]
+                ))
+                delivered = await telegram(session, message, report_menu_keyboard(signal_symbols))
                 if delivered:
                     archive_signal(state, entry, key, btc_hourly)
                     state[entry["symbol"]] = key
