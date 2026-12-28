@@ -1171,7 +1171,7 @@ def format_saved_signal(x, n):
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
-            f"خستگی جهت‌دار 1h: {x.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {x.get('hourly_fatigue_status', 'نامشخص')}\\n"
+            f"خستگی جهت‌دار 1h: {x.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {x.get('hourly_fatigue_status', 'نامشخص')}\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 10m: {x.get('trigger_10m', '?')}")
 
 
@@ -1691,7 +1691,7 @@ async def main():
                     f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
                     f"تقاطع RSI 1h: قیمت کندل تقاطع {entry['rsi_cross_price']:.8g} | محور همان کندل {entry['rsi_cross_lr_mid']:.8g} | {entry['rsi_cross_axis_position']}\n"
                     f"موقعیت MACD 1h: شیب هیستوگرام {entry.get('macd_hist_slope', float('nan')):+.6g}؛ {macd_position_description(entry)}\n"
-                    f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\\n"
+                    f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 10m: {entry['trigger_10m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
