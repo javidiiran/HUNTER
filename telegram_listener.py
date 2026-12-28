@@ -114,11 +114,33 @@ def split_telegram_text(text, limit=3800):
     return chunks or [""]
 
 
+async def latest_report_keyboard(session, extra_markup=None):
+    """Build every report menu from the current persisted top-10, never stale symbols."""
+    snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
+    symbols = [
+        item.get("symbol") for item in snapshot.get("candidates", [])
+        if isinstance(item, dict) and item.get("symbol")
+        and scanner.candidate_report_eligible(item)
+    ]
+    menu = scanner.report_menu_keyboard(symbols)
+    # Preserve confirmation controls (e.g. clear/cancel), then append the live menu.
+    if extra_markup and extra_markup.get("inline_keyboard"):
+        rows = extra_markup["inline_keyboard"]
+        is_report_menu = any(
+            str(button.get("callback_data", "")).startswith(("asset|", "report|top10"))
+            for row in rows for button in row
+        )
+        if not is_report_menu:
+            menu = {"inline_keyboard": rows + menu["inline_keyboard"]}
+    return menu
+
+
 async def send_text(session, text, markup=None):
     chunks = split_telegram_text(text)
     for index, chunk in enumerate(chunks):
-        # Keep the inline menu on the final part, after the complete report.
-        chunk_markup = (markup or scanner.report_menu_keyboard()) if index == len(chunks) - 1 else None
+        # Every report ends with the always-available report button and the
+        # individual buttons for the current top-10 only.
+        chunk_markup = await latest_report_keyboard(session, markup) if index == len(chunks) - 1 else None
         delivered = await scanner.telegram(session, chunk, chunk_markup)
         if not delivered:
             raise RuntimeError(
