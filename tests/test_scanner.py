@@ -1629,7 +1629,8 @@ class AutomaticSignalReportTests(unittest.TestCase):
         message = format_signal_message(self._entry(), btc, now="2026-12-28T12:00:00Z")
         self.assertIn("وضعیت بیت‌کوین 1h: نزولی | مدت از آخرین تقاطع RSI: 2 ساعت و 0 دقیقه", message)
         self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 ⚪ 🟢 🔴 🟢", message)
-        self.assertEqual(message.splitlines()[-1], "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.")
+        self.assertIn("اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.", message)
+        self.assertTrue(message.splitlines()[-1].startswith("وضعیت بیت‌کوین 1h:"))
 
     def test_latest_rsi_cross_uses_most_recent_closed_candle_transition(self):
         from scanner import latest_rsi_cross_time
