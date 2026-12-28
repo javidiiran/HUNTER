@@ -14,32 +14,63 @@ class CrossTests(unittest.TestCase):
     def test_no_false_up(self):
         self.assertFalse(crossed_up(pd.Series([30, 31]), pd.Series([25, 25]), 1))
 
-    def test_rank_by_directional_logreg_slope_and_limit_ten(self):
+    def test_rank_by_equal_weight_scores_and_limit_ten(self):
         rows = [
-            {"symbol": f"PF_{i}", "side": "BUY", "rank_score": float(i)}
+            {"symbol": f"PF_{i}", "side": "BUY", "rank_score": float(i + 1),
+             "distance_from_day_low_pct": float(15 - i)}
             for i in range(15)
         ]
         ranked = rank_candidates(rows, 10)
         self.assertEqual(len(ranked), 10)
-        self.assertEqual(ranked[0]["rank_score"], 14.0)
-        self.assertEqual(ranked[-1]["rank_score"], 5.0)
+        self.assertEqual(ranked[0]["symbol"], "PF_14")
+        self.assertEqual(ranked[-1]["symbol"], "PF_5")
+        self.assertAlmostEqual(ranked[0]["average_score"], 100.0)
+        self.assertAlmostEqual(ranked[0]["proximity_score"], 100.0)
+        self.assertAlmostEqual(ranked[0]["slope_score"], 100.0)
 
-    def test_rank_ignores_nonpositive_scores(self):
+    def test_rank_ignores_candidates_without_valid_day_low_distance(self):
         rows = [
-            {"symbol": "PF_A", "side": "BUY", "rank_score": 0.0},
-            {"symbol": "PF_B", "side": "SELL", "rank_score": 0.7},
+            {"symbol": "PF_A", "side": "BUY", "rank_score": 0.8},
+            {"symbol": "PF_B", "side": "SELL", "rank_score": 0.7,
+             "distance_from_day_low_pct": 1.0},
         ]
         self.assertEqual([x["symbol"] for x in rank_candidates(rows)], ["PF_B"])
 
-    def test_rank_mixes_buy_and_sell_by_absolute_directional_slope(self):
+    def test_rank_uses_equal_weight_for_proximity_and_slope(self):
         rows = [
-            {"symbol": "PF_BUY", "side": "BUY", "rank_score": 0.8},
-            {"symbol": "PF_SELL", "side": "SELL", "rank_score": 1.2},
+            {"symbol": "PF_A", "side": "BUY", "rank_score": 1.0, "distance_from_day_low_pct": 0.0},
+            {"symbol": "PF_B", "side": "SELL", "rank_score": 2.0, "distance_from_day_low_pct": 1.0},
+            {"symbol": "PF_C", "side": "BUY", "rank_score": 3.0, "distance_from_day_low_pct": 2.0},
+            {"symbol": "PF_D", "side": "SELL", "rank_score": 4.0, "distance_from_day_low_pct": 3.0},
         ]
-        self.assertEqual(
-            [x["symbol"] for x in rank_candidates(rows)],
-            ["PF_SELL", "PF_BUY"],
-        )
+        ranked = rank_candidates(rows)
+        by_symbol = {x["symbol"]: x for x in ranked}
+        for item in ranked:
+            self.assertAlmostEqual(item["average_score"], 50.0)
+        self.assertEqual(by_symbol["PF_A"]["proximity_score"], 100.0)
+        self.assertEqual(by_symbol["PF_A"]["slope_score"], 0.0)
+        self.assertEqual(by_symbol["PF_D"]["proximity_score"], 0.0)
+        self.assertEqual(by_symbol["PF_D"]["slope_score"], 100.0)
+
+    def test_lower_distance_to_24h_low_gets_higher_proximity_score(self):
+        from scanner import rank_candidates
+        rows = [
+            {"symbol": "PF_NEAR", "rank_score": 1.0, "distance_from_day_low_pct": 0.2},
+            {"symbol": "PF_FAR", "rank_score": 1.0, "distance_from_day_low_pct": 2.0},
+        ]
+        ranked = rank_candidates(rows)
+        scores = {x["symbol"]: x["proximity_score"] for x in ranked}
+        self.assertGreater(scores["PF_NEAR"], scores["PF_FAR"])
+
+    def test_higher_logreg_slope_gets_higher_slope_score(self):
+        from scanner import rank_candidates
+        rows = [
+            {"symbol": "PF_LOW", "rank_score": 0.2, "distance_from_day_low_pct": 1.0},
+            {"symbol": "PF_HIGH", "rank_score": 1.2, "distance_from_day_low_pct": 1.0},
+        ]
+        ranked = rank_candidates(rows)
+        scores = {x["symbol"]: x["slope_score"] for x in ranked}
+        self.assertGreater(scores["PF_HIGH"], scores["PF_LOW"])
 
     def test_entry_is_blocked_without_touching_the_fixed_box_even_in_first_hours(self):
         from scanner import update_active_setups, entry_zone_allowed
