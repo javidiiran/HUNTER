@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 BASE = "https://futures.kraken.com"
-LOOKBACK = int(os.getenv("LOGREG_LENGTH", "150"))
+LOOKBACK = int(os.getenv("LOGREG_LENGTH", "300"))
 RSI_LENGTH = int(os.getenv("RSI_LENGTH", "14"))
 RSI_SIGNAL_LENGTH = int(os.getenv("RSI_SIGNAL_LENGTH", "9"))
 MACD_FAST, MACD_SLOW, MACD_SIGNAL = 12, 26, 9
@@ -546,6 +546,18 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             ):
                 if field in detected:
                     old[field] = detected[field]
+            # If no structurally valid box existed at the first confirmation,
+            # accept the first valid box found for this same cross. Never move an
+            # already-established box or reset its lifetime on later scans.
+            if (
+                (old.get("zone_low") is None or old.get("zone_high") is None)
+                and detected.get("zone_low") is not None
+                and detected.get("zone_high") is not None
+            ):
+                for field in ("zone_low", "zone_high", "zone_level", "zone_source", "zone_created_at"):
+                    if field in detected:
+                        old[field] = detected[field]
+                old["box_created_at"] = detected.get("zone_created_at") or detected.get("setup_time")
         elif not old or old.get("identity") != identity:
             old = {**detected, "identity": identity, "created_at": tehran_now()}
             old["box_created_at"] = detected.get("zone_created_at") or detected.get("setup_time")
@@ -1174,9 +1186,22 @@ async def telegram(session, message, reply_markup=None):
 
 def load_state():
     try:
-        return json.loads(STATE.read_text())
+        state = json.loads(STATE.read_text())
+        if not isinstance(state, dict):
+            return {}
     except (OSError, ValueError):
         return {}
+    # Migrate historical delivered-signal identities to the original 1h setup
+    # timestamp. This keeps deduplication intact even after the archive is cleared.
+    stable_keys = set(state.get("sent_setup_keys", []))
+    for item in state.get("saved_signals", []):
+        if not isinstance(item, dict):
+            continue
+        stamp = item.get("setup_time") or item.get("rsi_cross")
+        if item.get("symbol") and item.get("side") and stamp:
+            stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
+    state["sent_setup_keys"] = sorted(stable_keys)
+    return state
 
 
 def save_state(state):
@@ -1244,6 +1269,13 @@ def merge_persisted_state(local, remote):
     merged["sent_signal_keys"] = sorted(
         set(remote.get("sent_signal_keys", [])) | set(local.get("sent_signal_keys", []))
     )
+    stable_keys = set(remote.get("sent_setup_keys", [])) | set(local.get("sent_setup_keys", []))
+    for item in merged.get("saved_signals", []):
+        if isinstance(item, dict):
+            stamp = item.get("setup_time") or item.get("rsi_cross")
+            if item.get("symbol") and item.get("side") and stamp:
+                stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
+    merged["sent_setup_keys"] = sorted(stable_keys)
     if remote.get("telegram_offset") is not None or local.get("telegram_offset") is not None:
         merged["telegram_offset"] = max(            int(remote.get("telegram_offset", 0) or 0),
             int(local.get("telegram_offset", 0) or 0),
@@ -1538,19 +1570,42 @@ def format_signal_message(entry, btc_context=None, now=None):
         f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
     )
 
-def signal_already_sent(state, symbol, key):
-    """Deduplicate against both the latest per-symbol key and the full archive."""
+def signal_already_sent(state, symbol, key, side=None, setup_time=None):
+    """Deduplicate by the original RSI-cross setup, not the changing scan candle."""
     if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
         return True
-    return any(item.get("signal_key") == key for item in state.get("saved_signals", []))
+    if setup_time and side:
+        stable_key = f"{symbol}:{side}:{setup_time}"
+        if stable_key in state.get("sent_setup_keys", []):
+            return True
+        if any(
+            isinstance(item, dict)
+            and item.get("symbol") == symbol
+            and item.get("side") == side
+            and (item.get("setup_time") or item.get("rsi_cross")) == setup_time
+            for item in state.get("saved_signals", [])
+        ):
+            return True
+    return any(
+        isinstance(item, dict) and item.get("signal_key") == key
+        for item in state.get("saved_signals", [])
+    )
 
 
-def archive_signal(state, entry, key):
-    """Store an immutable copy of the exact trade plan that was delivered."""
+def archive_signal(state, entry, key, btc_context=None):
+    """Store an immutable copy of the exact trade plan and BTC context delivered."""
     history = state.setdefault("saved_signals", [])
+    setup_time = entry.get("setup_time") or entry.get("rsi_cross")
+    stable_key = (
+        f"{entry.get('symbol')}:{entry.get('side')}:{setup_time}"
+        if entry.get("symbol") and entry.get("side") and setup_time else None
+    )
     if any(x.get("signal_key") == key for x in history):
         return False
+    if stable_key and stable_key in state.setdefault("sent_setup_keys", []):
+        return False
     saved = dict(entry)
+    saved["btc_context"] = dict(btc_context or {})
     saved["created_at_tehran"] = tehran_now()
     saved["created_at_utc"] = datetime.now(timezone.utc).isoformat()
     saved["signal_key"] = key
@@ -1558,6 +1613,10 @@ def archive_signal(state, entry, key):
     keys = state.setdefault("sent_signal_keys", [])
     if key not in keys:
         keys.append(key)
+    if stable_key:
+        stable_keys = state.setdefault("sent_setup_keys", [])
+        if stable_key not in stable_keys:
+            stable_keys.append(stable_key)
     return True
 
 
@@ -1568,8 +1627,14 @@ def format_saved_signal(x, n):
         if x.get("zone_low") is not None and x.get("zone_high") is not None
         else "باکس حمایت/مقاومت در دسترس نیست"
     )
+    ratings = x.get("technical_ratings_all") or {}
+    rating_text = " ".join(
+        technical_rating_dot(ratings.get(tf))
+        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+    )
+    btc_text = format_btc_signal_context(x.get("btc_context") or {})
     return (f"{n}. {side} | {x.get('symbol', '?')} | {x.get('created_at_tehran', '?')} تهران\n"
-            f"ورود: {float(x.get('price', 0)):.8g} | SL: {float(x.get('stop_loss', 0)):.8g} | "
+            f"{rating_text} | ورود: {float(x.get('price', 0)):.8g} | SL: {float(x.get('stop_loss', 0)):.8g} | "
             f"TP 24h: {float(x.get('tp_24h', 0)):.8g}\n"
             f"فاصله استاپ: {float(x.get('stop_distance_pct', 0)):.3f}% | اهرم: {float(x.get('leverage', 0)):.2f}x | "
             f"R/R: 1:{float(x.get('risk_reward', 0)):.2f}\n"
@@ -1577,7 +1642,8 @@ def format_saved_signal(x, n):
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
             f"خستگی جهت‌دار 1h: {x.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {x.get('hourly_fatigue_status', 'نامشخص')}\n"
-            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}")
+            f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 5m: {x.get('trigger_5m', '?')}\n"
+            f"{btc_text}")
 
 
 async def send_saved_signals(session, state):
@@ -1590,11 +1656,13 @@ async def send_saved_signals(session, state):
         if not delivered:
             raise RuntimeError("Saved-signal empty report was not delivered")
         return
-    for start in range(0, len(saved), 5):
-        batch = saved[start:start+5]
+    for start in range(0, len(saved), 3):
+        batch = saved[start:start+3]
         lines = [f"🗂 سیگنال‌های ذخیره‌شده | {start+1} تا {start+len(batch)} از {len(saved)}"]
         lines.extend(format_saved_signal(x, start+i+1) for i, x in enumerate(batch))
-        await telegram(session, "\n\n".join(lines), keyboard)
+        delivered = await telegram(session, "\n\n".join(lines), keyboard)
+        if not delivered:
+            raise RuntimeError(f"Saved-signal report batch {start//3 + 1} was not delivered")
 
 
 def format_candidate_detail(candidate, snapshot):
@@ -1617,7 +1685,9 @@ def format_candidate_detail(candidate, snapshot):
         f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
         f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
         f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
-        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
+        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
+        f"{format_btc_signal_context(snapshot.get('btc_context') or {})}\n"
+        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
     )
 
 
@@ -1629,7 +1699,7 @@ async def handle_asset_callback(session, state, symbol):
     snapshot = load_candidates()
     candidates = snapshot.get("candidates", [])
     candidate = next((item for item in candidates
-                      if item.get("symbol") == symbol and oscillator_positions_match_side(item)), None)
+                      if item.get("symbol") == symbol and candidate_report_eligible(item)), None)
     if candidate is None:
         await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
         return
@@ -2116,14 +2186,17 @@ async def main():
             for entry in entries:
                 if not entry:
                     continue
-                key = f"{entry['symbol']}:{entry['side']}:{entry['hour_candle']}"
-                if signal_already_sent(state, entry["symbol"], key):
+                setup_identity = entry.get("setup_time") or entry.get("rsi_cross") or entry["hour_candle"]
+                key = f"{entry['symbol']}:{entry['side']}:{setup_identity}"
+                if signal_already_sent(
+                    state, entry["symbol"], key, entry["side"], setup_identity
+                ):
                     continue
                 message = format_signal_message(entry, btc_hourly)
                 logging.info(message.replace("\n", " | "))
                 delivered = await telegram(session, message, report_menu_keyboard([x.get("symbol") for x in candidates if x.get("symbol")]))
                 if delivered:
-                    archive_signal(state, entry, key)
+                    archive_signal(state, entry, key, btc_hourly)
                     state[entry["symbol"]] = key
                     save_state(state)
                     try:
@@ -2136,20 +2209,7 @@ async def main():
                             last_state_publish = time.monotonic()
                     except Exception as exc:
                         logging.warning("Signal state publish failed: %s", exc)
-                    # Auto-send this signal's chart only after Telegram confirms the signal.
-                    # A chart failure must not undo or duplicate the already-delivered signal.
-                    try:
-                        await send_chart(session, entry["symbol"], state)
-                    except Exception as exc:
-                        logging.exception("Automatic post-signal chart failed for %s", entry["symbol"])
-                        try:
-                            await telegram(
-                                session,
-                                f"⚠️ سیگنال {entry['symbol']} ارسال شد، اما ساخت تصویر خودکار ناموفق بود: {type(exc).__name__}",
-                                report_menu_keyboard([x.get("symbol") for x in candidates if x.get("symbol")]),
-                            )
-                        except Exception:
-                            logging.exception("Could not report automatic chart failure for %s", entry["symbol"])
+                    # Images are sent only when the user presses that asset's Telegram button.
             save_state(state)
             state_clock = time.monotonic()
             if state_clock - last_state_publish >= 300:
