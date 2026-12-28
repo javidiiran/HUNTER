@@ -683,16 +683,23 @@ def macd_position_matches_side(item):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Require the actual RSI crossover candle close to be on the correct side of its LogReg midline."""
+    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
     try:
         price = float(item["rsi_cross_price"])
         mid = float(item["rsi_cross_lr_mid"])
+        rsi = float(item["rsi_cross_rsi"])
+        rsi_signal = float(item["rsi_cross_signal"])
+        slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(price) and np.isfinite(mid)):
+    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
         return False
-    return price < mid if side == "BUY" else price > mid if side == "SELL" else False
+    if side == "BUY":
+        return price < mid and rsi > rsi_signal and slope > 0
+    if side == "SELL":
+        return price > mid and rsi < rsi_signal and slope < 0
+    return False
 
 
 def oscillator_positions_match_side(item):
