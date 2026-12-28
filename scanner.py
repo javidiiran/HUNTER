@@ -978,6 +978,11 @@ def macd_position_matches_side(item):
     return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
 
 
+def hourly_fatigue_allows_candidate(report):
+    """Only a positively confirmed healthy 1h fatigue state may pass selection or signal checks."""
+    return isinstance(report, dict) and report.get("status") == "healthy"
+
+
 def hourly_box_reentry_matches_side(setup, hourly):
     """At the 1h box revisit, require live RSI ordering and the latest two histogram tips to align."""
     if not isinstance(setup, dict) or hourly is None or len(hourly) < 2:
@@ -2135,6 +2140,10 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             )
             setup["hourly_fatigue_score"] = fatigue_report.get("score")
             setup["hourly_fatigue_status"] = fatigue_report.get("status", "unknown")
+            if not hourly_fatigue_allows_candidate(fatigue_report):
+                logging.info("%s %s candidate rejected: 1h fatigue status=%s",
+                             symbol, side, fatigue_report.get("status", "unknown"))
+                return None
             setup["hourly_fatigue_reason"] = fatigue_report.get("reason")
             setup["hourly_fatigue_evidence_groups"] = fatigue_report.get("evidence_group_count")
             if fatigue_report.get("status") == "unknown":
@@ -2225,13 +2234,9 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 frame1.reset_index().to_dict("records"),
                 "bullish" if side == "BUY" else "bearish",
             )
-            if fatigue.get("status") == "unknown":
-                logging.info("%s %s entry rejected: 1h fatigue unknown (%s)",
-                             symbol, side, fatigue.get("reason"))
-                return None
-            if fatigue.get("blocked"):
-                logging.info("%s %s entry rejected: directional 1h fatigue score=%s",
-                             symbol, side, fatigue.get("score"))
+            if not hourly_fatigue_allows_candidate(fatigue):
+                logging.info("%s %s entry rejected: 1h fatigue status=%s (%s)",
+                             symbol, side, fatigue.get("status", "unknown"), fatigue.get("reason"))
                 return None
             # Recheck the original 1h RSI crossover candle against its own LogReg
             # midline. BUY must have crossed below it; SELL must have crossed above it.
