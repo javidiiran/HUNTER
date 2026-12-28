@@ -1001,13 +1001,13 @@ class OscillatorAlignmentTests(unittest.TestCase):
         self.assertEqual(result["box_created_at"], original_box_time)
         self.assertEqual((result["zone_low"], result["zone_high"]), (99.0, 101.0))
 
-    def test_active_setup_is_removed_when_live_macd_reverses_or_missing(self):
+    def test_active_setup_is_removed_when_live_macd_reverses_or_equals_but_preserved_when_missing(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-12-28T10:00:00Z")
         detected = {"side": "BUY", "rsi_cross": "2026-12-28T09:00:00Z",
                     "setup_time": "2026-12-28T09:00:00Z",
                     "zone_low": 99.0, "zone_high": 101.0}
-        for macd_value, macd_signal in ((0.2, 0.4), (None, 0.4), (0.4, 0.4)):
+        for macd_value, macd_signal in ((0.2, 0.4), (0.4, 0.4)):
             state = {"active_setups": {}}
             result = update_active_setups(
                 state, detected, "PF_TEST", 100.0, 0.1,
@@ -1017,3 +1017,45 @@ class OscillatorAlignmentTests(unittest.TestCase):
             )
             self.assertIsNone(result)
             self.assertNotIn("PF_TEST", state["active_setups"])
+
+        state = {"active_setups": {}}
+        update_active_setups(
+            state, detected, "PF_TEST", 100.0, 0.1,
+            rsi_value=60.0, rsi_signal=50.0,
+            macd_value=0.8, macd_signal=0.4,
+            now=now, require_rsi=True, require_macd=True,
+        )
+        result = update_active_setups(
+            state, None, "PF_TEST", 100.0, 0.1,
+            rsi_value=60.0, rsi_signal=50.0,
+            macd_value=None, macd_signal=0.4,
+            now=now, require_rsi=True, require_macd=True,
+        )
+        self.assertIsNone(result)
+        self.assertIn("PF_TEST", state["active_setups"])
+
+    def test_unknown_rsi_does_not_delete_a_valid_active_setup(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-12-28T10:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:existing",
+            "rsi_cross": "2026-12-28T09:00:00Z",
+            "setup_time": "2026-12-28T09:00:00Z",
+            "box_created_at": "2026-12-28T09:00:00Z",
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        result = update_active_setups(
+            state, None, "PF_TEST", 100.0, 0.1,
+            rsi_value=float("nan"), rsi_signal=50.0,
+            macd_value=0.8, macd_signal=0.4,
+            now=now, require_rsi=True, require_macd=True,
+        )
+        self.assertIsNone(result)
+        self.assertIn("PF_TEST", state["active_setups"])
+
+    def test_rsi_warmup_values_remain_unknown_instead_of_becoming_fake_50(self):
+        from scanner import indicators
+        frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 103.0]})
+        result = indicators(frame)
+        self.assertTrue(result["rsi"].isna().all())
+        self.assertTrue(result["rsi_sig"].isna().all())
