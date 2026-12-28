@@ -358,8 +358,8 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if age >= 34.0:
         setups.pop(symbol, None)
         return None
-    # Legacy setups without verifiable MACD-cross evidence are not admissible.
-    if not old.get("macd_cross"):
+    # Live scanner admission requires a recorded, directionally valid MACD cross.
+    if require_macd and not old.get("macd_cross"):
         setups.pop(symbol, None)
         return None
     side = old.get("side")
