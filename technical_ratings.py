@@ -135,12 +135,20 @@ async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict
                 if values is None and isinstance(rows, list) and len(rows) == 1:
                     row_values = rows[0].get("d") if isinstance(rows[0], dict) else None
                     values = row_values if isinstance(row_values, list) else None
-                if isinstance(values, list) and len(values) > len(best):
-                    best = list(values)
+                if isinstance(values, list):
+                    if len(values) > len(best):
+                        best = list(values)
+                    elif len(values) == len(best):
+                        best = [
+                            new if old is None else old
+                            for old, new in zip(best, values)
+                        ]
                 if len(best) >= len(TV_INTERVAL_COLUMNS) and all(
                     value is not None for value in best[:len(TV_INTERVAL_COLUMNS)]
                 ):
                     break
+                if candidate != ticker and values:
+                    output[symbol]["ticker"] = candidate
             except Exception as exc:
                 LOG.warning("TradingView Recommend.All retry failed for %s: %s", candidate, exc)
         return symbol, best or None
