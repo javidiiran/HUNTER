@@ -12,9 +12,11 @@ Kraken Futures scanner: one-hour setup discovery, top-10 ranking, then 15m + 5m 
 - MACD(12,26,9):
   - BUY: MACD crosses upward through signal below zero.
   - SELL: MACD crosses downward through signal above zero.
-- Both RSI and MACD crosses must be found in the latest three 1h candles, and the current LogReg centerline slope must agree with the side.
+- Both RSI and MACD crosses must be found in the latest three completed 1h candles, and the current LogReg centerline slope must agree with the side.
+- After a valid cross, the scanner builds a support (BUY) or resistance (SELL) zone from confirmed 1h pivot lows/highs near the LogReg centerline. Zone width adapts to 1h ATR; it is not a fixed percentage offset.
+- Each symbol's setup and original zone are persisted in `state.json`. Moving outside the zone temporarily does not remove the setup, so returning to the same zone makes it eligible for the top ten again. A setup is invalidated if the LogReg slope reverses or price breaks beyond the zone by more than one ATR.
+- A symbol enters the live top ten only while its current price is inside its saved zone. The 5m entry price must also still be inside that zone when both lower-timeframe triggers confirm.
 - If more than ten symbols qualify, only the ten with the strongest directional percentage slope of the LogReg centerline are selected. BUY and SELL candidates compete in one combined top-ten ranking.
-- The current/in-progress 1h candle is considered for earliest setup discovery. An intrabar cross can disappear before candle close.
 
 ## Entry triggers (implemented)
 
@@ -23,7 +25,7 @@ Both triggers must occur before a signal is sent:
 - 15m confirmation: RSI(14) crosses its SMA(9) in the signal direction on one of the last two completed 15m candles; MACD is aligned and close is on the correct side of EMA20.
 - 5m entry: the latest completed 5m candle closes beyond the preceding three-candle high (BUY) or low (SELL), with EMA9/EMA21 and EMA20 aligned and volume at least 1.2 times the preceding 20-candle average (if average volume is zero, volume filter is bypassed).
 
-The top-ten list is sent to Telegram when its membership/order changes and is also written to `top10.json`. Signal messages include Tehran time. Duplicate alerts are suppressed by symbol, side, hourly setup candle and 5m trigger candle.
+The top-ten list is sent to Telegram when its membership/order changes and is also written to `top10.json`. Signal messages include Tehran time. Duplicate alerts are suppressed by symbol, side and hourly setup candle.
 
 ## Runtime
 
