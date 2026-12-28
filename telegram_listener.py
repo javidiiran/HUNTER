@@ -104,7 +104,7 @@ def split_telegram_text(text, limit=3800):
     remaining = str(text)
     chunks = []
     while len(remaining) > limit:
-        cut = remaining.rfind("\\n", 0, limit + 1)
+        cut = remaining.rfind("\n", 0, limit + 1)
         if cut <= 0:
             cut = limit
         chunks.append(remaining[:cut])
