@@ -706,10 +706,9 @@ def oscillator_positions_match_side(item):
 
 
 def candidate_report_eligible(item):
-    # The latest closed 1h RSI and MACD line ordering must agree with the side;
-    # only RSI needs a fresh crossover. MACD crossover timing/zero-side is irrelevant.
-    return (item.get("in_zone") is True
-            and oscillator_positions_match_side(item))
+    # Top-10 discovery is independent of box touch; the box is enforced only
+    # later by entry_zone_allowed() when validating an actual signal.
+    return oscillator_positions_match_side(item)
 
 
 def macd_position_description(item):
@@ -1250,7 +1249,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 rsi_signal=float(d.rsi_sig.iloc[-1]) if pd.notna(d.rsi_sig.iloc[-1]) else None,
                 macd_value=float(d.macd.iloc[-1]) if pd.notna(d.macd.iloc[-1]) else None,
                 macd_signal=float(d.macd_sig.iloc[-1]) if pd.notna(d.macd_sig.iloc[-1]) else None,
-                require_rsi=True, require_macd=True,
+                require_rsi=True, require_macd=False,
             )
             if not setup or not setup.get("eligible"):
                 return None
