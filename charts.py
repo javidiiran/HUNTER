@@ -101,15 +101,23 @@ def log_channel(rows, length=300, width=1.5):
     ]
     return upper, middle, lower, oscillator, signal
 def recent_boxes(rows,seconds):
+    """Match NEXUS chart selection: newest historical first-close breakout per timeframe."""
     now=int(datetime.now(timezone.utc).timestamp()*1000)
     candles=candles_from_rows(rows,seconds,now)
     if len(candles)<202:return []
     blocks=[]; build_all_smc_boxes(candles,history_blocks=blocks)
     events=[]
     for kind,block in blocks:
-        found=first_post_creation_breakout(block,candles)
+        low,high=ob_price_bounds(block)
+        found=None
+        for index in range(block.created_index+1,len(candles)):
+            candle=candles[index]
+            if block.bias==1 and candle.close>high:
+                found=(index,"BUY");break
+            if block.bias==-1 and candle.close<low:
+                found=(index,"SELL");break
         if found is None:continue
-        idx,direction=found; low,high=ob_price_bounds(block)
+        idx,direction=found
         events.append({"direction":direction,"low":low,"high":high,
                        "created":candles[block.created_index].time,"time":candles[idx].time})
     events.sort(key=lambda x:-x["time"])
@@ -178,7 +186,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         if stamp>10_000_000_000:stamp//=1000
         ix=min(range(len(htimes)),key=lambda i:abs((htimes[i]//1000 if htimes[i]>10_000_000_000 else htimes[i])-stamp))
         return int(x0+(ix+.5)*step)
-    for events,hrs,label in ((recent_boxes(m30,1800),5.0,"30M"),(recent_boxes(m15,900),1.75,"15M")):
+    for events,hrs,label in ((recent_boxes(m30[-240:],1800),5.0,"30M"),(recent_boxes(m15[-480:],900),1.75,"15M")):
         for ev in events:
             col=GREEN if str(ev["direction"]).lower() in ("1","buy","bullish") else RED
             left=cx(ev["created"]);right=min(x1,max(left+4,int(left+hrs*step)))
