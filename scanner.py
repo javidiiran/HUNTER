@@ -273,6 +273,15 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             old["macd_value"] = detected.get("macd_value")
             old["macd_signal"] = detected.get("macd_signal")
             old["macd_direction"] = detected.get("macd_direction")
+            # Refresh cross-candle evidence for legacy setups without resetting
+            # their already-fixed support/resistance box or its creation time.
+            for field in (
+                "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
+                "rsi_cross_signal", "rsi_cross_axis_position",
+                "hour_candle", "price", "lr_mid", "lr_slope_log", "rank_score",
+            ):
+                if field in detected:
+                    old[field] = detected[field]
         elif not old or old.get("identity") != identity:
             old = {**detected, "identity": identity, "created_at": tehran_now()}
             old["box_created_at"] = detected.get("zone_created_at") or detected.get("setup_time")
