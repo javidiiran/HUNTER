@@ -955,7 +955,10 @@ def update_top10_reserve(state, ranked_all, current_top10, now=None):
 
     reserve = sorted(
         reserve_by_symbol.values(),
-        key=lambda item: item.get("displaced_at") or "",
+        key=lambda item: (
+            item.get("displaced_at") or "",
+            item.get("last_top10_at") or "",
+        ),
         reverse=True,
     )[:TOP_N]
 
