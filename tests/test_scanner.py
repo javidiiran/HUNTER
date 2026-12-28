@@ -544,8 +544,8 @@ class CrossTests(unittest.TestCase):
     def test_ranked_candidates_receive_stable_display_ranks(self):
         from scanner import rank_candidates
         rows = [
-            {"symbol": "PF_A", "side": "BUY", "rank_score": 0.4},
-            {"symbol": "PF_B", "side": "SELL", "rank_score": 0.9},
+            {"symbol": "PF_A", "side": "BUY", "rank_score": 0.4, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_B", "side": "SELL", "rank_score": 0.9, "distance_from_24h_extreme_pct": 0.5},
         ]
         ranked = rank_candidates(rows)
         self.assertEqual([x["rank"] for x in ranked], [1, 2])
