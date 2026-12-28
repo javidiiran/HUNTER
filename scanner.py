@@ -615,8 +615,8 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             ):
                 if field in detected:
                     old[field] = detected[field]
-            # Freeze the MACD line relationship and histogram slope that
-            # confirmed this setup. Do not overwrite them with later live values.
+            # Preserve the two-bar histogram-tip slope that confirmed discovery.
+            # The later return-to-box stage checks the live two-bar slope again.
             if old.get("macd_setup_value") is None:
                 old["macd_setup_value"] = detected.get("macd_value")
                 old["macd_setup_signal"] = detected.get("macd_signal")
@@ -729,8 +729,8 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     old["eligible"] = age < 34.0 and low is not None and high is not None
     old["zone_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=34)).isoformat()
     old["signal_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=24)).isoformat()
-    # The helper preserves out-of-box state; the live scanner passes require_macd=True
-    # and therefore publishes only on a touch, allowing later re-entry into this box.
+    # Preserve out-of-box state. The live scanner enforces the return-to-box
+    # histogram/RSI checks after the three-hour grace period in scan_hourly_symbol.
     if require_macd and not old["in_zone"]:
         return None
     return old
@@ -975,6 +975,19 @@ def macd_position_matches_side(item):
     return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
 
 
+def hourly_box_reentry_matches_side(setup, hourly):
+    """At the 1h box revisit, require live RSI ordering and the latest two histogram tips to align."""
+    if not isinstance(setup, dict) or hourly is None or len(hourly) < 2:
+        return False
+    side = setup.get("side")
+    if side not in ("BUY", "SELL") or "macd_hist" not in hourly:
+        return False
+    if not histogram_tip_slope_matches_side(hourly["macd_hist"].iloc[-2:].to_numpy(), side):
+        return False
+    live = indicator_line_snapshot(hourly)
+    return rsi_position_matches_side({**setup, **live})
+
+
 def rsi_cross_axis_matches_side(item):
     """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
     try:
@@ -1017,9 +1030,9 @@ def oscillator_positions_match_side(item):
 
 
 def candidate_report_eligible(item):
-    """Keep a setup eligible from its confirmed RSI cross + MACD discovery evidence.
-    Current RSI/MACD line movement does not erase the fixed box; current LogReg
-    direction and the stored box remain the live validity gates.
+    """Keep a setup eligible from its confirmed RSI cross + 1h histogram-tip slope.
+    Current oscillator movement does not erase the fixed box; the return-to-box
+    stage separately rechecks live RSI ordering and the current two-tip slope.
     """
     if not isinstance(item, dict):
         return False
@@ -2067,7 +2080,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 # On the later return to the fixed 1h box, re-check the same
                 # two-closed-bar histogram-tip slope and current RSI line order.
                 # This is separate from, and does not alter, the 15m/5m triggers.
-                if not histogram_tip_slope_matches_side(d.macd_hist.iloc[-2:].to_numpy(), setup.get("side")):
+                if not hourly_box_reentry_matches_side(setup, d):
                     return None
                 try:
                     frame15, frame5 = await asyncio.gather(
@@ -2102,8 +2115,6 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             for field in ("rsi_value", "rsi_signal", "macd_value", "macd_signal"):
                 if live_rsi.get(field) is not None:
                     setup[field] = live_rsi[field]
-            if cross_age >= 3.0 and setup.get("in_zone") and not rsi_position_matches_side(setup):
-                return None
             # Compare BUYs with the 24h low and SELLs with the 24h high,
             # using the last 24 CLOSED 1h candles and the live market price.
             day_window = closed.iloc[-24:]
