@@ -544,54 +544,68 @@ async def send_chart(session, symbol):
 
 async def process_telegram_callbacks(session, state):
     token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), str(os.getenv("TELEGRAM_CHAT_ID", ""))
-    if not token or not chat: return
+    if not token or not chat:
+        return
     try:
-        data = await get_json(session, f"https://api.telegram.org/bot{token}/getUpdates",
-                              {"offset": int(state.get("telegram_offset",0)), "timeout": 0,
-                               "allowed_updates": '["message","callback_query"]'})
-        for update in sorted(data.get("result",[]), key=lambda x:x.get("update_id",0)):
-            state["telegram_offset"] = int(update["update_id"])+1
-            callback=update.get("callback_query") or {}; message=callback.get("message") or {}
-            if str((message.get("chat") or {}).get("id","")) != chat: continue
-            async with session.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-                                    json={"callback_query_id":callback.get("id"),
-                                          "text":"درخواست دریافت شد."},timeout=20) as response:
-                response.raise_for_status()
-            action=str(callback.get("data") or "")
-            if action.startswith("chart|"):
-                symbol=action.split("|",1)[1]
-                if symbol.startswith("PF_"):
-                    try: await send_chart(session,symbol)
-                    except Exception as exc:
-                        await telegram(session,f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
-            elif action.startswith("report|"):
-                await handle_report_callback(session, state, action.split("|", 1)[1])
+        data = await get_json(
+            session, f"https://api.telegram.org/bot{token}/getUpdates",
+            {"offset": int(state.get("telegram_offset", 0)), "timeout": 0,
+             "allowed_updates": '["message","callback_query"]'}
+        )
+        for update in sorted(data.get("result", []), key=lambda x: x.get("update_id", 0)):
+            state["telegram_offset"] = int(update["update_id"]) + 1
+            callback = update.get("callback_query")
+            if callback:
+                message = callback.get("message") or {}
+                if str((message.get("chat") or {}).get("id", "")) != chat:
+                    continue
+                async with session.post(
+                    f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                    json={"callback_query_id": callback.get("id"), "text": "درخواست دریافت شد."},
+                    timeout=20
+                ) as response:
+                    response.raise_for_status()
+                action = str(callback.get("data") or "")
+                if action.startswith("chart|"):
+                    symbol = action.split("|", 1)[1]
+                    if symbol.startswith("PF_"):
+                        try:
+                            await send_chart(session, symbol)
+                        except Exception as exc:
+                            await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
+                elif action.startswith("report|"):
+                    await handle_report_callback(session, state, action.split("|", 1)[1])
+                continue
 
             # Persistent ReplyKeyboard buttons arrive as ordinary text messages.
             incoming = update.get("message") or {}
+            if str((incoming.get("chat") or {}).get("id", "")) != chat:
+                continue
             incoming_text = (incoming.get("text") or "").strip()
-            if str((incoming.get("chat") or {}).get("id", "")) == chat and incoming_text:
-                if incoming_text == "🏆 ده ارز برتر":
-                    await handle_report_callback(session, state, "top10")
-                elif incoming_text == "🗂 سیگنال‌های ذخیره‌شده":
-                    await handle_report_callback(session, state, "signals")
-                elif incoming_text == "🧹 پاک کردن سیگنال‌های ذخیره‌شده":
-                    state["pending_clear_confirmation"] = True
-                    confirm_keyboard = {"keyboard": [
+            if incoming_text == "🏆 ده ارز برتر":
+                await handle_report_callback(session, state, "top10")
+            elif incoming_text == "🗂 سیگنال‌های ذخیره‌شده":
+                await handle_report_callback(session, state, "signals")
+            elif incoming_text == "🧹 پاک کردن سیگنال‌های ذخیره‌شده":
+                state["pending_clear_confirmation"] = True
+                confirm_keyboard = {
+                    "keyboard": [
                         [{"text": "✅ بله، پاک شود"}, {"text": "↩️ انصراف"}],
                         [{"text": "🏆 ده ارز برتر"}, {"text": "🗂 سیگنال‌های ذخیره‌شده"}],
-                    ], "resize_keyboard": True, "is_persistent": True, "one_time_keyboard": False}
-                    await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", confirm_keyboard)
-                elif incoming_text == "✅ بله، پاک شود" and state.get("pending_clear_confirmation"):
-                    removed = len(state.get("saved_signals", []))
-                    state["saved_signals"] = []
-                    state["pending_clear_confirmation"] = False
-                    await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.")
-                elif incoming_text == "↩️ انصراف" and state.get("pending_clear_confirmation"):
-                    state["pending_clear_confirmation"] = False
-                    await telegram(session, "عملیات پاک کردن لغو شد.")
+                    ],
+                    "resize_keyboard": True, "is_persistent": True, "one_time_keyboard": False,
+                }
+                await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", confirm_keyboard)
+            elif incoming_text == "✅ بله، پاک شود" and state.get("pending_clear_confirmation"):
+                removed = len(state.get("saved_signals", []))
+                state["saved_signals"] = []
+                state["pending_clear_confirmation"] = False
+                await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.")
+            elif incoming_text == "↩️ انصراف" and state.get("pending_clear_confirmation"):
+                state["pending_clear_confirmation"] = False
+                await telegram(session, "عملیات پاک کردن لغو شد.")
     except Exception as exc:
-        logging.warning("Telegram callback polling failed: %s",exc)
+        logging.warning("Telegram update polling failed: %s", exc)
 
 def tehran_now():
     return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
