@@ -121,7 +121,10 @@ async def handle_update(session, update):
         command = (message.get("text") or "").strip().split(" ", 1)[0].lower()
         if chat == CHAT_ID and command in ("/start", "/menu"):
             snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
-            symbols = [x.get("symbol") for x in snapshot.get("candidates", []) if x.get("symbol")]
+            symbols = [
+                x.get("symbol") for x in snapshot.get("candidates", [])
+                if x.get("symbol") and scanner.rsi_position_matches_side(x)
+            ]
             await send_text(session, "XAUT DIRECTION | منوی کنترل ربات\nگزارش‌ها از آخرین داده ذخیره‌شده خوانده می‌شوند.", scanner.report_menu_keyboard(symbols))
         return
 
@@ -145,7 +148,10 @@ async def handle_update(session, update):
 
     if action == "report|top10":
         snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
-        symbols = [x.get("symbol") for x in snapshot.get("candidates", []) if x.get("symbol")]
+        symbols = [
+            x.get("symbol") for x in snapshot.get("candidates", [])
+            if x.get("symbol") and scanner.rsi_position_matches_side(x)
+        ]
         await send_text(session, scanner.format_candidate_report(snapshot), scanner.report_menu_keyboard(symbols))
     elif action == "report|signals":
         state = await read_repo_json(session, "state.json", {})
@@ -173,7 +179,10 @@ async def handle_update(session, update):
         state = await read_repo_json(session, "state.json", {})
         if action.startswith("asset|"):
             snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
-            candidate = next((x for x in snapshot.get("candidates", []) if x.get("symbol") == symbol), None)
+            candidate = next((
+                x for x in snapshot.get("candidates", [])
+                if x.get("symbol") == symbol and scanner.rsi_position_matches_side(x)
+            ), None)
             if candidate is None:
                 await send_text(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
                 return
@@ -217,7 +226,10 @@ async def main():
         offset_state = await read_repo_json(session, OFFSET_FILE, {})
         offset = int(offset_state.get("offset", state.get("telegram_offset", 0)))
         snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
-        symbols = [x.get("symbol") for x in snapshot.get("candidates", []) if x.get("symbol")]
+        symbols = [
+            x.get("symbol") for x in snapshot.get("candidates", [])
+            if x.get("symbol") and scanner.rsi_position_matches_side(x)
+        ]
         await send_text(session, "XAUT DIRECTION | لیسنر مستقل تلگرام فعال شد.\nبرای گزارش فهرست ذخیره‌شده، دکمه زیر را بزنید.",
                         scanner.report_menu_keyboard(symbols))
 
