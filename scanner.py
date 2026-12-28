@@ -1399,9 +1399,8 @@ def format_signal_message(entry, btc_context=None, now=None):
         f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
         f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
         f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        f'وضعیت بیت‌کوین 1h: {btc.get("btc_rsi_direction", "نامشخص")} | مدت از آخرین تقاطع RSI: {elapsed_duration(btc.get("btc_rsi_cross_time"), now)}\n'
-        f'Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}\n'
-        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.'
+        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
+        f'وضعیت بیت‌کوین 1h: RSI {btc.get("btc_rsi_direction", "نامشخص")} | مدت از آخرین تقاطع RSI: {elapsed_duration(btc.get("btc_rsi_cross_time"), now)} | Technical Rating (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
     )
 
 def signal_already_sent(state, symbol, key):
