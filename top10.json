@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 21:22:21",
+  "updated_at_tehran": "2026-12-28 21:24:08",
   "count": 1,
   "candidates": [
     {
@@ -34,9 +34,9 @@
       "rsi_signal": 41.45341800339515,
       "rsi_position": "RSI بالاتر از Signal",
       "macd_relation": "MACD پایین‌تر Signal",
-      "last_price": 27773.0,
+      "last_price": 27769.0,
       "in_zone": true,
-      "age_hours": 1.617241840277778,
+      "age_hours": 1.646896885,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
@@ -62,8 +62,8 @@
       "day_low_24h": 27602.0,
       "day_high_24h": 27965.0,
       "reference_24h_price": 27602.0,
-      "distance_from_24h_extreme_pct": 0.6195203246141584,
-      "distance_from_day_low_pct": 0.6195203246141584,
+      "distance_from_24h_extreme_pct": 0.605028621114412,
+      "distance_from_day_low_pct": 0.605028621114412,
       "macd_setup_value": -42.86593716304924,
       "macd_setup_signal": -42.91760021172142,
       "macd_setup_hist_slope": 4.198710885516128,
@@ -97,9 +97,9 @@
       "macd_aligned": 1,
       "macd_opposed": 15,
       "macd_unknown": 0,
-      "technical_rating_aligned": 0,
-      "technical_rating_opposed": 0,
-      "technical_rating_unknown": 118,
+      "technical_rating_aligned": 11,
+      "technical_rating_opposed": 85,
+      "technical_rating_unknown": 22,
       "all_oscillator_filters_pass": 1
     },
     "SELL": {
@@ -116,9 +116,9 @@
       "macd_aligned": 0,
       "macd_opposed": 1,
       "macd_unknown": 0,
-      "technical_rating_aligned": 0,
-      "technical_rating_opposed": 0,
-      "technical_rating_unknown": 77,
+      "technical_rating_aligned": 61,
+      "technical_rating_opposed": 1,
+      "technical_rating_unknown": 15,
       "all_oscillator_filters_pass": 0
     }
   },
@@ -135,12 +135,12 @@
     "btc_lr_slope_pct": 0.03980424040530561,
     "btc_lr_slope_direction": "مثبت و رو به بالا",
     "btc_technical_ratings_all": {
-      "5m": null,
-      "15m": null,
-      "30m": null,
-      "1h": null,
-      "4h": null,
-      "1d": null
+      "5m": "BULLISH",
+      "15m": "BEARISH",
+      "30m": "NEUTRAL",
+      "1h": "BEARISH",
+      "4h": "NEUTRAL",
+      "1d": "BEARISH"
     }
   }
 }
