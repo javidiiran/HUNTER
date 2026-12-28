@@ -959,6 +959,9 @@ class OscillatorAlignmentTests(unittest.TestCase):
             "rsi_cross_price": 99.5, "rsi_cross_lr_mid": 100.5,
             "rsi_cross_rsi": 51.0, "rsi_cross_signal": 50.0,
             "rsi_cross_axis_position": "زیر محور میانی",
+            "macd_cross": "2026-12-28T09:00:00+00:00",
+            "macd_cross_value": -0.1, "macd_cross_signal": -0.2,
+            "macd_cross_zero_position": "زیر صفر",
             "macd_value": 1.0, "macd_signal": 0.5, "macd_direction": "BUY",
         }
         result = update_active_setups(
