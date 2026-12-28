@@ -157,8 +157,9 @@ class CrossTests(unittest.TestCase):
         self.assertNotIn("keyboard", keyboard)
         buttons = [button for row in keyboard["inline_keyboard"] for button in row]
         callbacks = [button["callback_data"] for button in buttons]
-        self.assertIn("chart|PF_TEST", callbacks)
+        self.assertIn("asset|PF_TEST", callbacks)
         self.assertIn("report|top10", callbacks)
+        self.assertEqual(buttons[0]["text"], "📈 ارز | TEST")
         self.assertIn("report|signals", callbacks)
         self.assertIn("report|clear", callbacks)
         self.assertIsNotNone(report_menu_keyboard())
@@ -212,6 +213,24 @@ class CrossTests(unittest.TestCase):
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
         self.assertIsNone(result)
+
+    def test_asset_detail_uses_the_saved_top10_candidate(self):
+        from scanner import format_candidate_detail
+        snapshot = {
+            "updated_at_tehran": "2026-12-28 12:00:00",
+            "count": 1,
+            "candidates": [{
+                "symbol": "PF_TEST", "side": "BUY", "rank_score": 0.8,
+                "last_price": 100.0, "lr_mid": 101.0,
+                "rsi_cross": "rsi-time", "macd_cross": "macd-time",
+                "zone_low": 99.0, "zone_high": 101.0,
+            }],
+        }
+        report = format_candidate_detail(snapshot["candidates"][0], snapshot)
+        self.assertIn("PF_TEST", report)
+        self.assertIn("BUY", report)
+        self.assertIn("99 تا 101", report)
+        self.assertIn("rsi-time", report)
 
     def test_saved_signal_keeps_original_tp_sl_and_deduplicates(self):
         from scanner import archive_signal, format_saved_signal
