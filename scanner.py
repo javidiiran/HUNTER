@@ -805,7 +805,7 @@ def histogram_tip_shape(histogram, side, window=4, require_pivot=False):
 
 
 def trigger_15m(frame, side, now=None, rsi_cross_time=None):
-    """Require a fresh histogram valley/peak in four closed 15m candles after the 1h RSI cross."""
+    """After the 1h RSI cross, check the latest four closed 15m candles for a histogram valley/peak."""
     if frame is None or len(frame) < 40 or side not in ("BUY", "SELL") or not rsi_cross_time:
         return None
     frame = closed_candles(frame, 15 * 60, now)
