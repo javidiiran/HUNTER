@@ -209,6 +209,21 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     old["zone_valid_until"] = (pd.Timestamp(old["setup_time"]) + pd.Timedelta(hours=24)).isoformat()
     return old
 
+def entry_zone_allowed(candidate, entry_price, now=None):
+    """During the first 3h no box is required; afterwards both current and entry prices must be inside the stored box."""
+    age = setup_age_hours(candidate, now)
+    if age >= 24.0:
+        return False
+    if age < 3.0:
+        return True
+    low, high = candidate.get("zone_low"), candidate.get("zone_high")
+    current_price = candidate.get("last_price")
+    if low is None or high is None or current_price is None:
+        return False
+    low, high = float(low), float(high)
+    return low <= float(current_price) <= high and low <= float(entry_price) <= high
+
+
 def closed_candles(frame, timeframe_seconds, now=None):
     if frame is None or frame.empty:
         return frame
@@ -527,15 +542,9 @@ async def check_entry(session, sem, candidate):
             if not t5 or frame1 is None or len(frame1) < 10:
                 return None
             entry = float(frame5.close.iloc[-1])
-            age_hours = setup_age_hours(candidate, now)
-            in_zone = (
-                candidate.get("zone_low") is not None
-                and candidate.get("zone_high") is not None
-                and float(candidate["zone_low"]) <= entry <= float(candidate["zone_high"])
-            )
-            # First 3h after the original 1h cross: no box restriction.
-            # From hour 3 through hour 24: entry must be inside the stored NEXUS SMC zone.
-            if age_hours >= 3.0 and not in_zone:
+            # After the 3h grace period, both the latest market price and 5m entry
+            # must be inside the same stored NEXUS SMC zone; setups expire at 24h.
+            if not entry_zone_allowed(candidate, entry, now):
                 return None
             last10 = frame1.iloc[-10:].to_dict("records")
             plan = calculate_trade_plan(side, entry, last10, candidate["lr_mid"], candidate["lr_slope_log"])
