@@ -279,7 +279,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [-2.0] * 400, "macd_sig": [-1.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.4],
+            "macd_hist": [-0.5] * 399 + [-0.4], "macd_hist_slope": [0.0] * 399 + [0.1],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
@@ -297,7 +297,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
             "macd": [1.0] * 400, "macd_sig": [1.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.6],
+            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
             "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
@@ -315,6 +315,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
             "macd": [2.0] * 400, "macd_sig": [1.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
@@ -347,6 +348,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.4], "macd_hist_slope": [0.0] * 399 + [0.1],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-2], "rsi"] = 40.0  # valid bullish cross
@@ -380,6 +382,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [60.0] * 400, "rsi_sig": [65.0] * 400,
             "macd": [-1.0] * 400, "macd_sig": [-0.5] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
             "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 70.0
@@ -447,7 +450,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
             "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
             "macd": [-2.0] * 400, "macd_sig": [-1.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.6],
+            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
             "close": [99.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 40.0
@@ -1093,6 +1096,7 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
             "macd": [-2.0, -2.0, -2.0, -2.0, -1.0 if slope > 0 else -3.0],
             "macd_sig": [-1.5] * 5,
             "macd_hist": ([-0.5, -0.5, -0.4, -0.3, -0.2] if slope > 0 else [-0.5, -0.5, -0.6, -0.7, -0.8]),
+            "macd_hist_slope": ([0.0, 0.0, 0.1, 0.1, 0.1] if slope > 0 else [0.0, 0.0, -0.1, -0.1, -0.1]),
         }, index=index)
 
     def test_buy_diagnostic_counts_direction_position_cross_and_macd(self):
@@ -1119,6 +1123,7 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
         d.iloc[-1, d.columns.get_loc("rsi")] = float("nan")
         d.iloc[-1, d.columns.get_loc("macd")] = float("nan")
         d.iloc[-1, d.columns.get_loc("macd_hist")] = float("nan")
+        d.iloc[-1, d.columns.get_loc("macd_hist_slope")] = float("nan")
         result = hourly_filter_diagnostic(d)
         self.assertEqual(result["rsi_position"], "unknown")
         self.assertEqual(result["macd_position"], "unknown")
