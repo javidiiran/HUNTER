@@ -1669,7 +1669,7 @@ class AutomaticSignalReportTests(unittest.TestCase):
         message = format_signal_message(self._entry(), now="2026-12-28T12:00:00Z")
         lines = message.splitlines()
         self.assertEqual(lines[0], "🟢 سیگنال خودکار")
-        self.assertEqual(lines[1], "🟢 🔴 ⚪ 🟢 🔴 🟢 | PF_ETHUSD | ستاپ BUY")
+        self.assertEqual(lines[1], "🟢 🔴 🟡 🟢 🔴 🟢 | PF_ETHUSD | ستاپ BUY")
         self.assertLess(message.index("🟢 🔴 ⚪ 🟢 🔴 🟢"), message.index("PF_ETHUSD"))
 
     def test_sell_signal_uses_red_automatic_label(self):
@@ -1705,7 +1705,7 @@ class AutomaticSignalReportTests(unittest.TestCase):
         message = format_signal_message(self._entry(), btc, now="2026-12-28T12:00:00Z")
         self.assertIn("آخرین تقاطع RSI: 2 ساعت و 0 دقیقه قبل", message)
         self.assertIn("وضعیت فعلی دو خط RSI: RSI 44.25 در برابر Signal 51.75؛ RSI پایین‌تر از Signal", message)
-        self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 ⚪ 🟢 🔴 🟢", message)
+        self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 🟡 🟢 🔴 🟢", message)
         self.assertIn("اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.", message)
         self.assertIn("محل تقاطع: بالای محور میانی", message)
         self.assertIn("شیب محور میانی LogReg: -0.12000% (منفی و رو به پایین)", message)
