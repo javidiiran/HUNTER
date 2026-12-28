@@ -202,6 +202,37 @@ class CrossTests(unittest.TestCase):
         self.assertFalse(setup["eligible"])
         self.assertFalse(setup["signal_valid"])
 
+    def test_same_cross_can_attach_its_first_valid_box_later_without_replacing_one(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-12-28T12:00:00Z")
+        state = {"active_setups": {
+            "PF_TESTUSD": {
+                "side": "BUY", "rsi_cross": "2026-12-28T10:00:00+00:00",
+                "setup_time": "2026-12-28T10:00:00+00:00",
+                "identity": "BUY:2026-12-28T10:00:00+00:00",
+                "box_created_at": "2026-12-28T10:00:00+00:00",
+                "zone_low": None, "zone_high": None,
+            }
+        }}
+        detected = {
+            "side": "BUY", "rsi_cross": "2026-12-28T10:00:00+00:00",
+            "setup_time": "2026-12-28T10:00:00+00:00",
+            "zone_low": 98.0, "zone_high": 99.0, "zone_level": 98.5,
+            "zone_source": "last_10x1h_support",
+            "zone_created_at": "2026-12-28T12:00:00+00:00",
+        }
+        result = update_active_setups(
+            state, detected, "PF_TESTUSD", 98.5, 0.2, now=now
+        )
+        self.assertEqual((result["zone_low"], result["zone_high"]), (98.0, 99.0))
+        self.assertEqual(result["box_created_at"], detected["zone_created_at"])
+        detected["zone_low"], detected["zone_high"] = 97.0, 98.0
+        again = update_active_setups(
+            state, detected, "PF_TESTUSD", 97.5, 0.2, now=now + pd.Timedelta(minutes=1)
+        )
+        self.assertEqual((again["zone_low"], again["zone_high"]), (98.0, 99.0))
+
+
     def test_active_box_survives_temporary_exit_and_allows_reentry(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
@@ -520,6 +551,7 @@ class CrossTests(unittest.TestCase):
         report = format_saved_signal(saved, 1)
         self.assertIn("SL: 95", report)
         self.assertIn("TP 24h: 112", report)
+        self.assertIn("وضعیت بیت‌کوین | 1h", report)
 
     def test_buy_plan_uses_lowest_of_last_ten_and_30pct_margin_loss(self):
         from scanner import calculate_trade_plan
@@ -1525,20 +1557,34 @@ class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
 
 
 class BigBelugaLogRegressionChannelTests(unittest.TestCase):
-    def test_bigbeluga_channel_uses_price_stdev_and_default_parameters(self):
+    def test_nexus_channel_uses_300_candle_log_residual_deviation_and_rsi_overlay(self):
         from charts import log_channel
-        rows = [{"close": 100.0 + i * 0.2 + ((i % 5) - 2) * 0.1} for i in range(150)]
-        upper, middle, lower, inner_upper, inner_lower = log_channel(rows)
-        self.assertEqual(len(middle), 101)  # Channel Length default = 100
-        self.assertEqual(len(upper), 101)
-        self.assertTrue(all(u > iu > m > il > l for u, iu, m, il, l in
-                            zip(upper, inner_upper, middle, inner_lower, lower)))
-        self.assertAlmostEqual((upper[-1] - inner_upper[-1]), 0.3 * (upper[-1] - middle[-1]) / 1.8, places=8)
+        import math
+        rows = [
+            {"close": 100.0 * math.exp(i * 0.001 + math.sin(i / 9.0) * 0.018)}
+            for i in range(300)
+        ]
+        upper, middle, lower, oscillator, signal = log_channel(rows)
+        self.assertEqual(len(middle), 300)
+        self.assertEqual(len(upper), 300)
+        self.assertEqual(len(lower), 300)
+        self.assertEqual(len(oscillator), 300)
+        self.assertEqual(len(signal), 300)
+        self.assertTrue(all(u > m > lo for u, m, lo in zip(upper, middle, lower)))
+        self.assertAlmostEqual(
+            math.log(upper[-1] / middle[-1]),
+            math.log(middle[-1] / lower[-1]),
+            places=10,
+        )
 
-    def test_channel_requires_full_lookback(self):
+    def test_channel_requires_full_300_candle_lookback(self):
         from charts import log_channel
-        rows = [{"close": 100.0 + i} for i in range(149)]
+        rows = [{"close": 100.0 + i} for i in range(299)]
         self.assertEqual(log_channel(rows), ([], [], [], [], []))
+
+    def test_scanner_logreg_default_is_300_candles(self):
+        import scanner
+        self.assertEqual(scanner.LOOKBACK, 300)
 
 
 class CompactTopTenReportTests(unittest.TestCase):
@@ -1678,6 +1724,42 @@ class AutomaticSignalReportTests(unittest.TestCase):
     def test_missing_timestamps_are_reported_as_unknown(self):
         from scanner import elapsed_duration
         self.assertEqual(elapsed_duration(None, now="2026-12-28T12:00:00Z"), "نامشخص")
+
+
+class StableSignalIdentityTests(unittest.TestCase):
+    def test_signal_is_deduplicated_by_original_setup_time_not_scan_candle(self):
+        from scanner import signal_already_sent
+        state = {
+            "saved_signals": [{
+                "symbol": "PF_TESTUSD", "side": "BUY",
+                "setup_time": "2026-12-28T10:00:00+00:00",
+                "hour_candle": "2026-12-28T12:00:00+00:00",
+                "signal_key": "PF_TESTUSD:BUY:2026-12-28T12:00:00+00:00",
+            }],
+        }
+        self.assertTrue(signal_already_sent(
+            state, "PF_TESTUSD",
+            "PF_TESTUSD:BUY:2026-12-28T13:00:00+00:00",
+            "BUY", "2026-12-28T10:00:00+00:00",
+        ))
+
+    def test_archive_persists_btc_context_and_stable_setup_key(self):
+        from scanner import archive_signal
+        state = {}
+        entry = {
+            "symbol": "PF_TESTUSD", "side": "SELL",
+            "setup_time": "2026-12-28T10:00:00+00:00",
+            "rsi_cross": "2026-12-28T10:00:00+00:00",
+        }
+        btc = {"btc_rsi_direction": "نزولی", "btc_lr_slope_pct": -0.1}
+        self.assertTrue(archive_signal(
+            state, entry, "PF_TESTUSD:SELL:2026-12-28T10:00:00+00:00", btc
+        ))
+        self.assertIn(
+            "PF_TESTUSD:SELL:2026-12-28T10:00:00+00:00",
+            state["sent_setup_keys"],
+        )
+        self.assertEqual(state["saved_signals"][0]["btc_context"], btc)
 
 
 class TopTenReserveTests(unittest.TestCase):
