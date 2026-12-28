@@ -119,6 +119,7 @@ def detect_hourly(frame):
             "hour_candle": d.index[last].isoformat(),
             "price": float(d.close.iloc[last]),
             "lr_mid": float(d.lr_mid.iloc[last]),
+            "lr_slope_log": float(np.log1p(slope / 100.0)),
         }
     return None
 
