@@ -199,7 +199,7 @@ def setup_age_hours(setup, now=None):
     return max(0.0, (now.tz_convert("UTC") - stamp).total_seconds() / 3600.0)
 
 
-def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, now=None):
+def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, now=None, require_rsi=False):
     """Keep each RSI-confirmed 10-candle level visible for 34h; allow touch-trigger entries for 24h."""
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
@@ -230,8 +230,9 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
-    # Revalidate existing setups when RSI values are supplied.
-    if rsi_value is not None and rsi_signal is not None:
+    # In the live scanner RSI ordering is mandatory on every cycle.
+    # Missing, invalid, equal, or reversed values immediately invalidate the setup.
+    if require_rsi or rsi_value is not None or rsi_signal is not None:
         try:
             rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
             rsi_aligned = (
@@ -244,6 +245,9 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         if not rsi_aligned:
             setups.pop(symbol, None)
             return None
+        old["rsi_value"] = rsi_value
+        old["rsi_signal"] = rsi_signal
+        old["rsi_position"] = "RSI بالاتر از Signal" if side == "BUY" else "RSI پایین‌تر از Signal"
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
@@ -658,7 +662,8 @@ def format_candidate_report(snapshot):
             f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب جهت‌دار: {float(x.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}%)\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-            f"جایگاه RSI 1h: {float(x.get('rsi_value', 0)):.2f} {'>' if x.get('side') == 'BUY' else '<'} سیگنال {float(x.get('rsi_signal', 0)):.2f} | تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
+            f"موقعیت دو خط RSI در 1h: {'RSI بالاتر از Signal (همسو با BUY)' if x.get('side') == 'BUY' else 'RSI پایین‌تر از Signal (همسو با SELL)'} | RSI: {float(x.get('rsi_value', 0)):.2f} | RSI Signal: {float(x.get('rsi_signal', 0)):.2f} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
+            f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
             f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
@@ -816,6 +821,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
                 state, detected, symbol, current_price, current_slope,
                 rsi_value=float(d.rsi.iloc[-1]) if pd.notna(d.rsi.iloc[-1]) else None,
                 rsi_signal=float(d.rsi_sig.iloc[-1]) if pd.notna(d.rsi_sig.iloc[-1]) else None,
+                require_rsi=True,
             )
             if not setup or not setup.get("eligible"):
                 return None
