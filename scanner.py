@@ -376,7 +376,7 @@ def format_candidate_report(snapshot):
         lines.append(f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
                      f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
                      f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-                     f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}\\n"
+                     f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}\n"
                      f"اعتبار حریم SMC تا: {x.get('zone_valid_until', 'نامشخص')}")
     if not candidates:
         lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
