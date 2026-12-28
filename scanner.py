@@ -376,7 +376,8 @@ def format_candidate_report(snapshot):
         lines.append(f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
                      f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
                      f"قیمت: {float(x.get('last_price', x.get('price', 0))):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-                     f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}")
+                     f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}\\n"
+                     f"اعتبار حریم SMC تا: {x.get('zone_valid_until', 'نامشخص')}")
     if not candidates:
         lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
     return "\n".join(lines)
@@ -543,7 +544,7 @@ def chart_keyboard(symbols):
     return {"inline_keyboard": rows}
 
 
-async def send_chart(session, symbol):
+async def send_chart(session, symbol, state=None):
     h1, m30, m15, btc = await asyncio.gather(
         candles(session, symbol, "1h", 480), candles(session, symbol, "30m", 480),
         candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480))
@@ -554,7 +555,7 @@ async def send_chart(session, symbol):
         data = frame.reset_index()
         data["time"] = data["time"].astype("int64") // 10**6
         return data.to_dict("records")
-    active = load_state().get("active_setups", {}).get(symbol, {})
+    active = (state if state is not None else load_state()).get("active_setups", {}).get(symbol, {})
     zone = None
     if active.get("zone_low") is not None and active.get("zone_high") is not None:
         zone = {
@@ -603,7 +604,7 @@ async def process_telegram_callbacks(session, state):
                     symbol = action.split("|", 1)[1]
                     if symbol.startswith("PF_"):
                         try:
-                            await send_chart(session, symbol)
+                            await send_chart(session, symbol, state)
                         except Exception as exc:
                             await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
                 elif action.startswith("report|"):
