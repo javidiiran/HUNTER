@@ -55,6 +55,33 @@ class CrossTests(unittest.TestCase):
         candles = [{"low": 98.0, "high": 99.0} for _ in range(10)]
         self.assertIsNone(calculate_trade_plan("SELL", 100.0, candles, 100.0, -0.01))
 
+    def test_nexus_style_chart_renders_with_smc_and_indicator_panels(self):
+        import math
+        from datetime import datetime, timezone
+        from PIL import Image
+        from io import BytesIO
+        from charts import render_chart
+
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        def bars(interval_ms):
+            rows = []
+            for i in range(480):
+                close = 100.0 + i * 0.015 + math.sin(i / 7.0) * 1.2
+                op = close - math.sin(i / 3.0) * 0.25
+                rows.append({
+                    "time": now_ms - (480 - i) * interval_ms,
+                    "open": op, "high": max(op, close) + 0.5,
+                    "low": min(op, close) - 0.5, "close": close,
+                    "volume": 1000.0 + (i % 13) * 20,
+                })
+            return rows
+
+        png = render_chart("PF_TESTUSD", bars(3600000), bars(1800000),
+                           bars(900000), bars(3600000))
+        image = Image.open(BytesIO(png))
+        self.assertEqual(image.size, (1200, 1340))
+        self.assertEqual(image.format, "PNG")
+
 
 if __name__ == "__main__":
     unittest.main()
