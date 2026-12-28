@@ -488,7 +488,7 @@ class CrossTests(unittest.TestCase):
             "close": [99.0] * 400,
             "lr_mid": [100.0] * 400,
         }, index=index)
-        result = hourly_filter_diagnostic(d, side="BUY")
+        result = hourly_filter_diagnostic(d)
         self.assertEqual(result["macd_position"], "opposed")
 
     def test_hourly_detection_rejects_opposite_macd_line_alignment(self):
