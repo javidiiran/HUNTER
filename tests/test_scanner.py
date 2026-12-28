@@ -1194,7 +1194,8 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
             "close": [100.0] * len(index), "open": [100.0] * len(index),
             "high": [100.0] * len(index), "low": [100.0] * len(index),
             "volume": [1.0] * len(index),
-        }, index=index)        calculated = indicators(frame)
+        }, index=index)
+        calculated = indicators(frame)
         self.assertEqual(calculated["rsi"].iloc[-1], 50.0)
         self.assertEqual(calculated["rsi_sig"].iloc[-1], 50.0)
 
