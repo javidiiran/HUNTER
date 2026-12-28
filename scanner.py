@@ -116,8 +116,7 @@ def build_price_zone(frame, side, lr_mid):
     }
 
 def detect_hourly(frame):
-    """Find a paired RSI/MACD cross in the last three CLOSED 1h candles,
-    on the correct side of the current LogReg midline for the current slope."""
+    """Find a fresh RSI cross in the last three CLOSED 1h candles with aligned MACD lines."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
     d = indicators(frame).dropna(subset=["lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig"])
@@ -129,11 +128,23 @@ def detect_hourly(frame):
     if slope == 0:
         return None
     side = "BUY" if slope > 0 else "SELL"
+
+    # MACD is a directional state filter on the latest CLOSED 1h candle;
+    # a fresh MACD crossover is deliberately not required.
+    macd_value = float(d.macd.iloc[last])
+    macd_signal = float(d.macd_sig.iloc[last])
+    macd_aligned = (
+        macd_value > macd_signal and macd_value < 0
+        if side == "BUY"
+        else macd_value < macd_signal and macd_value > 0
+    )
+    if not macd_aligned:
+        return None
+
     start = max(1, len(d) - 3)
-    rsi_crosses, macd_crosses = [], []
+    rsi_crosses = []
     for i in range(start, len(d)):
-        # BUY: positive LogReg slope, price below midline, bullish RSI+MACD cross,
-        # MACD below zero. SELL is the exact inverse above the midline.
+        # Keep the original LogReg pullback location and RSI cross requirement.
         on_correct_side = (
             float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
             if side == "BUY"
@@ -141,27 +152,24 @@ def detect_hourly(frame):
         )
         if not on_correct_side:
             continue
-        if side == "BUY":
-            if crossed_up(d.rsi, d.rsi_sig, i):
-                rsi_crosses.append(i)
-            if crossed_up(d.macd, d.macd_sig, i) and d.macd.iloc[i] < 0:
-                macd_crosses.append(i)
-        else:
-            if crossed_down(d.rsi, d.rsi_sig, i):
-                rsi_crosses.append(i)
-            if crossed_down(d.macd, d.macd_sig, i) and d.macd.iloc[i] > 0:
-                macd_crosses.append(i)
-    if not rsi_crosses or not macd_crosses:
+        if side == "BUY" and crossed_up(d.rsi, d.rsi_sig, i):
+            rsi_crosses.append(i)
+        elif side == "SELL" and crossed_down(d.rsi, d.rsi_sig, i):
+            rsi_crosses.append(i)
+    if not rsi_crosses:
         return None
-    rsi_cross, macd_cross = rsi_crosses[-1], macd_crosses[-1]
+
+    rsi_cross = rsi_crosses[-1]
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
-    cross_time = max(d.index[rsi_cross], d.index[macd_cross])
+    rsi_cross_time = d.index[rsi_cross].isoformat()
     return {
         "side": side, "rank_score": abs(slope),
-        "rsi_cross": d.index[rsi_cross].isoformat(),
-        "macd_cross": d.index[macd_cross].isoformat(),
+        "rsi_cross": rsi_cross_time,
+        "macd_value": macd_value,
+        "macd_signal": macd_signal,
+        "macd_direction": side,
         "hour_candle": d.index[last].isoformat(),
-        "setup_time": cross_time.isoformat(),
+        "setup_time": rsi_cross_time,
         "price": float(d.close.iloc[last]),
         "lr_mid": float(d.lr_mid.iloc[last]),
         "lr_slope_log": float(np.log1p(slope / 100.0)),
@@ -187,8 +195,16 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
     if detected:
-        identity = f"{detected['side']}:{detected['rsi_cross']}:{detected['macd_cross']}"
-        if not old or old.get("identity") != identity:
+        identity = f"{detected['side']}:{detected['rsi_cross']}"
+        if old and old.get("side") == detected["side"] and old.get("rsi_cross") == detected["rsi_cross"]:
+            # Migrate legacy paired-cross setups without replacing their fixed SMC zone.
+            old["identity"] = identity
+            old.pop("macd_cross", None)
+            old["setup_time"] = detected["setup_time"]
+            old["macd_value"] = detected.get("macd_value")
+            old["macd_signal"] = detected.get("macd_signal")
+            old["macd_direction"] = detected.get("macd_direction")
+        elif not old or old.get("identity") != identity:
             old = {**detected, "identity": identity, "created_at": tehran_now()}
             setups[symbol] = old
     if not old:
@@ -535,7 +551,7 @@ def format_candidate_report(snapshot):
             f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-            f"تقاطع RSI: {x.get('rsi_cross', '?')} | تقاطع MACD: {x.get('macd_cross', '?')}\n"
+            f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
             f"اعتبار حریم SMC تا: {x.get('zone_valid_until', 'نامشخص')}"
         )
     if not candidates:
@@ -609,7 +625,7 @@ def format_candidate_detail(candidate, snapshot):
         f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
         f"تقاطع RSI: {candidate.get('rsi_cross', '?')}\n"
-        f"تقاطع MACD: {candidate.get('macd_cross', '?')}\n"
+        f"وضعیت MACD یک‌ساعته: {candidate.get('macd_direction', '?')} (MACD {float(candidate.get('macd_value', 0)):.6g} / Signal {float(candidate.get('macd_signal', 0)):.6g})\n"
         f"حریم NEXUS SMC: {zone}\n"
         f"اعتبار ستاپ تا: {candidate.get('zone_valid_until', 'نامشخص')}\n"
         f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
