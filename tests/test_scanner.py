@@ -1053,12 +1053,24 @@ class OscillatorAlignmentTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertIn("PF_TEST", state["active_setups"])
 
-    def test_rsi_warmup_values_remain_unknown_instead_of_becoming_fake_50(self):
+    def test_rsi_matches_nexus_smma_seed_and_signal_sma(self):
         from scanner import indicators
-        frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 103.0]})
+        frame = pd.DataFrame({"close": [100.0, 101.0, 102.0, 101.0, 103.0]})
         result = indicators(frame)
-        self.assertTrue(result["rsi"].isna().all())
-        self.assertTrue(result["rsi_sig"].isna().all())
+        gains, losses = [0.0], [0.0]
+        for a, b in zip(frame.close.iloc[:-1], frame.close.iloc[1:]):
+            gains.append(max(float(b - a), 0.0))
+            losses.append(max(float(a - b), 0.0))
+        def smma(values, n=14):
+            out = [values[0]]
+            for value in values[1:]:
+                out.append((out[-1] * (n - 1) + value) / n)
+            return out
+        ag, al = smma(gains), smma(losses)
+        expected = [50.0 if g + loss == 0 else 100.0 if loss == 0
+                    else 100.0 - 100.0 / (1.0 + g / loss) for g, loss in zip(ag, al)]
+        self.assertAlmostEqual(result.rsi.iloc[-1], expected[-1], places=10)
+        self.assertTrue(result.rsi_sig.isna().all())
 
 
 class HourlyFilterDiagnosticsTests(unittest.TestCase):
@@ -1134,8 +1146,8 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
             "volume": [1.0] * len(index),
         }, index=index)
         calculated = indicators(frame)
-        self.assertTrue(pd.isna(calculated["rsi"].iloc[-1]))
-        self.assertTrue(pd.isna(calculated["rsi_sig"].iloc[-1]))
+        self.assertEqual(calculated["rsi"].iloc[-1], 50.0)
+        self.assertEqual(calculated["rsi_sig"].iloc[-1], 50.0)
 
     def test_indicator_snapshot_keeps_macd_when_rsi_is_unknown(self):
         from scanner import indicator_line_snapshot
@@ -1147,3 +1159,61 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
         self.assertIsNone(snapshot["rsi_value"])
         self.assertEqual(snapshot["macd_value"], 1.2)
         self.assertEqual(snapshot["macd_signal"], 0.8)
+
+
+class NexusFormulaParityTests(unittest.TestCase):
+    def test_macd_uses_nexus_sma_seeded_ema_streams(self):
+        from scanner import indicators
+        close = [100.0 + i * 0.17 + ((i % 7) - 3) * 0.31 for i in range(420)]
+        frame = pd.DataFrame({"close": close})
+        got = indicators(frame)
+
+        def ema(values, n):
+            if len(values) < n:
+                return []
+            alpha = 2.0 / (n + 1.0)
+            out = [sum(values[:n]) / n]
+            for value in values[n:]:
+                out.append(alpha * value + (1.0 - alpha) * out[-1])
+            return out
+
+        fast, slow = ema(close, 12), ema(close, 26)
+        line = [a - b for a, b in zip(fast[-len(slow):], slow)]
+        signal = ema(line, 9)
+        self.assertAlmostEqual(got.macd.iloc[-1], line[-1], places=10)
+        self.assertAlmostEqual(got.macd_sig.iloc[-1], signal[-1], places=10)
+
+    def test_technical_rating_matches_nexus_recommend_all_mapping_and_thresholds(self):
+        from technical_ratings import (
+            classify_recommendation, tradingview_ticker_for_futures_symbol,
+            _parse_rows, TV_INTERVAL_COLUMNS, TV_COLUMNS,
+        )
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_XBTUSD"), "KRAKEN:XBTUSD")
+        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_ETHUSD"), "KRAKEN:ETHUSD")
+        self.assertEqual(classify_recommendation(0.10001), "BULLISH")
+        self.assertEqual(classify_recommendation(-0.10001), "BEARISH")
+        self.assertEqual(classify_recommendation(0.1), "NEUTRAL")
+        self.assertEqual(classify_recommendation(-0.1), "NEUTRAL")
+        self.assertEqual(len(TV_COLUMNS), 6)
+        self.assertEqual(tuple(TV_INTERVAL_COLUMNS), ("5m", "15m", "30m", "1h", "4h", "1d"))
+        parsed = _parse_rows(
+            [{"s": "KRAKEN:ETHUSD", "d": [0.2, -0.2, 0.0, 0.3, -0.3, 0.15]}],
+            {"PF_ETHUSD": "KRAKEN:ETHUSD"},
+        )
+        self.assertEqual(parsed["PF_ETHUSD"][3], 0.3)
+
+    def test_technical_rating_direction_is_audited_separately_for_buy_and_sell(self):
+        from scanner import hourly_filter_diagnostic
+        index = pd.date_range("2026-01-01", periods=5, freq="h", tz="UTC")
+        frame = pd.DataFrame({
+            "lr_slope_pct": [0.2] * 5, "lr_mid": [100.0] * 5,
+            "close": [99.0] * 5, "rsi": [30, 30, 30, 30, 40],
+            "rsi_sig": [35] * 5, "macd": [-2, -2, -2, -2, -1],
+            "macd_sig": [-1.5] * 5,
+        }, index=index)
+        aligned = hourly_filter_diagnostic(frame, {"status": "ok", "ratings": {"1h": "BULLISH"}})
+        opposed = hourly_filter_diagnostic(frame, {"status": "ok", "ratings": {"1h": "BEARISH"}})
+        unknown = hourly_filter_diagnostic(frame, {"status": "unavailable", "ratings": {"1h": None}})
+        self.assertEqual(aligned["technical_rating_position"], "aligned")
+        self.assertEqual(opposed["technical_rating_position"], "opposed")
+        self.assertEqual(unknown["technical_rating_position"], "unknown")
