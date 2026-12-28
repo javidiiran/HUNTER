@@ -230,21 +230,20 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
-    # Revalidate the live CLOSED-1h RSI line ordering on every scan cycle.
-    # A BUY setup is valid only while RSI > its signal; SELL only while RSI < signal.
-    if rsi_value is not None and rsi_signal is not None:
-        try:
-            rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
-            rsi_aligned = (
-                rsi_value > rsi_signal if side == "BUY"
-                else rsi_value < rsi_signal if side == "SELL"
-                else False
-            )
-        except (TypeError, ValueError):
-            rsi_aligned = False
-        if not rsi_aligned:
-            setups.pop(symbol, None)
-            return None
+    # Mandatory every-cycle gate: missing/invalid RSI data is NOT permission
+    # to keep a setup. BUY requires RSI above signal; SELL requires RSI below.
+    try:
+        rsi_value, rsi_signal = float(rsi_value), float(rsi_signal)
+        rsi_aligned = (
+            np.isfinite(rsi_value) and np.isfinite(rsi_signal)
+            and (rsi_value > rsi_signal if side == "BUY"
+                 else rsi_value < rsi_signal if side == "SELL" else False)
+        )
+    except (TypeError, ValueError):
+        rsi_aligned = False
+    if not rsi_aligned:
+        setups.pop(symbol, None)
+        return None
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
@@ -349,6 +348,18 @@ def rank_candidates(items, limit=TOP_N):
     valid = []
     for item in items:
         if not item:
+            continue
+        # Final selection gate: never rank candidates unless the latest closed
+        # 1h RSI ordering is present and agrees with the candidate direction.
+        try:
+            rsi_value = float(item["rsi_value"])
+            rsi_signal = float(item["rsi_signal"])
+            side = item.get("side")
+            if not (np.isfinite(rsi_value) and np.isfinite(rsi_signal)
+                    and (rsi_value > rsi_signal if side == "BUY"
+                         else rsi_value < rsi_signal if side == "SELL" else False)):
+                continue
+        except (KeyError, TypeError, ValueError):
             continue
         distance = item.get("distance_from_24h_extreme_pct")
         if distance is None:
@@ -799,6 +810,9 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             directional_slope = current_slope if side == "BUY" else -current_slope
             if not np.isfinite(directional_slope) or directional_slope <= 0:
                 return None
+            # Carry the exact closed-1h RSI ordering into the final ranker.
+            setup["rsi_value"] = float(d.rsi.iloc[-1])
+            setup["rsi_signal"] = float(d.rsi_sig.iloc[-1])
             setup["rank_score"] = float(directional_slope)
             setup["logreg_slope_pct"] = float(current_slope)
             reference_24h = day_low if side == "BUY" else day_high
