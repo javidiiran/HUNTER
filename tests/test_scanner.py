@@ -128,10 +128,9 @@ class CrossTests(unittest.TestCase):
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
         setup = update_active_setups(state, None, "PF_TEST", 110.0, 1.0, now=now)
-        self.assertIsNone(setup)
-        self.assertIn("PF_TEST", state["active_setups"])
-        self.assertFalse(state["active_setups"]["PF_TEST"]["in_zone"])
-        self.assertFalse(entry_zone_allowed(state["active_setups"]["PF_TEST"], 100.0, now))
+        self.assertTrue(setup["eligible"])
+        self.assertFalse(setup["in_zone"])
+        self.assertFalse(entry_zone_allowed(setup, 100.0, now))
 
     def test_box_touch_controls_eligibility_state_but_box_remains_listed(self):
         from scanner import update_active_setups
@@ -143,9 +142,8 @@ class CrossTests(unittest.TestCase):
         }
         state = {"active_setups": {"PF_TEST": dict(base)}}
         outside = update_active_setups(state, None, "PF_TEST", 100.0, -1.0, now=now)
-        self.assertIsNone(outside)
-        self.assertIn("PF_TEST", state["active_setups"])
-        self.assertFalse(state["active_setups"]["PF_TEST"]["in_zone"])
+        self.assertTrue(outside["eligible"])
+        self.assertFalse(outside["in_zone"])
         state["active_setups"]["PF_TEST"] = dict(base)
         inside = update_active_setups(state, None, "PF_TEST", 110.0, -1.0, now=now)
         self.assertTrue(inside["in_zone"])
@@ -217,13 +215,35 @@ class CrossTests(unittest.TestCase):
         first = update_active_setups(state, setup, "PF_TEST", 100.0, 1.0, now=now)
         self.assertTrue(first["in_zone"])
         outside = update_active_setups(state, None, "PF_TEST", 102.0, 1.0, now=now)
-        self.assertIsNone(outside)
-        self.assertIn("PF_TEST", state["active_setups"])
-        self.assertFalse(state["active_setups"]["PF_TEST"]["in_zone"])
+        self.assertFalse(outside["in_zone"])
         returned = update_active_setups(state, None, "PF_TEST", 100.5, 1.0, now=now)
         self.assertTrue(returned["in_zone"])
         self.assertEqual(returned["zone_low"], 99.0)
         self.assertEqual(returned["zone_high"], 101.0)
+
+    def test_live_top10_admission_requires_price_inside_box_but_keeps_setup_for_reentry(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "identity": "BUY:old", "rsi_cross": "rsi-time",
+            "macd_cross": "macd-time",
+            "box_created_at": (now - pd.Timedelta(hours=1)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0,
+        }}}
+        outside = update_active_setups(
+            state, None, "PF_TEST", 102.0, 0.2,
+            rsi_value=60.0, rsi_signal=50.0, macd_value=1.0, macd_signal=0.5,
+            require_rsi=True, require_macd=True, now=now,
+        )
+        self.assertIsNone(outside)
+        self.assertIn("PF_TEST", state["active_setups"])
+        inside = update_active_setups(
+            state, None, "PF_TEST", 100.0, 0.2,
+            rsi_value=60.0, rsi_signal=50.0, macd_value=1.0, macd_signal=0.5,
+            require_rsi=True, require_macd=True, now=now,
+        )
+        self.assertIsNotNone(inside)
+        self.assertTrue(inside["in_zone"])
 
     def test_box_is_retained_for_34h_even_after_price_break_or_slope_flip(self):
         from scanner import update_active_setups
