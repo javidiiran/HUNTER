@@ -141,11 +141,11 @@ async def main():
                 key=f"{symbol}:{signal['side']}:{candle_time}"
                 if state.get(symbol)==key: continue
                 stamp=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-                message=(f"{'🟢 BUY' if signal['side']=='BUY' else '🔴 SELL'} | {symbol}\\n"
-                         f"قیمت: {signal['price']:.8g}\\nLogReg وسط: {signal['lr_mid']:.8g}\\n"
-                         f"کندل یک‌ساعته: {candle_time}\\nکشف: {stamp}\\n"
+                message=(f"{'🟢 BUY' if signal['side']=='BUY' else '🔴 SELL'} | {symbol}\n"
+                         f"قیمت: {signal['price']:.8g}\nLogReg وسط: {signal['lr_mid']:.8g}\n"
+                         f"کندل یک‌ساعته: {candle_time}\nکشف: {stamp}\n"
                          "شرایط: LogReg + RSI cross + MACD cross")
-                logging.info(message.replace("\\n"," | "))
+                logging.info(message.replace("\n"," | "))
                 delivered=await telegram(session,message)
                 if delivered:
                     state[symbol]=key
