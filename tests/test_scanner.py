@@ -1122,3 +1122,28 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
         self.assertEqual(summary["BUY"]["macd_unknown"], 1)
         self.assertEqual(summary["SELL"]["logreg_direction"], 1)
         self.assertEqual(summary["SELL"]["rsi_cross_not_formed"], 1)
+
+
+    def test_flat_price_does_not_fabricate_neutral_rsi(self):
+        from scanner import indicators
+        from scanner import LOOKBACK
+        index = pd.date_range("2026-01-01", periods=LOOKBACK + 30, freq="h", tz="UTC")
+        frame = pd.DataFrame({
+            "close": [100.0] * len(index), "open": [100.0] * len(index),
+            "high": [100.0] * len(index), "low": [100.0] * len(index),
+            "volume": [1.0] * len(index),
+        }, index=index)
+        calculated = indicators(frame)
+        self.assertTrue(pd.isna(calculated["rsi"].iloc[-1]))
+        self.assertTrue(pd.isna(calculated["rsi_sig"].iloc[-1]))
+
+    def test_indicator_snapshot_keeps_macd_when_rsi_is_unknown(self):
+        from scanner import indicator_line_snapshot
+        frame = pd.DataFrame([{
+            "rsi": float("nan"), "rsi_sig": float("nan"),
+            "macd": 1.2, "macd_sig": 0.8,
+        }])
+        snapshot = indicator_line_snapshot(frame)
+        self.assertIsNone(snapshot["rsi_value"])
+        self.assertEqual(snapshot["macd_value"], 1.2)
+        self.assertEqual(snapshot["macd_signal"], 0.8)
