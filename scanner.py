@@ -312,9 +312,56 @@ def trigger_5m(frame, side):
     return None
 
 
+def _percentile_scores(values, higher_is_better):
+    """Map a metric to 0..100 percentile scores; tied values share their average rank."""
+    count = len(values)
+    if count <= 1:
+        return [100.0] * count
+    order = sorted(range(count), key=lambda i: values[i], reverse=higher_is_better)
+    scores = [0.0] * count
+    position = 0
+    while position < count:
+        end = position + 1
+        value = values[order[position]]
+        while end < count and values[order[end]] == value:
+            end += 1
+        average_rank = (position + end - 1) / 2.0
+        score = 100.0 * average_rank / (count - 1)
+        if not higher_is_better:
+            score = 100.0 - score
+        for offset in range(position, end):
+            scores[order[offset]] = score
+        position = end
+    return scores
+
+
 def rank_candidates(items, limit=TOP_N):
-    valid = [x for x in items if x and x.get("rank_score", 0) > 0]
-    ranked = sorted(valid, key=lambda x: x["rank_score"], reverse=True)[:limit]
+    """Equal-weight ranking: proximity to prior-24h low and directional LogReg slope."""
+    valid = [
+        x for x in items
+        if x
+        and float(x.get("rank_score", 0) or 0) > 0
+        and x.get("distance_from_day_low_pct") is not None
+        and np.isfinite(float(x["distance_from_day_low_pct"]))
+        and float(x["distance_from_day_low_pct"]) >= 0
+    ]
+    if not valid:
+        return []
+    proximity_scores = _percentile_scores(
+        [float(x["distance_from_day_low_pct"]) for x in valid],
+        higher_is_better=False,
+    )
+    slope_scores = _percentile_scores(
+        [float(x["rank_score"]) for x in valid],
+        higher_is_better=True,
+    )
+    for item, proximity, slope in zip(valid, proximity_scores, slope_scores):
+        item["proximity_score"] = proximity
+        item["slope_score"] = slope
+        item["average_score"] = (proximity + slope) / 2.0
+    ranked = sorted(valid, key=lambda x: (
+        x["average_score"], x["proximity_score"], x["slope_score"]
+    ), reverse=True)[:limit]
     for rank, item in enumerate(ranked, 1):
         item["rank"] = rank
     return ranked
@@ -558,7 +605,9 @@ def format_candidate_report(snapshot):
                      else "باکس ۱۰ کندلی در دسترس نیست")
         live_price = f"{float(x['last_price']):.8g}" if x.get("last_price") is not None else "ناموجود"
         lines.append(
-            f"{n}. {side} {x.get('symbol', '?')} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
+            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {float(x.get('average_score', 0)):.1f}/100\n"
+            f"نزدیکی به کف ۲۴ساعت: {float(x.get('proximity_score', 0)):.1f}/100 (فاصله {float(x.get('distance_from_day_low_pct', 0)):.3f}%) | امتیاز شیب: {float(x.get('slope_score', 0)):.1f}/100\n"
+            f"کف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} | شیب LogReg: {float(x.get('rank_score', 0)):.5f}%\n"
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
@@ -630,7 +679,10 @@ def format_candidate_detail(candidate, snapshot):
     return (
         f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
-        f"شیب LogReg یک‌ساعته: {float(candidate.get('rank_score', 0)):.5f}%\n"
+        f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
+        f"امتیاز نزدیکی به کف ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله از کف: {float(candidate.get('distance_from_day_low_pct', 0)):.3f}%\n"
+        f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | شیب: {float(candidate.get('rank_score', 0)):.5f}%\n"
+        f"کف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g}\n"
         f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
         f"قیمت زنده بازار: {live_price}\n"
         f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
@@ -713,6 +765,14 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             setup = update_active_setups(state, detected, symbol, current_price, current_slope)
             if not setup or not setup.get("eligible"):
                 return None
+            # Distance is measured from the lowest LOW of the last 24 CLOSED 1h candles.
+            day_window = closed.iloc[-24:]
+            day_low = float(day_window.low.astype(float).min())
+            if current_price is None or not np.isfinite(float(current_price)) or float(current_price) <= 0 or day_low <= 0:
+                return None
+            distance_from_day_low_pct = max(0.0, (float(current_price) - day_low) / day_low * 100.0)
+            setup["day_low_24h"] = day_low
+            setup["distance_from_day_low_pct"] = distance_from_day_low_pct
             return {**setup, "symbol": symbol}
         except Exception as exc:
             logging.warning("1h %s: %s", symbol, exc)
