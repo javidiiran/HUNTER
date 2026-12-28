@@ -410,7 +410,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
     old["signal_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=24)).isoformat()
     # Retain the setup outside the fixed box, but publish it only on a live touch.
     # Returning inside later re-enables it without creating a new box.
-    if not old["in_zone"]:
+    if require_macd and not old["in_zone"]:
         return None
     return old
 
