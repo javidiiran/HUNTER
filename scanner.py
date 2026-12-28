@@ -622,11 +622,16 @@ def entry_zone_allowed(candidate, entry_price, now=None):
 def closed_candles(frame, timeframe_seconds, now=None):
     if frame is None or frame.empty:
         return frame
-    now = now or pd.Timestamp.now(tz="UTC")
-    # Kraken chart timestamps are candle opening times in milliseconds.
-    latest_open = frame.index[-1]
-    if latest_open.tzinfo is None:
-        latest_open = latest_open.tz_localize("UTC")
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    else:
+        now = now.tz_convert("UTC")
+    # Kraken chart timestamps are candle opening times. Test/stub frames with
+    # non-time indexes cannot be classified as open, so leave them unchanged.
+    latest_open = pd.to_datetime(frame.index[-1], utc=True, errors="coerce")
+    if pd.isna(latest_open):
+        return frame
     if (now - latest_open).total_seconds() < timeframe_seconds:
         return frame.iloc[:-1]
     return frame
