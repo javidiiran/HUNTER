@@ -743,11 +743,11 @@ class CrossTests(unittest.TestCase):
         snapshot = {
             "updated_at_tehran": "2026-12-28 12:00:00",
             "candidates": [
-                {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 56, "rsi_signal": 50},
+                {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 56, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4},
                 {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
                 {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
                 {"symbol": "PF_MISSING", "side": "SELL"},
-                {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 44, "rsi_signal": 50},
+                {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 44, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4},
             ],
         }
         with TemporaryDirectory() as directory:
@@ -800,9 +800,9 @@ class StrictRsiAdmissionTests(unittest.TestCase):
         from unittest.mock import patch
         from scanner import save_candidates, load_candidates, format_candidate_report
         rows = [
-            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50},
+            {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 55, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4},
             {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
-            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50},
+            {"symbol": "PF_GOOD_SELL", "side": "SELL", "rsi_value": 45, "rsi_signal": 50, "macd_value": -0.8, "macd_signal": -0.4},
             {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
         ]
         with TemporaryDirectory() as directory:
@@ -822,7 +822,7 @@ class StrictRsiAdmissionTests(unittest.TestCase):
 
 
 class OscillatorReportTests(unittest.TestCase):
-    def test_indicator_snapshot_reports_rsi_and_macd_relative_to_signal_and_zero(self):
+    def test_indicator_snapshot_reports_rsi_and_macd_relative_to_signal_only(self):
         from scanner import indicator_line_snapshot
         frame = pd.DataFrame([{
             "rsi": 61.25, "rsi_sig": 54.5,
@@ -831,7 +831,7 @@ class OscillatorReportTests(unittest.TestCase):
         result = indicator_line_snapshot(frame)
         self.assertEqual(result["rsi_relation"], "RSI بالاتر Signal")
         self.assertEqual(result["macd_relation"], "MACD بالاتر Signal")
-        self.assertEqual(result["macd_zero_position"], "MACD پایین صفر | MACD Signal پایین صفر")
+        self.assertNotIn("macd_zero_position", result)
         self.assertEqual(result["rsi_value"], 61.25)
         self.assertEqual(result["macd_signal"], -0.25)
 
@@ -841,9 +841,10 @@ class OscillatorReportTests(unittest.TestCase):
             "rsi": 50, "rsi_sig": 50, "macd": 0, "macd_sig": 0,
         }]))
         self.assertEqual(equal["rsi_relation"], "RSI برابر Signal")
-        self.assertEqual(equal["macd_zero_position"], "MACD روی صفر | MACD Signal روی صفر")
+        self.assertNotIn("macd_zero_position", equal)
         missing = indicator_line_snapshot(pd.DataFrame([{"rsi": 50}]))
         self.assertEqual(missing["macd_relation"], "نامشخص")
+        self.assertNotIn("macd_zero_position", missing)
 
     def test_final_and_saved_signal_reports_include_both_indicator_line_positions(self):
         from scanner import format_saved_signal
@@ -856,14 +857,14 @@ class OscillatorReportTests(unittest.TestCase):
             "rsi_relation": "RSI پایین‌تر Signal",
             "macd_value": 0.15, "macd_signal": 0.2,
             "macd_relation": "MACD پایین‌تر Signal",
-            "macd_zero_position": "MACD بالای صفر | MACD Signal بالای صفر",
             "trigger_15m": "t15", "trigger_5m": "t5",
         }
         report = format_saved_signal(saved, 1)
         self.assertIn("RSI 42.50", report)
         self.assertIn("RSI پایین‌تر از Signal", report)
         self.assertIn("MACD 0.150000", report)
-        self.assertIn("MACD بالای صفر", report)
+        self.assertIn("MACD پایین‌تر از Signal (همسو SELL)", report)
+        self.assertNotIn("صفر", report)
 
 if __name__ == "__main__":
     unittest.main()
@@ -888,6 +889,35 @@ class OscillatorAlignmentTests(unittest.TestCase):
             "side": "SELL", "rsi_value": 39, "rsi_signal": 44,
             "macd_value": -0.2, "macd_signal": -0.4,
         }))
+
+    def test_rank_and_persistence_reject_candidates_with_macd_in_wrong_direction(self):
+        from scanner import rank_candidates, save_candidates, load_candidates
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        rows = [
+            {"symbol": "PF_BUY_OK", "side": "BUY", "rsi_value": 60, "rsi_signal": 50,
+             "macd_value": 1.0, "macd_signal": 0.5, "rank_score": 1.0,
+             "distance_from_24h_extreme_pct": 0.5},
+            {"symbol": "PF_BUY_BAD_MACD", "side": "BUY", "rsi_value": 60, "rsi_signal": 50,
+             "macd_value": 0.4, "macd_signal": 0.5, "rank_score": 1.0,
+             "distance_from_24h_extreme_pct": 0.5},
+            {"symbol": "PF_SELL_OK", "side": "SELL", "rsi_value": 40, "rsi_signal": 50,
+             "macd_value": -1.0, "macd_signal": -0.5, "rank_score": 1.0,
+             "distance_from_24h_extreme_pct": 0.5},
+            {"symbol": "PF_SELL_BAD_MACD", "side": "SELL", "rsi_value": 40, "rsi_signal": 50,
+             "macd_value": -0.4, "macd_signal": -0.5, "rank_score": 1.0,
+             "distance_from_24h_extreme_pct": 0.5},
+        ]
+        ranked = rank_candidates(rows)
+        self.assertEqual({x["symbol"] for x in ranked}, {"PF_BUY_OK", "PF_SELL_OK"})
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "top10.json"
+            with patch("scanner.CANDIDATES_FILE", path):
+                save_candidates(rows)
+                snapshot = load_candidates()
+            self.assertEqual({x["symbol"] for x in snapshot["candidates"]},
+                             {"PF_BUY_OK", "PF_SELL_OK"})
 
     def test_missing_nan_or_equal_macd_is_rejected(self):
         from scanner import oscillator_positions_match_side
