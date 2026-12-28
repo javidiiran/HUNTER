@@ -1,6 +1,6 @@
 import math
 import unittest
-from nexus.fatigue_guard import evaluate_hourly_fatigue
+from fatigue_guard import evaluate_hourly_fatigue
 
 def candles_from_closes(closes):
     rows=[]
