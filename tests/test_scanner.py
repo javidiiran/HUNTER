@@ -496,18 +496,18 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(ticker_market_price(stale, now), 100.0)
         self.assertIsNone(ticker_market_price({"last": 0, "bid": 0, "ask": 0}, now))
 
-    def test_missing_live_price_blocks_post_grace_zone_eligibility(self):
-        from scanner import update_active_setups
+    def test_missing_live_price_keeps_box_visible_but_blocks_entry(self):
+        from scanner import update_active_setups, entry_zone_allowed
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r:m",
-            "setup_time": (now - pd.Timedelta(hours=4)).isoformat(),
+            "side": "BUY", "identity": "BUY:r",
+            "box_created_at": (now - pd.Timedelta(hours=4)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
         setup = update_active_setups(state, None, "PF_TEST", None, 0.1, now=now)
-        self.assertFalse(setup["eligible"])
+        self.assertTrue(setup["eligible"])
         self.assertIsNone(setup["last_price"])
-
+        self.assertFalse(entry_zone_allowed(setup, 100.0, now))
 
     def test_ranked_candidates_receive_stable_display_ranks(self):
         from scanner import rank_candidates
