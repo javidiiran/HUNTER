@@ -632,19 +632,51 @@ def closed_candles(frame, timeframe_seconds, now=None):
     return frame
 
 
-def trigger_15m(frame, side):
-    """15m directional trigger: MACD alignment and EMA20; no RSI cross is required."""
+def histogram_tip_shape(histogram, side, window=4):
+    """Detect a rising valley for BUY or falling peak for SELL in connected MACD histogram tips."""
+    values = np.asarray(histogram, dtype=float)[-window:]
+    if len(values) < 4 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
+        return False, None
+    slope = float(np.polyfit(np.arange(len(values), dtype=float), values, 1)[0])
+    diffs = np.diff(values)
+    if side == "BUY":
+        pivot = next((i for i in range(1, len(values) - 1)
+                      if values[i] <= values[i - 1] and values[i] < values[i + 1]), None)
+        valid = slope > 0 and int(np.sum(diffs > 0)) >= 2 and (pivot is None or values[-1] > values[pivot])
+    else:
+        pivot = next((i for i in range(1, len(values) - 1)
+                      if values[i] >= values[i - 1] and values[i] > values[i + 1]), None)
+        valid = slope < 0 and int(np.sum(diffs < 0)) >= 2 and (pivot is None or values[-1] < values[pivot])
+    return bool(valid), (pivot + 1 if pivot is not None else len(values) - 1) if valid else None
+
+
+def trigger_15m(frame, side, now=None):
+    """Inspect the latest four closed 15m candles; preserve a still-valid pre-RSI-cross trigger."""
+    if frame is None or len(frame) < 40 or side not in ("BUY", "SELL"):
+        return None
+    frame = closed_candles(frame, 15 * 60, now)
     if frame is None or len(frame) < 40:
         return None
-    d = indicators(frame).dropna(subset=["macd_sig"])
+    d = indicators(frame).dropna(subset=["macd_sig", "ema20", "macd_hist"])
     if len(d) < 4:
         return None
-    i = len(d) - 1
+    recent, latest = d.iloc[-4:], d.iloc[-1]
     if side == "BUY":
-        aligned = d.macd.iloc[i] > d.macd_sig.iloc[i] and d.close.iloc[i] > d.ema20.iloc[i]
+        aligned = recent[(recent.macd > recent.macd_sig) & (recent.close > recent.ema20)]
+        price_aligned = latest.close > latest.ema20
     else:
-        aligned = d.macd.iloc[i] < d.macd_sig.iloc[i] and d.close.iloc[i] < d.ema20.iloc[i]
-    return d.index[i].isoformat() if aligned else None
+        aligned = recent[(recent.macd < recent.macd_sig) & (recent.close < recent.ema20)]
+        price_aligned = latest.close < latest.ema20
+    shape_ok, confirmation = histogram_tip_shape(recent.macd_hist.to_numpy(), side, 4)
+    if len(aligned) and price_aligned:
+        event_time = aligned.index[-1]
+        event_hist = float(d.loc[event_time, "macd_hist"])
+        current_hist = float(latest.macd_hist)
+        if current_hist >= event_hist if side == "BUY" else current_hist <= event_hist:
+            return event_time.isoformat()
+    if shape_ok and price_aligned:
+        return d.index[len(d) - 4 + int(confirmation)].isoformat()
+    return None
 
 
 def aggregate_10m_candles(frame5, now=None):
@@ -688,24 +720,28 @@ def trigger_10m(frame, side):
 
 
 
-def trigger_5m(frame, side):
-    """5m entry trigger: prior-three-bar breakout, volume expansion and EMA alignment."""
+def trigger_5m(frame, side, now=None):
+    """5m entry trigger: closed-bar breakout, volume/EMA confirmation and aligned MACD-tip slope."""
+    if frame is None or len(frame) < 30 or side not in ("BUY", "SELL"):
+        return None
+    frame = closed_candles(frame, 5 * 60, now)
     if frame is None or len(frame) < 30:
         return None
-    d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21"])
+    d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21", "macd_hist"])
     if len(d) < 22:
         return None
     i = len(d) - 1
     prior = d.iloc[i - 3:i]
     baseline = float(d.volume.iloc[i - 20:i].mean())
     volume_ok = baseline <= 0 or d.volume.iloc[i] >= 1.2 * baseline
+    histogram_ok, _ = histogram_tip_shape(d.macd_hist.iloc[-4:].to_numpy(), side, 4)
     if side == "BUY":
         breakout = d.close.iloc[i] > prior.high.max()
         trend = d.close.iloc[i] > d.ema20.iloc[i] and d.ema9.iloc[i] > d.ema21.iloc[i]
     else:
         breakout = d.close.iloc[i] < prior.low.min()
         trend = d.close.iloc[i] < d.ema20.iloc[i] and d.ema9.iloc[i] < d.ema21.iloc[i]
-    return d.index[i].isoformat() if breakout and trend and volume_ok else None
+    return d.index[i].isoformat() if breakout and trend and volume_ok and histogram_ok else None
 
 
 async def refresh_candidate_triggers(session, sem, candidates):
@@ -1177,7 +1213,9 @@ def format_candidate_report(snapshot):
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
         fatigue = x.get("hourly_fatigue_score")
-        fatigue_text = f"{fatigue}/100" if fatigue is not None else "نامشخص"
+        fatigue_text = f"{fatigue}/100" if fatigue is not None else (
+            f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
+        )
         ratings = x.get("technical_ratings_all") or {}
         rating_text = " | ".join(
             f"{tf} {technical_rating_dot(ratings.get(tf))}"
@@ -1428,6 +1466,11 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             )
             setup["hourly_fatigue_score"] = fatigue_report.get("score")
             setup["hourly_fatigue_status"] = fatigue_report.get("status", "unknown")
+            setup["hourly_fatigue_reason"] = fatigue_report.get("reason")
+            setup["hourly_fatigue_evidence_groups"] = fatigue_report.get("evidence_group_count")
+            if fatigue_report.get("status") == "unknown":
+                logging.warning("%s %s 1h fatigue unknown: %s (closed_candles=%d)",
+                                symbol, side, fatigue_report.get("reason"), len(closed))
             # Convert signed LogReg slope into directional strength: positive BUY
             # slope, or increasingly negative SELL slope, earns a higher score.
             directional_slope = current_slope if side == "BUY" else -current_slope
@@ -1491,6 +1534,7 @@ async def check_entry(session, sem, candidate, market_prices=None):
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
             frame15 = closed_candles(frame15, 15 * 60, now)
+            frame5 = closed_candles(frame5, 5 * 60, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -1574,6 +1618,7 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 "price": entry, **signal_indicators,
                 "hourly_fatigue_score": fatigue.get("score"),
                 "hourly_fatigue_status": fatigue.get("status"),
+                "hourly_fatigue_reason": fatigue.get("reason"),
                 "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
                 "technical_ratings_all": candidate.get("technical_ratings_all", {}),
                 "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
