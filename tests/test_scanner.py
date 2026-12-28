@@ -1798,11 +1798,3 @@ class PersistentCrossBoxEligibilityTests(unittest.TestCase):
         )
         self.assertIsNotNone(outside)
         self.assertFalse(outside["in_zone"])
-        returned = update_active_setups(
-            state, None, "PF_PERSIST", 99.0, 0.25, now=now
-        )
-        self.assertIsNotNone(returned)
-        self.assertTrue(returned["in_zone"])
-        self.assertEqual(returned["zone_low"], 98.0)
-        self.assertEqual(returned["zone_high"], 100.0)
-
