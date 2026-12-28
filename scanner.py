@@ -319,7 +319,7 @@ async def main():
             for entry in entries:
                 if not entry:
                     continue
-                key = f"{entry['symbol']}:{entry['side']}:{entry['hour_candle']}:{entry['trigger_5m']}"
+                key = f"{entry['symbol']}:{entry['side']}:{entry['hour_candle']}"
                 if state.get(entry["symbol"]) == key:
                     continue
                 label = "🟢 BUY" if entry["side"] == "BUY" else "🔴 SELL"
