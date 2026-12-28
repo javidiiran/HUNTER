@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 20:49:59",
+  "updated_at_tehran": "2026-12-28 20:55:22",
   "count": 1,
   "candidates": [
     {
@@ -34,9 +34,9 @@
       "rsi_signal": 41.45341800339515,
       "rsi_position": "RSI بالاتر از Signal",
       "macd_relation": "MACD پایین‌تر Signal",
-      "last_price": 27810.0,
+      "last_price": 27808.5,
       "in_zone": false,
-      "age_hours": 1.0776016272222222,
+      "age_hours": 1.1675702408333333,
       "grace_active": false,
       "signal_valid": true,
       "eligible": true,
@@ -62,8 +62,8 @@
       "day_low_24h": 27602.0,
       "day_high_24h": 27965.0,
       "reference_24h_price": 27602.0,
-      "distance_from_24h_extreme_pct": 0.7535685819868125,
-      "distance_from_day_low_pct": 0.7535685819868125,
+      "distance_from_24h_extreme_pct": 0.7481341931744077,
+      "distance_from_day_low_pct": 0.7481341931744077,
       "macd_setup_value": -42.86593716304924,
       "macd_setup_signal": -42.91760021172142,
       "macd_setup_hist_slope": 4.198710885516128,
