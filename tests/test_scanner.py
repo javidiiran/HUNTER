@@ -2022,6 +2022,17 @@ class TopTenPersistencePolicyTests(unittest.TestCase):
         self.assertNotIn("asset|PF_XRPUSD", callbacks)
 
 
+class HourlyFatigueEligibilityTests(unittest.TestCase):
+    def test_only_healthy_fatigue_status_passes_candidate_and_signal_gate(self):
+        from scanner import hourly_fatigue_allows_candidate
+        self.assertTrue(hourly_fatigue_allows_candidate({"status": "healthy"}))
+        for status in ("caution", "blocked", "unknown", "clear", None):
+            with self.subTest(status=status):
+                self.assertFalse(hourly_fatigue_allows_candidate({"status": status}))
+        self.assertFalse(hourly_fatigue_allows_candidate(None))
+        self.assertFalse(hourly_fatigue_allows_candidate({}))
+
+
 class PersistentCrossBoxEligibilityTests(unittest.TestCase):
     def _candidate(self, side):
         buy = side == "BUY"
