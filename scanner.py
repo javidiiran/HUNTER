@@ -386,6 +386,7 @@ async def check_entry(session, sem, candidate):
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "price": entry,
                 "lr_mid": candidate["lr_mid"], "trigger_15m": t15, "trigger_5m": t5,
+                "zone_low": candidate["zone_low"], "zone_high": candidate["zone_high"],
                 "margin_loss_pct": 30.0, **plan,
             }
         except Exception as exc:
@@ -446,6 +447,8 @@ async def process_telegram_callbacks(session, state):
                     try: await send_chart(session,symbol)
                     except Exception as exc:
                         await telegram(session,f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
+            elif action.startswith("report|"):
+                await handle_report_callback(session, state, action.split("|", 1)[1])
     except Exception as exc:
         logging.warning("Telegram callback polling failed: %s",exc)
 
@@ -461,6 +464,7 @@ async def main():
         symbols = await instruments(session)
         logging.info("Loaded %d active PF futures contracts", len(symbols))
         state = load_state()
+        await telegram(session, "منوی گزارش‌های اسکنر | اطلاعات از آخرین داده‌های ذخیره‌شده خوانده می‌شوند.", report_menu_keyboard())
         sem = asyncio.Semaphore(WORKERS)
         cycle = 0
         while time.monotonic() < deadline:
@@ -479,9 +483,9 @@ async def main():
                             f"{n}. {arrow} {c['symbol']} | شیب: {c['rank_score']:.5f}% | "
                             f"باکس: {c['zone_low']:.8g} تا {c['zone_high']:.8g}"
                         )
-                    list_sent = await telegram(session, "\n".join(lines), chart_keyboard([x["symbol"] for x in candidates]))
+                    list_sent = await telegram(session, "\n".join(lines), report_menu_keyboard([x["symbol"] for x in candidates]))
                 else:
-                    list_sent = await telegram(session, "فهرست ده ارز برتر فعلاً خالی است؛ هیچ ارز واجد شرایط یک‌ساعته نیست.")
+                    list_sent = await telegram(session, "فهرست ده ارز برتر فعلاً خالی است؛ هیچ ارز واجد شرایط یک‌ساعته نیست.", report_menu_keyboard())
                 if list_sent:
                     state["__top10_signature__"] = signature
 
@@ -509,8 +513,14 @@ async def main():
                     "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است."
                 )
                 logging.info(message.replace("\n", " | "))
-                delivered = await telegram(session, message, chart_keyboard([entry['symbol']]))
+                delivered = await telegram(session, message, report_menu_keyboard([entry['symbol']]))
                 if delivered:
+                    saved = dict(entry)
+                    saved["created_at_tehran"] = tehran_now()
+                    saved["signal_key"] = key
+                    history = state.setdefault("saved_signals", [])
+                    if not any(x.get("signal_key") == key for x in history):
+                        history.append(saved)
                     state[entry["symbol"]] = key
             await process_telegram_callbacks(session, state)
             save_state(state)
