@@ -31,13 +31,13 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Scan Kraken Futures continuously
         env:
-          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: \${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           LOGREG_LENGTH: "300"
           POLL_SECONDS: "30"
           SCAN_RUNTIME_SECONDS: "20400"
-          GITHUB_TOKEN: \${{ github.token }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: python scanner.py
       - name: Persist signal and candidate state
         if: always()
