@@ -85,34 +85,34 @@ def crossed_down(a, b, i):
     return a.iloc[i - 1] >= b.iloc[i - 1] and a.iloc[i] < b.iloc[i]
 
 
-def build_price_zone(frame, side, lr_mid):
-    """Select the nearest matching NEXUS SMC 1h order-block level; never gate by distance."""
-    if frame is None or len(frame) < 202:
+def build_price_zone(frame, side, lr_mid=None):
+    """Build a fixed support/resistance box from the last 10 CLOSED 1h candles."""
+    if frame is None or len(frame) < 10:
         return None
-    rows = frame.reset_index()
-    rows["time"] = rows["time"].astype("int64") // 10**6
-    now_ms = int(pd.Timestamp.now(tz="UTC").timestamp() * 1000)
-    smc_candles = candles_from_rows(rows.to_dict("records"), 3600, now_ms)
-    if len(smc_candles) < 202:
+    recent = frame.iloc[-10:]
+    if side == "BUY":
+        idx = recent.low.astype(float).idxmin()
+        candle = recent.loc[idx]
+        low = float(candle.low)
+        high = min(float(candle.open), float(candle.close))
+        if high <= low:
+            high = float(candle.high)
+        source = "last_10x1h_support"
+    else:
+        idx = recent.high.astype(float).idxmax()
+        candle = recent.loc[idx]
+        high = float(candle.high)
+        low = max(float(candle.open), float(candle.close))
+        if low >= high:
+            low = float(candle.low)
+        source = "last_10x1h_resistance"
+    if not np.isfinite(low) or not np.isfinite(high) or low <= 0 or high <= low:
         return None
-    boxes = build_all_smc_boxes(smc_candles)
-    wanted_bias = 1 if side == "BUY" else -1
-    matches = []
-    current_price = float(frame.close.iloc[-1])
-    for kind, block in boxes:
-        if block.bias != wanted_bias:
-            continue
-        low, high = ob_price_bounds(block)
-        center = (low + high) / 2.0
-        matches.append((abs(center - current_price), -block.created_index, kind, low, high, block))
-    if not matches:
-        return None
-    _, _, kind, low, high, block = min(matches, key=lambda x: (x[0], x[1]))
     return {
-        "zone_low": float(low), "zone_high": float(high),
-        "zone_level": float((low + high) / 2.0),
-        "zone_source": f"nexus_smc_1h_{kind}",
-        "zone_created_at": pd.Timestamp(smc_candles[block.created_index].time, unit="ms", tz="UTC").isoformat(),
+        "zone_low": low, "zone_high": high,
+        "zone_level": (low + high) / 2.0,
+        "zone_source": source,
+        "zone_created_at": pd.Timestamp(idx).isoformat(),
     }
 
 def detect_hourly(frame):
@@ -175,6 +175,8 @@ def detect_hourly(frame):
     rsi_cross = rsi_crosses[-1]
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
+    if not zone:
+        return None
     return {
         "side": side, "rank_score": abs(slope),
         "rsi_cross": rsi_cross_time,
@@ -191,7 +193,7 @@ def detect_hourly(frame):
 
 
 def setup_age_hours(setup, now=None):
-    raw = setup.get("setup_time") or setup.get("hour_candle")
+    raw = setup.get("box_created_at") or setup.get("zone_created_at") or setup.get("setup_time") or setup.get("hour_candle")
     if not raw:
         return 0.0
     stamp = pd.to_datetime(raw, utc=True, errors="coerce")
@@ -204,13 +206,12 @@ def setup_age_hours(setup, now=None):
 
 
 def update_active_setups(state, detected, symbol, current_price, current_slope, now=None):
-    """Keep the original SMC level for 24h; grant the first 3h without a zone constraint."""
+    """Keep each RSI-confirmed 10-candle level visible for 34h; allow touch-trigger entries for 24h."""
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
     if detected:
         identity = f"{detected['side']}:{detected['rsi_cross']}"
         if old and old.get("side") == detected["side"] and old.get("rsi_cross") == detected["rsi_cross"]:
-            # Migrate legacy paired-cross setups without replacing their fixed SMC zone.
             old["identity"] = identity
             old.pop("macd_cross", None)
             old["setup_time"] = detected["setup_time"]
@@ -219,20 +220,22 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
             old["macd_direction"] = detected.get("macd_direction")
         elif not old or old.get("identity") != identity:
             old = {**detected, "identity": identity, "created_at": tehran_now()}
+            old["box_created_at"] = detected.get("zone_created_at") or detected.get("setup_time")
             setups[symbol] = old
     if not old:
         return None
     if not old.get("setup_time"):
         old["setup_time"] = old.get("hour_candle") or (now or pd.Timestamp.now(tz="UTC")).isoformat()
+    if not old.get("box_created_at"):
+        old["box_created_at"] = old.get("zone_created_at") or old["setup_time"]
     age = setup_age_hours(old, now)
-    if age >= 24.0:
+    if age >= 34.0:
         setups.pop(symbol, None)
         return None
     side = old.get("side")
     if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
-    # last_price is a live ticker-derived market price, not the last 1h candle close.
     old["last_price"] = float(current_price) if current_price is not None and np.isfinite(float(current_price)) and float(current_price) > 0 else None
     low, high = old.get("zone_low"), old.get("zone_high")
     old["in_zone"] = (
@@ -240,18 +243,19 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         and float(low) <= old["last_price"] <= float(high)
     )
     old["age_hours"] = age
-    old["grace_active"] = age < 3.0
-    old["eligible"] = old["grace_active"] or old["in_zone"]
-    old["zone_valid_until"] = (pd.Timestamp(old["setup_time"]) + pd.Timedelta(hours=24)).isoformat()
+    old["grace_active"] = False
+    old["signal_valid"] = age < 24.0
+    old["eligible"] = age < 34.0 and low is not None and high is not None
+    old["zone_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=34)).isoformat()
+    old["signal_valid_until"] = (pd.Timestamp(old["box_created_at"]) + pd.Timedelta(hours=24)).isoformat()
     return old
 
+
 def entry_zone_allowed(candidate, entry_price, now=None):
-    """During the first 3h no box is required; afterwards both current and entry prices must be inside the stored box."""
+    """Require a touch of the stored support/resistance box and a trigger within 24h of box creation."""
     age = setup_age_hours(candidate, now)
     if age >= 24.0:
         return False
-    if age < 3.0:
-        return True
     low, high = candidate.get("zone_low"), candidate.get("zone_high")
     current_price = candidate.get("last_price")
     if low is None or high is None or current_price is None:
@@ -274,23 +278,18 @@ def closed_candles(frame, timeframe_seconds, now=None):
 
 
 def trigger_15m(frame, side):
-    """15m momentum confirmation: fresh RSI/RSI-signal cross, MACD alignment and EMA20."""
+    """15m directional trigger: MACD alignment and EMA20; no RSI cross is required."""
     if frame is None or len(frame) < 40:
         return None
-    d = indicators(frame).dropna(subset=["rsi_sig", "macd_sig"])
+    d = indicators(frame).dropna(subset=["macd_sig"])
     if len(d) < 4:
         return None
-    # Cross on either of the last two completed 15m candles.
-    for i in range(len(d) - 1, max(0, len(d) - 3), -1):
-        if side == "BUY":
-            crossed = crossed_up(d.rsi, d.rsi_sig, i)
-            aligned = d.macd.iloc[i] > d.macd_sig.iloc[i] and d.close.iloc[i] > d.ema20.iloc[i]
-        else:
-            crossed = crossed_down(d.rsi, d.rsi_sig, i)
-            aligned = d.macd.iloc[i] < d.macd_sig.iloc[i] and d.close.iloc[i] < d.ema20.iloc[i]
-        if crossed and aligned:
-            return d.index[i].isoformat()
-    return None
+    i = len(d) - 1
+    if side == "BUY":
+        aligned = d.macd.iloc[i] > d.macd_sig.iloc[i] and d.close.iloc[i] > d.ema20.iloc[i]
+    else:
+        aligned = d.macd.iloc[i] < d.macd_sig.iloc[i] and d.close.iloc[i] < d.ema20.iloc[i]
+    return d.index[i].isoformat() if aligned else None
 
 
 def trigger_5m(frame, side):
@@ -565,7 +564,7 @@ def format_candidate_report(snapshot):
             f"حریم حمایت/مقاومت NEXUS SMC: {zone_text}\n"
             f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
             f"تقاطع RSI: {x.get('rsi_cross', '?')} | وضعیت MACD یک‌ساعته: {x.get('macd_direction', '?')} (MACD {float(x.get('macd_value', 0)):.6g} / Signal {float(x.get('macd_signal', 0)):.6g})\n"
-            f"اعتبار حریم SMC تا: {x.get('zone_valid_until', 'نامشخص')}"
+            f"نمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
         )
     if not candidates:
         lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
@@ -767,8 +766,8 @@ async def check_entry(session, sem, candidate):
             if not t5 or frame1 is None or len(frame1) < 10:
                 return None
             entry = float(frame5.close.iloc[-1])
-            # After the 3h grace period, both the latest market price and 5m entry
-            # must be inside the same stored NEXUS SMC zone; setups expire at 24h.
+            # The live price must have touched the stored 10x1h support/resistance box;
+            # both touch and entry trigger must occur within 24h of box creation.
             if not entry_zone_allowed(candidate, entry, now):
                 return None
             latest_lr = indicators(frame1).dropna(subset=["lr_mid", "lr_slope_pct"])
@@ -819,8 +818,8 @@ async def send_chart(session, symbol, state=None):
     if active.get("zone_low") is not None and active.get("zone_high") is not None:
         zone = {
             "side": active.get("side"), "low": float(active["zone_low"]),
-            "high": float(active["zone_high"]), "source": active.get("zone_source", "NEXUS SMC"),
-            "valid_until": active.get("zone_valid_until", "24h from 1h cross"),
+            "high": float(active["zone_high"]), "source": active.get("zone_source", "last_10x1h"),
+            "valid_until": active.get("zone_valid_until", "34h from box creation"),
         }
     png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
     token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
