@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 BASE = "https://futures.kraken.com"
-LOOKBACK = int(os.getenv("LOGREG_LENGTH", "300"))
+LOOKBACK = int(os.getenv("LOGREG_LENGTH", "150"))
 RSI_LENGTH = int(os.getenv("RSI_LENGTH", "14"))
 RSI_SIGNAL_LENGTH = int(os.getenv("RSI_SIGNAL_LENGTH", "9"))
 MACD_FAST, MACD_SLOW, MACD_SIGNAL = 12, 26, 9
