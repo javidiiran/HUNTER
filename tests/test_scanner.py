@@ -221,7 +221,7 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(returned["zone_low"], 99.0)
         self.assertEqual(returned["zone_high"], 101.0)
 
-    def test_live_top10_admission_requires_price_inside_box_but_keeps_setup_for_reentry(self):
+    def test_live_top10_admission_does_not_require_box_touch(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
@@ -233,18 +233,18 @@ class CrossTests(unittest.TestCase):
         outside = update_active_setups(
             state, None, "PF_TEST", 102.0, 0.2,
             rsi_value=60.0, rsi_signal=50.0, macd_value=1.0, macd_signal=0.5,
-            require_rsi=True, require_macd=True, now=now,
+            require_rsi=True, require_macd=False, now=now,
         )
-        self.assertIsNone(outside)
-        self.assertIn("PF_TEST", state["active_setups"])
+        self.assertIsNotNone(outside)
+        self.assertFalse(outside["in_zone"])
+        self.assertTrue(outside["eligible"])
         inside = update_active_setups(
             state, None, "PF_TEST", 100.0, 0.2,
             rsi_value=60.0, rsi_signal=50.0, macd_value=1.0, macd_signal=0.5,
-            require_rsi=True, require_macd=True, now=now,
+            require_rsi=True, require_macd=False, now=now,
         )
         self.assertIsNotNone(inside)
         self.assertTrue(inside["in_zone"])
-
     def test_box_is_retained_for_34h_even_after_price_break_or_slope_flip(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
@@ -767,7 +767,7 @@ class CrossTests(unittest.TestCase):
         snapshot = {
             "updated_at_tehran": "2026-12-28 12:00:00",
             "candidates": [
-                {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 56, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": True},
+                {"symbol": "PF_GOOD_BUY", "side": "BUY", "rsi_value": 56, "rsi_signal": 50, "macd_value": 0.8, "macd_signal": 0.4, "macd_cross": "2026-12-28T09:00:00Z", "macd_cross_value": -0.1, "macd_cross_signal": -0.2, "in_zone": False},
                 {"symbol": "PF_BAD_BUY", "side": "BUY", "rsi_value": 45, "rsi_signal": 50},
                 {"symbol": "PF_BAD_SELL", "side": "SELL", "rsi_value": 55, "rsi_signal": 50},
                 {"symbol": "PF_MISSING", "side": "SELL"},
