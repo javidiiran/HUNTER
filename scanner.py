@@ -134,9 +134,9 @@ def detect_hourly(frame):
     macd_value = float(d.macd.iloc[last])
     macd_signal = float(d.macd_sig.iloc[last])
     macd_aligned = (
-        macd_value > macd_signal and macd_value < 0
+        macd_value > macd_signal
         if side == "BUY"
-        else macd_value < macd_signal and macd_value > 0
+        else macd_signal > macd_value
     )
     if not macd_aligned:
         return None
