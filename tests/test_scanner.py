@@ -1458,3 +1458,35 @@ class BigBelugaLogRegressionChannelTests(unittest.TestCase):
         from charts import log_channel
         rows = [{"close": 100.0 + i} for i in range(149)]
         self.assertEqual(log_channel(rows), ([], [], [], [], []))
+
+
+class CompactTopTenReportTests(unittest.TestCase):
+    def test_top10_contains_only_requested_fields_and_independent_rating_dots(self):
+        from scanner import format_candidate_report
+        report = format_candidate_report({
+            "updated_at_tehran": "2026-12-28 17:00:00",
+            "candidates": [{
+                "symbol": "PF_ETHUSD", "side": "BUY", "average_score": 82.4,
+                "hourly_fatigue_score": 24, "rsi_value": 55, "rsi_signal": 50,
+                "macd_value": 1.2, "macd_signal": 0.8,
+                "technical_ratings_all": {
+                    "5m": "BULLISH", "15m": "BEARISH", "30m": "NEUTRAL",
+                    "1h": None, "4h": "BULLISH", "1d": "BEARISH",
+                },
+            }],
+        })
+        self.assertIn("🟢 BUY PF_ETHUSD", report)
+        self.assertIn("امتیاز میانگین: 82.4/100", report)
+        self.assertIn("خستگی 1h: 24/100", report)
+        self.assertIn("5m 🟢 | 15m 🔴 | 30m ⚪ | 1h ⚪ | 4h 🟢 | 1d 🔴", report)
+        self.assertNotIn("RSI", report)
+        self.assertNotIn("MACD", report)
+        self.assertNotIn("LogReg", report)
+        self.assertNotIn("باکس", report)
+
+    def test_neutral_or_missing_rating_is_gray(self):
+        from scanner import technical_rating_dot
+        self.assertEqual(technical_rating_dot("NEUTRAL"), "⚪")
+        self.assertEqual(technical_rating_dot(None), "⚪")
+        self.assertEqual(technical_rating_dot("BULLISH"), "🟢")
+        self.assertEqual(technical_rating_dot("BEARISH"), "🔴")
