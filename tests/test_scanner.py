@@ -188,11 +188,10 @@ class CrossTests(unittest.TestCase):
         d = pd.DataFrame({
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
-            "macd": [2.0] * 400, "macd_sig": [1.5] * 400,
+            "macd": [1.0] * 400, "macd_sig": [1.5] * 400,
             "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
-        d.loc[index[-1], "macd"] = 1.0
         with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
             result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
         self.assertEqual(result["side"], "SELL")
