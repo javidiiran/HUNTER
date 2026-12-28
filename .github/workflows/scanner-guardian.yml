@@ -33,5 +33,5 @@ jobs:
       - name: Ensure continuous scanner is running
         run: python scanner_guardian.py
         env:
-          GITHUB_TOKEN: \${{ github.token }}
-          GITHUB_REPOSITORY: \${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
