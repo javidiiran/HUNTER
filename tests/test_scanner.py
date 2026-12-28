@@ -297,8 +297,7 @@ class CrossTests(unittest.TestCase):
             "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
             "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
             "macd": [1.0] * 400, "macd_sig": [1.5] * 400,
-            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],
-            "close": [101.0] * 400,
+            "macd_hist": [-0.5] * 399 + [-0.6], "macd_hist_slope": [0.0] * 399 + [-0.1],            "close": [101.0] * 400,
         }, index=index)
         d.loc[index[-1], "rsi"] = 60.0
         d.loc[index[-2], "macd"] = 2.0
@@ -597,8 +596,7 @@ class CrossTests(unittest.TestCase):
         invalid_sell.loc[index[11], "open"] = 13.0
         self.assertIsNone(build_price_zone(invalid_sell, "SELL"))
 
-    def test_15m_trigger_does_not_require_a_new_rsi_cross(self):
-        from unittest.mock import patch
+    def test_15m_trigger_does_not_require_a_new_rsi_cross(self):        from unittest.mock import patch
         from scanner import trigger_15m
         index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
         d = pd.DataFrame({
@@ -897,8 +895,7 @@ class OscillatorReportTests(unittest.TestCase):
             "macd_value": 0.15, "macd_signal": 0.2, "macd_hist_slope": -0.05,
             "macd_relation": "شیب هیستوگرام نزولی",
             "trigger_15m": "t15", "trigger_5m": "t5",
-        }
-        report = format_saved_signal(saved, 1)
+        }        report = format_saved_signal(saved, 1)
         self.assertIn("RSI 42.50", report)
         self.assertIn("RSI پایین‌تر از Signal", report)
         self.assertIn("شیب نوک میله‌های هیستوگرام منفی", report)
@@ -1197,8 +1194,7 @@ class HourlyFilterDiagnosticsTests(unittest.TestCase):
             "close": [100.0] * len(index), "open": [100.0] * len(index),
             "high": [100.0] * len(index), "low": [100.0] * len(index),
             "volume": [1.0] * len(index),
-        }, index=index)
-        calculated = indicators(frame)
+        }, index=index)        calculated = indicators(frame)
         self.assertEqual(calculated["rsi"].iloc[-1], 50.0)
         self.assertEqual(calculated["rsi_sig"].iloc[-1], 50.0)
 
@@ -1497,8 +1493,7 @@ class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
         self.assertIsNone(find_rsi_transition(self._frame("SELL"), "BUY"))
 
     def test_signal_gate_rechecks_crossover_axis_side_for_buy_and_sell(self):
-        from scanner import rsi_cross_axis_matches_side
-        self.assertTrue(rsi_cross_axis_matches_side({
+        from scanner import rsi_cross_axis_matches_side        self.assertTrue(rsi_cross_axis_matches_side({
             "side": "BUY", "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
             "rsi_cross_rsi": 55.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": 0.2,
         }))
@@ -1748,3 +1743,66 @@ class TopTenPersistencePolicyTests(unittest.TestCase):
         self.assertIn("asset|PF_BTCUSD", callbacks)
         self.assertIn("asset|PF_ETHUSD", callbacks)
         self.assertNotIn("asset|PF_XRPUSD", callbacks)
+
+
+class PersistentCrossBoxEligibilityTests(unittest.TestCase):
+    def _candidate(self, side):
+        buy = side == "BUY"
+        return {
+            "symbol": "PF_PERSIST",
+            "side": side,
+            "rsi_cross": "2026-12-28T08:00:00+00:00",
+            "rsi_cross_price": 99.0 if buy else 101.0,
+            "rsi_cross_lr_mid": 100.0,
+            "rsi_cross_rsi": 55.0 if buy else 45.0,
+            "rsi_cross_signal": 50.0,
+            "logreg_slope_pct": 0.25 if buy else -0.25,
+            "macd_hist_slope": 0.12 if buy else -0.12,
+            "zone_low": 98.0 if buy else 100.0,
+            "zone_high": 100.0 if buy else 102.0,
+            "rank_score": 0.25,
+            "distance_from_24h_extreme_pct": 0.5,
+            # Latest live oscillator lines may have moved against the original setup.
+            "rsi_value": 45.0 if buy else 55.0,
+            "rsi_signal": 50.0,
+        }
+
+    def test_confirmed_buy_and_sell_setups_survive_later_rsi_line_recross(self):
+        from scanner import candidate_report_eligible
+        for side in ("BUY", "SELL"):
+            with self.subTest(side=side):
+                candidate = self._candidate(side)
+                self.assertTrue(candidate_report_eligible(candidate))
+
+    def test_combined_top10_can_rank_both_directions_after_live_rsi_recross(self):
+        from scanner import rank_candidates
+        buy = self._candidate("BUY")
+        sell = self._candidate("SELL")
+        sell["symbol"] = "PF_PERSIST_SELL"
+        ranked = rank_candidates([buy, sell], limit=10)
+        self.assertEqual({x["side"] for x in ranked}, {"BUY", "SELL"})
+
+    def test_fixed_box_survives_exit_and_reentry_without_new_rsi_or_macd_cross(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-12-28T12:00:00Z")
+        state = {"active_setups": {
+            "PF_PERSIST": {
+                **self._candidate("BUY"),
+                "identity": "BUY:2026-12-28T08:00:00+00:00",
+                "setup_time": "2026-12-28T08:00:00+00:00",
+                "box_created_at": "2026-12-28T08:00:00+00:00",
+            }
+        }}
+        outside = update_active_setups(
+            state, None, "PF_PERSIST", 101.0, 0.25, now=now
+        )
+        self.assertIsNotNone(outside)
+        self.assertFalse(outside["in_zone"])
+        returned = update_active_setups(
+            state, None, "PF_PERSIST", 99.0, 0.25, now=now
+        )
+        self.assertIsNotNone(returned)
+        self.assertTrue(returned["in_zone"])
+        self.assertEqual(returned["zone_low"], 98.0)
+        self.assertEqual(returned["zone_high"], 100.0)
+
