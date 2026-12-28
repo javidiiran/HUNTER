@@ -1426,7 +1426,7 @@ class SmartEntryTriggerTests(unittest.TestCase):
         # This would be a breakout if the still-open 12:00 candle were used.
         d.iloc[-1, d.columns.get_loc("close")] = 101.0
         d.iloc[-1, d.columns.get_loc("high")] = 102.0
-        with patch("scanner.indicators", return_value=d):
+        with patch("scanner.indicators", side_effect=lambda frame: d.loc[frame.index]):
             result = trigger_5m(d, "BUY", now=now)
         self.assertIsNone(result)
 
