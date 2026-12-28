@@ -1057,29 +1057,11 @@ def macd_position_description(item):
         slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
     except (KeyError, TypeError, ValueError):
         return "تأیید MACD نامشخص"
-    value = item.get("macd_setup_value", item.get("macd_value"))
-    signal = item.get("macd_setup_signal", item.get("macd_signal"))
     if not np.isfinite(slope) or slope == 0:
-        return "شیب هیستوگرام MACD نامشخص یا صفر"
-    histogram_text = "مثبت/صعودی" if slope > 0 else "منفی/نزولی"
-    if value is None or signal is None:
-        return f"شیب نوک میله‌های هیستوگرام {histogram_text} (نسخه قدیمی)"
-    try:
-        value, signal = float(value), float(signal)
-    except (TypeError, ValueError):
-        return "موقعیت خطوط MACD نامشخص"
-    if not (np.isfinite(value) and np.isfinite(signal)) or value == signal:
-        return "موقعیت خطوط MACD نامشخص یا برابر"
-    line_text = "MACD بالاتر از Signal" if value > signal else "MACD پایین‌تر از Signal"
-    aligned = (
-        (value > signal and slope > 0) if side == "BUY"
-        else (value < signal and slope < 0) if side == "SELL"
-        else False
-    )
-    return (
-        f"{line_text}؛ شیب نوک میله‌های هیستوگرام {histogram_text} "
-        f"({'همسو' if aligned else 'خلاف جهت'} {side})"
-    )
+        return "شیب خط اتصال دو نوک آخر هیستوگرام نامشخص یا صفر"
+    histogram_text = "صعودی" if slope > 0 else "نزولی"
+    aligned = (slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False)
+    return f"شیب خط اتصال دو نوک آخر هیستوگرام {histogram_text} ({'همسو' if aligned else 'خلاف جهت'} {side})"
 
 
 def rsi_position_description(item):
@@ -2085,8 +2067,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 # On the later return to the fixed 1h box, re-check the same
                 # two-closed-bar histogram-tip slope and current RSI line order.
                 # This is separate from, and does not alter, the 15m/5m triggers.
-                if (not histogram_tip_slope_matches_side(d.macd_hist.iloc[-2:].to_numpy(), setup.get("side"))
-                        or not rsi_position_matches_side(setup)):
+                if not histogram_tip_slope_matches_side(d.macd_hist.iloc[-2:].to_numpy(), setup.get("side")):
                     return None
                 try:
                     frame15, frame5 = await asyncio.gather(
@@ -2121,6 +2102,8 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             for field in ("rsi_value", "rsi_signal", "macd_value", "macd_signal"):
                 if live_rsi.get(field) is not None:
                     setup[field] = live_rsi[field]
+            if cross_age >= 3.0 and setup.get("in_zone") and not rsi_position_matches_side(setup):
+                return None
             # Compare BUYs with the 24h low and SELLs with the 24h high,
             # using the last 24 CLOSED 1h candles and the live market price.
             day_window = closed.iloc[-24:]
