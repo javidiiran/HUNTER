@@ -1636,8 +1636,8 @@ class CompactTopTenReportTests(unittest.TestCase):
 
     def test_neutral_or_missing_rating_is_gray(self):
         from scanner import technical_rating_dot
-        self.assertEqual(technical_rating_dot("NEUTRAL"), "⚪")
-        self.assertEqual(technical_rating_dot(None), "⚫")
+        self.assertEqual(technical_rating_dot("NEUTRAL"), "🟡")
+        self.assertEqual(technical_rating_dot(None), "⚪")
         self.assertEqual(technical_rating_dot("BULLISH"), "🟢")
         self.assertEqual(technical_rating_dot("BEARISH"), "🔴")
 
