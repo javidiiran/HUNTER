@@ -99,10 +99,31 @@ async def write_repo_json(session, path, value, message):
             await asyncio.sleep(1 + attempt)
 
 
+def split_telegram_text(text, limit=3800):
+    """Split long reports below Telegram's 4096-character sendMessage limit."""
+    remaining = str(text)
+    chunks = []
+    while len(remaining) > limit:
+        cut = remaining.rfind("\\n", 0, limit + 1)
+        if cut <= 0:
+            cut = limit
+        chunks.append(remaining[:cut])
+        remaining = remaining[cut:]
+    if remaining:
+        chunks.append(remaining)
+    return chunks or [""]
+
+
 async def send_text(session, text, markup=None):
-    delivered = await scanner.telegram(session, text, markup or scanner.report_menu_keyboard())
-    if not delivered:
-        raise RuntimeError("Telegram sendMessage was not delivered")
+    chunks = split_telegram_text(text)
+    for index, chunk in enumerate(chunks):
+        # Keep the inline menu on the final part, after the complete report.
+        chunk_markup = (markup or scanner.report_menu_keyboard()) if index == len(chunks) - 1 else None
+        delivered = await scanner.telegram(session, chunk, chunk_markup)
+        if not delivered:
+            raise RuntimeError(
+                f"Telegram sendMessage was not delivered (part {index + 1}/{len(chunks)})."
+            )
     return True
 
 
