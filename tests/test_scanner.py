@@ -110,18 +110,19 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(returned["zone_low"], 99.0)
         self.assertEqual(returned["zone_high"], 101.0)
 
-    def test_active_zone_invalidates_after_decisive_break_or_slope_flip(self):
+    def test_smc_zone_is_retained_for_24h_even_after_price_break_or_slope_flip(self):
         from scanner import update_active_setups
+        now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
             "side": "BUY", "identity": "BUY:r:m",
+            "setup_time": (now - pd.Timedelta(hours=8)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0, "zone_atr": 1.0,
         }}}
-        self.assertIsNone(update_active_setups(state, None, "PF_TEST", 97.9, 1.0))
-        state["active_setups"]["PF_TEST"] = {
-            "side": "BUY", "identity": "BUY:r:m",
-            "zone_low": 99.0, "zone_high": 101.0, "zone_atr": 1.0,
-        }
-        self.assertIsNone(update_active_setups(state, None, "PF_TEST", 100.0, -0.1))
+        broken = update_active_setups(state, None, "PF_TEST", 97.9, -0.1, now=now)
+        self.assertIsNotNone(broken)
+        self.assertFalse(broken["in_zone"])
+        self.assertEqual(broken["zone_low"], 99.0)
+        self.assertEqual(broken["zone_high"], 101.0)
 
     def test_persistent_report_keyboard_is_always_visible(self):
         from scanner import persistent_report_keyboard
