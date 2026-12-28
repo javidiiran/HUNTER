@@ -262,32 +262,60 @@ def hourly_filter_diagnostic(d, technical_rating=None):
         except (KeyError, TypeError, ValueError):
             pass
 
-    # A cross is counted only when its candle close is on the required side
-    # of that same candle's LogReg midline. Unknown inputs remain explicit.
-    if len(d) >= 4:
-        start = len(d) - 3
-        window = d.iloc[start:]
+    # Require both relative positions inside the latest four CLOSED candles,
+    # with the latest candle aligned to the LogReg direction. The transition
+    # candle must also satisfy the existing LogReg-midline location rule.
+    cross_index = find_rsi_transition(d, side)
+    if cross_index is not None:
+        result["rsi_cross"] = "formed"
+        result["rsi_cross_time"] = d.index[cross_index].isoformat()
+    elif len(d) >= 4:
+        window = d.iloc[-4:]
         needed = ["rsi", "rsi_sig", "lr_mid", "close"]
-        window_valid = all(
+        if all(
             col in window and np.isfinite(pd.to_numeric(window[col], errors="coerce")).all()
             for col in needed
-        )
-        if window_valid:
-            for i in range(start, len(d)):
-                on_side = (
-                    float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
-                    if side == "BUY" else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
-                )
-                crossed = (
-                    crossed_up(d.rsi, d.rsi_sig, i)
-                    if side == "BUY" else crossed_down(d.rsi, d.rsi_sig, i)
-                )
-                if on_side and crossed:
-                    result["rsi_cross"] = "formed"
-                    result["rsi_cross_time"] = d.index[i].isoformat()
-            if result["rsi_cross"] != "formed":
-                result["rsi_cross"] = "not_formed"
+        ):
+            result["rsi_cross"] = "not_formed"
     return result
+
+
+def find_rsi_transition(d, side):
+    """Return the qualifying RSI/Signal transition index in the latest four closed candles."""
+    if d is None or len(d) < 4 or side not in ("BUY", "SELL"):
+        return None
+    window = d.iloc[-4:]
+    needed = ["rsi", "rsi_sig", "lr_mid", "close"]
+    if not all(
+        col in window and np.isfinite(pd.to_numeric(window[col], errors="coerce")).all()
+        for col in needed
+    ):
+        return None
+
+    relations = np.sign(
+        window["rsi"].to_numpy(dtype=float) - window["rsi_sig"].to_numpy(dtype=float)
+    )
+    aligned = 1 if side == "BUY" else -1
+    # Both lines must have occupied opposite relative positions in the window,
+    # and the most recent closed candle must finish in the signal direction.
+    if relations[-1] != aligned or not np.any(relations[:-1] == -aligned):
+        return None
+
+    start = len(d) - 4
+    for i in range(len(d) - 1, start, -1):
+        previous = float(d.rsi.iloc[i - 1]) - float(d.rsi_sig.iloc[i - 1])
+        current = float(d.rsi.iloc[i]) - float(d.rsi_sig.iloc[i])
+        transitioned = (
+            previous <= 0 < current if side == "BUY"
+            else previous >= 0 > current
+        )
+        on_side = (
+            float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
+            if side == "BUY" else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
+        )
+        if transitioned and on_side:
+            return i
+    return None
 
 
 def summarize_filter_diagnostics(per_symbol):
@@ -322,7 +350,7 @@ def summarize_filter_diagnostics(per_symbol):
 
 
 def detect_hourly(frame, calculated=None):
-    """Require fresh RSI cross plus current RSI/MACD alignment, using the latest closed candle."""
+    """Require both RSI/Signal positions in four closed candles and a direction-aligned latest close."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
     d = calculated if calculated is not None else indicators(frame)
@@ -341,16 +369,9 @@ def detect_hourly(frame, calculated=None):
     macd_signal = float(d.macd_sig.iloc[last])
     latest_rsi = float(d.rsi.iloc[last])
     latest_rsi_signal = float(d.rsi_sig.iloc[last])
-    rsi_cross = next(
-        i for i in range(len(d) - 1, max(0, len(d) - 4), -1)
-        if (
-            float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
-            if side == "BUY" else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
-        ) and (
-            crossed_up(d.rsi, d.rsi_sig, i)
-            if side == "BUY" else crossed_down(d.rsi, d.rsi_sig, i)
-        )
-    )
+    rsi_cross = find_rsi_transition(d, side)
+    if rsi_cross is None:
+        return None
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
     cross_close = float(d.close.iloc[rsi_cross])
