@@ -1,0 +1,35 @@
+name: XAUT Direction - Telegram Listener Guardian
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "state.json"
+      - "top10.json"
+      - "telegram_listener_state.json"
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: xaut-direction-telegram-guardian
+  cancel-in-progress: false
+
+jobs:
+  supervise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Ensure an independent listener is running
+        run: python telegram_listener_guardian.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
