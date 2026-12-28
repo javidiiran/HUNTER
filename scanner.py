@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from charts import render_chart
+from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
 
 import aiohttp
 import numpy as np
@@ -82,44 +83,34 @@ def crossed_down(a, b, i):
 
 
 def build_price_zone(frame, side, lr_mid):
-    """Find a nearby confirmed 1h pivot support/resistance zone around LogReg midline."""
-    d = indicators(frame).dropna(subset=["lr_mid"])
-    if len(d) < 30:
+    """Select the nearest matching NEXUS SMC 1h order-block level; never gate by distance."""
+    if frame is None or len(frame) < 202:
         return None
-    recent = d.iloc[-120:]
-    tr = pd.concat([
-        recent.high - recent.low,
-        (recent.high - recent.close.shift()).abs(),
-        (recent.low - recent.close.shift()).abs(),
-    ], axis=1).max(axis=1)
-    atr = float(tr.rolling(14, min_periods=5).mean().iloc[-1])
-    if not np.isfinite(atr) or atr <= 0:
+    rows = frame.reset_index()
+    rows["time"] = rows["time"].astype("int64") // 10**6
+    now_ms = int(pd.Timestamp.now(tz="UTC").timestamp() * 1000)
+    smc_candles = candles_from_rows(rows.to_dict("records"), 3600, now_ms)
+    if len(smc_candles) < 202:
         return None
-    # Confirmed pivots: two candles on either side; exclude the latest two unconfirmed bars.
-    pivots = []
-    highs, lows = recent.high.to_numpy(), recent.low.to_numpy()
-    for i in range(2, len(recent) - 2):
-        if side == "BUY" and lows[i] <= min(lows[i-2:i+3]):
-            pivots.append(float(lows[i]))
-        elif side == "SELL" and highs[i] >= max(highs[i-2:i+3]):
-            pivots.append(float(highs[i]))
-    if not pivots:
+    boxes = build_all_smc_boxes(smc_candles)
+    wanted_bias = 1 if side == "BUY" else -1
+    matches = []
+    current_price = float(frame.close.iloc[-1])
+    for kind, block in boxes:
+        if block.bias != wanted_bias:
+            continue
+        low, high = ob_price_bounds(block)
+        center = (low + high) / 2.0
+        matches.append((abs(center - current_price), -block.created_index, kind, low, high, block))
+    if not matches:
         return None
-    # Keep structural levels close to the LogReg centerline, then choose the nearest one.
-    max_distance = max(1.75 * atr, float(lr_mid) * 0.012)
-    eligible = [p for p in pivots if abs(p - float(lr_mid)) <= max_distance]
-    if not eligible:
-        return None
-    level = min(eligible, key=lambda p: abs(p - float(lr_mid)))
-    half_width = max(0.22 * atr, level * 0.0008)
+    _, _, kind, low, high, block = min(matches, key=lambda x: (x[0], x[1]))
     return {
-        "zone_low": float(level - half_width),
-        "zone_high": float(level + half_width),
-        "zone_level": float(level),
-        "zone_atr": float(atr),
-        "zone_source": "confirmed_1h_pivot",
+        "zone_low": float(low), "zone_high": float(high),
+        "zone_level": float((low + high) / 2.0),
+        "zone_source": f"nexus_smc_1h_{kind}",
+        "zone_created_at": pd.Timestamp(smc_candles[block.created_index].time, unit="ms", tz="UTC").isoformat(),
     }
-
 
 def detect_hourly(frame):
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
@@ -146,16 +137,16 @@ def detect_hourly(frame):
     )
     if side is None:
         return None
-    zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last]))
-    if zone is None:
-        return None
+    zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross = buy_rsi if side == "BUY" else sell_rsi
     macd_cross = buy_macd if side == "BUY" else sell_macd
+    cross_time = max(d.index[rsi_cross], d.index[macd_cross])
     return {
         "side": side, "rank_score": abs(slope),
         "rsi_cross": d.index[rsi_cross].isoformat(),
         "macd_cross": d.index[macd_cross].isoformat(),
         "hour_candle": d.index[last].isoformat(),
+        "setup_time": cross_time.isoformat(),
         "price": float(d.close.iloc[last]),
         "lr_mid": float(d.lr_mid.iloc[last]),
         "lr_slope_log": float(np.log1p(slope / 100.0)),
@@ -163,8 +154,16 @@ def detect_hourly(frame):
     }
 
 
-def update_active_setups(state, detected, symbol, current_price, current_slope):
-    """Persist each valid cross and its original zone; allow price to leave and revisit."""
+def setup_age_hours(setup, now=None):
+    stamp = pd.Timestamp(setup.get("setup_time") or setup.get("hour_candle"))
+    if stamp.tzinfo is None:
+        stamp = stamp.tz_localize("UTC")
+    now = now or pd.Timestamp.now(tz="UTC")
+    return max(0.0, (now - stamp.tz_convert("UTC")).total_seconds() / 3600.0)
+
+
+def update_active_setups(state, detected, symbol, current_price, current_slope, now=None):
+    """Keep the original SMC level for 24h; grant the first 3h without a zone constraint."""
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
     if detected:
@@ -174,19 +173,22 @@ def update_active_setups(state, detected, symbol, current_price, current_slope):
             setups[symbol] = old
     if not old:
         return None
+    age = setup_age_hours(old, now)
+    if age >= 24.0:
+        setups.pop(symbol, None)
+        return None
     side = old.get("side")
-    slope_ok = current_slope > 0 if side == "BUY" else current_slope < 0
-    # Invalidate only on a decisive structural break, loss of trend direction, or opposite setup.
-    broken = current_price < old["zone_low"] - old["zone_atr"] if side == "BUY" else (
-        current_price > old["zone_high"] + old["zone_atr"]
-    )
-    if not slope_ok or broken or (detected and detected.get("side") != side):
+    if detected and detected.get("side") != side:
         setups.pop(symbol, None)
         return None
     old["last_price"] = float(current_price)
-    old["in_zone"] = old["zone_low"] <= current_price <= old["zone_high"]
+    low, high = old.get("zone_low"), old.get("zone_high")
+    old["in_zone"] = low is not None and high is not None and float(low) <= current_price <= float(high)
+    old["age_hours"] = age
+    old["grace_active"] = age < 3.0
+    old["eligible"] = old["grace_active"] or old["in_zone"]
+    old["zone_valid_until"] = (pd.Timestamp(old.get("setup_time") or old.get("hour_candle")) + pd.Timedelta(hours=24)).isoformat()
     return old
-
 
 def closed_candles(frame, timeframe_seconds, now=None):
     if frame is None or frame.empty:
@@ -442,7 +444,7 @@ async def scan_hourly_symbol(session, sem, symbol, state):
             current_slope = float(d.lr_slope_pct.iloc[-1])
             detected = detect_hourly(closed)
             setup = update_active_setups(state, detected, symbol, current_price, current_slope)
-            if not setup or not setup.get("in_zone"):
+            if not setup or not setup.get("eligible"):
                 return None
             return {**setup, "symbol": symbol}
         except Exception as exc:
@@ -491,7 +493,15 @@ async def check_entry(session, sem, candidate):
             if not t5 or frame1 is None or len(frame1) < 10:
                 return None
             entry = float(frame5.close.iloc[-1])
-            if not (float(candidate["zone_low"]) <= entry <= float(candidate["zone_high"])):
+            age_hours = setup_age_hours(candidate, now)
+            in_zone = (
+                candidate.get("zone_low") is not None
+                and candidate.get("zone_high") is not None
+                and float(candidate["zone_low"]) <= entry <= float(candidate["zone_high"])
+            )
+            # First 3h after the original 1h cross: no box restriction.
+            # From hour 3 through hour 24: entry must be inside the stored NEXUS SMC zone.
+            if age_hours >= 3.0 and not in_zone:
                 return None
             last10 = frame1.iloc[-10:].to_dict("records")
             plan = calculate_trade_plan(side, entry, last10, candidate["lr_mid"], candidate["lr_slope_log"])
@@ -502,8 +512,9 @@ async def check_entry(session, sem, candidate):
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "price": entry,
                 "lr_mid": candidate["lr_mid"], "trigger_15m": t15, "trigger_5m": t5,
-                "zone_low": candidate["zone_low"], "zone_high": candidate["zone_high"],
-                "margin_loss_pct": 30.0, **plan,
+                "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
+                "zone_source": candidate.get("zone_source", "unavailable_during_grace"),
+                "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
             }
         except Exception as exc:
             logging.warning("Entry trigger %s: %s", symbol, exc)
@@ -529,7 +540,15 @@ async def send_chart(session, symbol):
         data = frame.reset_index()
         data["time"] = data["time"].astype("int64") // 10**6
         return data.to_dict("records")
-    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600))
+    active = load_state().get("active_setups", {}).get(symbol, {})
+    zone = None
+    if active.get("zone_low") is not None and active.get("zone_high") is not None:
+        zone = {
+            "side": active.get("side"), "low": float(active["zone_low"]),
+            "high": float(active["zone_high"]), "source": active.get("zone_source", "NEXUS SMC"),
+            "valid_until": active.get("zone_valid_until", "24h from 1h cross"),
+        }
+    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
     token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     form = aiohttp.FormData()
     form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
