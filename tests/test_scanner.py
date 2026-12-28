@@ -41,41 +41,41 @@ class CrossTests(unittest.TestCase):
             ["PF_SELL", "PF_BUY"],
         )
 
-    def test_first_three_hours_allow_triggers_outside_smc_zone(self):
-        from scanner import update_active_setups
+    def test_entry_is_blocked_without_touching_the_fixed_box_even_in_first_hours(self):
+        from scanner import update_active_setups, entry_zone_allowed
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r:m",
-            "setup_time": (now - pd.Timedelta(hours=2)).isoformat(),
+            "side": "BUY", "identity": "BUY:r",
+            "box_created_at": (now - pd.Timedelta(hours=2)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
         setup = update_active_setups(state, None, "PF_TEST", 110.0, 1.0, now=now)
-        self.assertTrue(setup["grace_active"])
         self.assertTrue(setup["eligible"])
         self.assertFalse(setup["in_zone"])
+        self.assertFalse(entry_zone_allowed(setup, 100.0, now))
 
-    def test_after_three_hours_requires_price_inside_stored_zone(self):
+    def test_box_touch_controls_eligibility_state_but_box_remains_listed(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         base = {
-            "side": "SELL", "identity": "SELL:r:m",
-            "setup_time": (now - pd.Timedelta(hours=4)).isoformat(),
+            "side": "SELL", "identity": "SELL:r",
+            "box_created_at": (now - pd.Timedelta(hours=4)).isoformat(),
             "zone_low": 109.0, "zone_high": 111.0,
         }
         state = {"active_setups": {"PF_TEST": dict(base)}}
         outside = update_active_setups(state, None, "PF_TEST", 100.0, -1.0, now=now)
-        self.assertFalse(outside["grace_active"])
-        self.assertFalse(outside["eligible"])
+        self.assertTrue(outside["eligible"])
+        self.assertFalse(outside["in_zone"])
         state["active_setups"]["PF_TEST"] = dict(base)
         inside = update_active_setups(state, None, "PF_TEST", 110.0, -1.0, now=now)
         self.assertTrue(inside["in_zone"])
-        self.assertTrue(inside["eligible"])
+        self.assertTrue(inside["signal_valid"])
 
-    def test_after_three_hours_requires_both_current_and_entry_price_inside_zone(self):
+    def test_entry_requires_current_and_entry_price_inside_box_at_any_time(self):
         from scanner import entry_zone_allowed
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         candidate = {
-            "setup_time": (now - pd.Timedelta(hours=4)).isoformat(),
+            "box_created_at": (now - pd.Timedelta(hours=4)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0, "last_price": 100.0,
         }
         self.assertTrue(entry_zone_allowed(candidate, 100.5, now))
@@ -83,49 +83,47 @@ class CrossTests(unittest.TestCase):
         candidate["last_price"] = 102.0
         self.assertFalse(entry_zone_allowed(candidate, 100.5, now))
 
-    def test_entry_zone_gate_keeps_three_hour_grace_and_expires_at_24h(self):
+    def test_entry_window_is_24h_from_box_creation_without_rsi_recross(self):
         from scanner import entry_zone_allowed
         now = pd.Timestamp("2026-01-01T12:00:00Z")
-        grace = {
-            "setup_time": (now - pd.Timedelta(hours=2, minutes=59)).isoformat(),
-            "last_price": 120.0,
-        }
-        self.assertTrue(entry_zone_allowed(grace, 130.0, now))
-        expired = {
-            "setup_time": (now - pd.Timedelta(hours=24)).isoformat(),
+        active = {
+            "box_created_at": (now - pd.Timedelta(hours=23, minutes=59)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0, "last_price": 100.0,
         }
+        self.assertTrue(entry_zone_allowed(active, 100.0, now))
+        expired = dict(active, box_created_at=(now - pd.Timedelta(hours=24)).isoformat())
         self.assertFalse(entry_zone_allowed(expired, 100.0, now))
 
-    def test_setup_and_smc_zone_expire_after_24_hours(self):
+    def test_setup_and_box_expire_after_34_hours(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-02T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r:m",
-            "setup_time": (now - pd.Timedelta(hours=24)).isoformat(),
+            "side": "BUY", "identity": "BUY:r",
+            "box_created_at": (now - pd.Timedelta(hours=34)).isoformat(),
             "zone_low": 99.0, "zone_high": 101.0,
         }}}
         self.assertIsNone(update_active_setups(state, None, "PF_TEST", 100.0, 1.0, now=now))
         self.assertNotIn("PF_TEST", state["active_setups"])
 
-    def test_missing_smc_zone_does_not_block_initial_three_hour_grace(self):
+    def test_missing_box_does_not_make_setup_eligible(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r:m",
-            "setup_time": (now - pd.Timedelta(minutes=40)).isoformat(),
+            "side": "BUY", "identity": "BUY:r",
+            "box_created_at": (now - pd.Timedelta(minutes=40)).isoformat(),
         }}}
         setup = update_active_setups(state, None, "PF_TEST", 100.0, 1.0, now=now)
-        self.assertTrue(setup["eligible"])
-        self.assertIsNone(setup.get("zone_low"))
+        self.assertFalse(setup["eligible"])
+        self.assertFalse(setup["signal_valid"])
 
-    def test_active_zone_survives_temporary_exit_and_allows_reentry(self):
+    def test_active_box_survives_temporary_exit_and_allows_reentry(self):
         from scanner import update_active_setups
         state = {}
         setup = {
             "side": "BUY", "rank_score": 1.0,
-            "rsi_cross": "rsi-time", "macd_cross": "macd-time",
-            "zone_low": 99.0, "zone_high": 101.0, "zone_atr": 1.0,
+            "rsi_cross": "rsi-time", "setup_time": "2026-01-01T10:00:00+00:00",
+            "zone_created_at": "2026-01-01T10:00:00+00:00",
+            "zone_low": 99.0, "zone_high": 101.0, "zone_source": "last_10x1h_support",
         }
         first = update_active_setups(state, setup, "PF_TEST", 100.0, 1.0)
         self.assertTrue(first["in_zone"])
@@ -136,17 +134,19 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(returned["zone_low"], 99.0)
         self.assertEqual(returned["zone_high"], 101.0)
 
-    def test_smc_zone_is_retained_for_24h_even_after_price_break_or_slope_flip(self):
+    def test_box_is_retained_for_34h_even_after_price_break_or_slope_flip(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-01-01T12:00:00Z")
         state = {"active_setups": {"PF_TEST": {
-            "side": "BUY", "identity": "BUY:r:m",
-            "setup_time": (now - pd.Timedelta(hours=8)).isoformat(),
-            "zone_low": 99.0, "zone_high": 101.0, "zone_atr": 1.0,
+            "side": "BUY", "identity": "BUY:r",
+            "box_created_at": (now - pd.Timedelta(hours=30)).isoformat(),
+            "zone_low": 99.0, "zone_high": 101.0, "zone_source": "last_10x1h_support",
         }}}
         broken = update_active_setups(state, None, "PF_TEST", 97.9, -0.1, now=now)
         self.assertIsNotNone(broken)
         self.assertFalse(broken["in_zone"])
+        self.assertFalse(broken["signal_valid"])
+        self.assertTrue(broken["eligible"])
         self.assertEqual(broken["zone_low"], 99.0)
         self.assertEqual(broken["zone_high"], 101.0)
 
@@ -450,6 +450,34 @@ class CrossTests(unittest.TestCase):
         image = Image.open(BytesIO(png))
         self.assertEqual(image.size, (1200, 1340))
         self.assertEqual(image.format, "PNG")
+
+    def test_buy_and_sell_boxes_use_extreme_candle_from_last_ten_closed_1h_candles(self):
+        from scanner import build_price_zone
+        index = pd.date_range("2026-01-01", periods=12, freq="h", tz="UTC")
+        frame = pd.DataFrame({
+            "open": [10.0] * 12, "high": [11.0] * 12,
+            "low": [9.0] * 12, "close": [10.5] * 12,
+        }, index=index)
+        frame.loc[index[2], ["open", "high", "low", "close"]] = [8.8, 9.5, 8.0, 9.2]
+        frame.loc[index[11], ["open", "high", "low", "close"]] = [11.5, 13.0, 11.0, 12.0]
+        buy = build_price_zone(frame, "BUY")
+        sell = build_price_zone(frame, "SELL")
+        self.assertEqual((buy["zone_low"], buy["zone_high"]), (9.0, 10.0))
+        self.assertEqual((sell["zone_low"], sell["zone_high"]), (11.5, 13.0))
+        self.assertEqual(buy["zone_source"], "last_10x1h_support")
+        self.assertEqual(sell["zone_source"], "last_10x1h_resistance")
+
+    def test_15m_trigger_does_not_require_a_new_rsi_cross(self):
+        from unittest.mock import patch
+        from scanner import trigger_15m
+        index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
+        d = pd.DataFrame({
+            "rsi": [60.0] * 50, "rsi_sig": [50.0] * 50,
+            "macd": [2.0] * 50, "macd_sig": [1.0] * 50,
+            "close": [102.0] * 50, "ema20": [100.0] * 50,
+        }, index=index)
+        with patch("scanner.indicators", return_value=d):
+            self.assertEqual(trigger_15m(pd.DataFrame({"close": [102.0] * 50}), "BUY"), index[-1].isoformat())
 
     def test_flat_market_rsi_is_neutral(self):
         from scanner import indicators
