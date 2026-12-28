@@ -879,7 +879,7 @@ async def handle_asset_callback(session, state, symbol):
     snapshot = load_candidates()
     candidates = snapshot.get("candidates", [])
     candidate = next((item for item in candidates
-                      if item.get("symbol") == symbol and rsi_position_matches_side(item)), None)
+                      if item.get("symbol") == symbol and oscillator_positions_match_side(item)), None)
     if candidate is None:
         await telegram(session, f"⚠️ {symbol} در آخرین فهرست ذخیره‌شده ده ارز وجود ندارد.")
         return
@@ -980,7 +980,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             # Carry the exact closed-1h RSI ordering into the final ranker.
             # Refresh every displayed oscillator value from this cycle's latest CLOSED 1h candle.
             # Keep the same validated snapshot all the way into ranking and Telegram.
-            if not rsi_position_matches_side(setup):
+            if not oscillator_positions_match_side(setup):
                 return None
             setup["rank_score"] = float(directional_slope)
             setup["logreg_slope_pct"] = float(current_slope)
