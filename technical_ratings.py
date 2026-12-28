@@ -6,7 +6,8 @@ import logging
 import math
 from typing import Any
 
-TV_SCAN_URL = "https://scanner.tradingview.com/global/scan"
+TV_SCAN_URL = "https://scanner.tradingview.com/crypto/scan"
+TV_FALLBACK_SCAN_URLS = ("https://scanner.tradingview.com/global/scan",)
 TV_INTERVAL_COLUMNS = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": ""}
 TV_COLUMNS = [
     "Recommend.All" if not suffix else f"Recommend.All|{suffix}"
@@ -56,16 +57,46 @@ def _parse_rows(rows: Any, requested: dict[str, str]) -> dict[str, list[Any]]:
 
 
 async def _request(session, tickers: list[str]) -> Any:
+    """Query the TradingView crypto screener first, then global as a fallback."""
     timeout = __import__("aiohttp").ClientTimeout(total=20)
-    async with session.post(
-        TV_SCAN_URL,
-        json={"symbols": {"tickers": tickers}, "columns": TV_COLUMNS},
-        timeout=timeout,
-        headers={"User-Agent": "NEXUS-FUTURES/2.0", "Accept": "application/json"},
-    ) as response:
-        response.raise_for_status()
-        payload = await response.json()
-    return payload.get("data", []) if isinstance(payload, dict) else []
+    payload = {
+        "symbols": {"tickers": tickers, "query": {"types": []}},
+        "columns": TV_COLUMNS,
+        "options": {"lang": "en"},
+    }
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; NEXUS-FUTURES/2.0)",
+        "Accept": "application/json",
+        "Origin": "https://www.tradingview.com",
+        "Referer": "https://www.tradingview.com/",
+    }
+    best_rows: Any = []
+    for url in (TV_SCAN_URL, *TV_FALLBACK_SCAN_URLS):
+        try:
+            async with session.post(
+                url, json=payload, timeout=timeout, headers=headers,
+            ) as response:
+                response.raise_for_status()
+                body = await response.json()
+            rows = body.get("data", []) if isinstance(body, dict) else []
+            if not isinstance(rows, list):
+                rows = []
+            usable = sum(
+                1 for row in rows
+                if isinstance(row, dict) and isinstance(row.get("d"), list)
+                and any(value is not None for value in row["d"])
+            )
+            LOG.info(
+                "TradingView scanner %s: requested=%d rows=%d usable=%d",
+                url.rsplit("/", 2)[-2], len(tickers), len(rows), usable,
+            )
+            if usable:
+                return rows
+            if len(rows) > len(best_rows):
+                best_rows = rows
+        except Exception as exc:
+            LOG.warning("TradingView scanner request failed (%s): %s", url, exc)
+    return best_rows
 
 
 async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict[str, Any]]:
