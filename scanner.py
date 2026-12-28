@@ -288,8 +288,8 @@ async def telegram(session, message, reply_markup=None):
         return False
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {"chat_id": chat, "text": message}
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
+    # Keep the persistent reply keyboard active even when a report has extra inline chart shortcuts.
+    payload["reply_markup"] = reply_markup or persistent_report_keyboard()
     # Telegram can reset transient connections; never let a report outage stop Kraken scanning.
     for attempt in range(1, 4):
         try:
@@ -333,16 +333,26 @@ def load_candidates():
         return {"candidates": []}
 
 
+def persistent_report_keyboard():
+    """Permanent chat-level menu; Telegram keeps it visible between reports."""
+    return {
+        "keyboard": [
+            [{"text": "🏆 ده ارز برتر"}, {"text": "🗂 سیگنال‌های ذخیره‌شده"}],
+            [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده"}],
+        ],
+        "resize_keyboard": True,
+        "is_persistent": True,
+        "one_time_keyboard": False,
+    }
+
+
 def report_menu_keyboard(symbols=None):
-    rows = [
-        [{"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
-         {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}],
-        [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}],
-    ]
+    """Optional per-message chart shortcuts; report actions live in the persistent keyboard."""
     symbols = symbols or []
+    rows = []
     for i in range(0, len(symbols), 2):
         rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
-    return {"inline_keyboard": rows}
+    return {"inline_keyboard": rows} if rows else None
 
 
 def format_candidate_report(snapshot):
@@ -524,6 +534,7 @@ async def send_chart(session, symbol):
     form = aiohttp.FormData()
     form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
     form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
+    form.add_field("reply_markup", json.dumps(persistent_report_keyboard(), ensure_ascii=False))
     async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
                             timeout=aiohttp.ClientTimeout(total=90)) as response:
         response.raise_for_status()
@@ -537,7 +548,7 @@ async def process_telegram_callbacks(session, state):
     try:
         data = await get_json(session, f"https://api.telegram.org/bot{token}/getUpdates",
                               {"offset": int(state.get("telegram_offset",0)), "timeout": 0,
-                               "allowed_updates": '["callback_query"]'})
+                               "allowed_updates": '["message","callback_query"]'})
         for update in sorted(data.get("result",[]), key=lambda x:x.get("update_id",0)):
             state["telegram_offset"] = int(update["update_id"])+1
             callback=update.get("callback_query") or {}; message=callback.get("message") or {}
@@ -555,6 +566,30 @@ async def process_telegram_callbacks(session, state):
                         await telegram(session,f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
             elif action.startswith("report|"):
                 await handle_report_callback(session, state, action.split("|", 1)[1])
+
+            # Persistent ReplyKeyboard buttons arrive as ordinary text messages.
+            incoming = update.get("message") or {}
+            incoming_text = (incoming.get("text") or "").strip()
+            if str((incoming.get("chat") or {}).get("id", "")) == chat and incoming_text:
+                if incoming_text == "🏆 ده ارز برتر":
+                    await handle_report_callback(session, state, "top10")
+                elif incoming_text == "🗂 سیگنال‌های ذخیره‌شده":
+                    await handle_report_callback(session, state, "signals")
+                elif incoming_text == "🧹 پاک کردن سیگنال‌های ذخیره‌شده":
+                    state["pending_clear_confirmation"] = True
+                    confirm_keyboard = {"keyboard": [
+                        [{"text": "✅ بله، پاک شود"}, {"text": "↩️ انصراف"}],
+                        [{"text": "🏆 ده ارز برتر"}, {"text": "🗂 سیگنال‌های ذخیره‌شده"}],
+                    ], "resize_keyboard": True, "is_persistent": True, "one_time_keyboard": False}
+                    await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", confirm_keyboard)
+                elif incoming_text == "✅ بله، پاک شود" and state.get("pending_clear_confirmation"):
+                    removed = len(state.get("saved_signals", []))
+                    state["saved_signals"] = []
+                    state["pending_clear_confirmation"] = False
+                    await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.")
+                elif incoming_text == "↩️ انصراف" and state.get("pending_clear_confirmation"):
+                    state["pending_clear_confirmation"] = False
+                    await telegram(session, "عملیات پاک کردن لغو شد.")
     except Exception as exc:
         logging.warning("Telegram callback polling failed: %s",exc)
 
