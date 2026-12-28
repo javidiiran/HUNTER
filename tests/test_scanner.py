@@ -1977,3 +1977,36 @@ class LogRegSideBoxTests(unittest.TestCase):
         self.assertIsNone(build_price_zone(frame, "BUY", lr_mid=9.0))
         self.assertIsNone(build_price_zone(frame, "SELL", lr_mid=12.0))
 
+
+
+class TechnicalRatingRetryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_partial_batch_values_are_merged_with_individual_retry(self):
+        from unittest.mock import AsyncMock, patch
+        import technical_ratings
+
+        batch_rows = [{
+            "s": "KRAKEN:ETHUSD",
+            "d": [None, -0.3, None, 0.2, None, -0.5],
+        }]
+        retry_rows = [{
+            "s": "KRAKEN:ETHUSD",
+            "d": [0.4, None, 0.1, None, -0.2, 0.3],
+        }]
+        with patch.object(
+            technical_ratings, "_request",
+            new=AsyncMock(side_effect=[batch_rows, retry_rows]),
+        ):
+            result = await technical_ratings.fetch_technical_ratings(
+                object(), ["PF_ETHUSD"]
+            )
+
+        ratings = result["PF_ETHUSD"]["ratings"]
+        self.assertEqual(result["PF_ETHUSD"]["status"], "ok")
+        self.assertEqual(ratings, {
+            "5m": "BULLISH",
+            "15m": "BEARISH",
+            "30m": "NEUTRAL",
+            "1h": "BULLISH",
+            "4h": "BEARISH",
+            "1d": "BEARISH",
+        })
