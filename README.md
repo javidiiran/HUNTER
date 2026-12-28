@@ -32,3 +32,16 @@ GitHub Actions scans active `PF_` futures contracts every five minutes and repea
 ## Indicator compatibility note
 
 The exact Log Regression period and RSI signal-line formula must match the chart indicator used by the user. This implementation uses 300 candles and SMA(9) over RSI(14). Intrabar 1h setup detection is faster but can repaint; 15m and 5m entry triggers use completed candles to avoid acting on unfinished trigger bars.
+
+
+## Trade plan and Telegram chart buttons
+
+Every final BUY/SELL report includes:
+- Entry: latest completed 5m close after both entry triggers.
+- BUY stop: lowest low among the latest 10 completed 1h candles.
+- SELL stop: highest high among the latest 10 completed 1h candles (inverse protective geometry).
+- Suggested leverage: `0.30 / stop_distance_fraction`, targeting approximately 30% loss of isolated margin if stop is hit. This is a theoretical estimate before fees, funding, slippage and exchange leverage limits; it is not an account-equity risk setting.
+- 24h TP estimate: current 300-candle Log Regression centerline projected 24 hourly bars using its fitted log-price slope. The plan is rejected if the projected target is not beyond entry in the trade direction.
+- Risk/reward ratio is shown. No order is placed.
+
+The top-ten list and every final signal carry inline Telegram chart buttons. Pressing a symbol button requests its chart; images are not sent automatically. The image renderer follows the NEXUS-style 1200x1340 dark layout: 120 visible 1h candles with 300-candle Log Regression channel, symbol-specific 30m/15m SMC overlays, 1h Impulse MACD, 1h two-line RSI, and separate asset/BTC WaveTrend panels calculated from the latest 40 one-hour candles. Callback clicks are polled during the scanner's GitHub Actions runtime; a click made between scheduled runs is processed on the next run.
