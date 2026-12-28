@@ -163,64 +163,138 @@ def build_price_zone(frame, side, lr_mid=None):
         "zone_created_at": pd.Timestamp.now(tz="UTC").isoformat(),
     }
 
-def detect_hourly(frame):
-    """Require a fresh directional RSI cross and current 1h MACD line alignment with LogReg."""
+def hourly_filter_diagnostic(d):
+    """Return auditable 1h filter states without dropping rows with missing oscillators."""
+    result = {
+        "side": None, "slope": None,
+        "rsi_position": "unknown", "rsi_cross": "unknown",
+        "macd_position": "unknown", "rsi_value": None, "rsi_signal": None,
+        "macd_value": None, "macd_signal": None, "rsi_cross_time": None,
+    }
+    if d is None or d.empty:
+        return result
+    row = d.iloc[-1]  # Always the latest CLOSED candle; never fall back to an older valid row.
+    try:
+        slope = float(row["lr_slope_pct"])
+    except (KeyError, TypeError, ValueError):
+        return result
+    if not np.isfinite(slope) or slope == 0:
+        return result
+    side = "BUY" if slope > 0 else "SELL"
+    result.update({"side": side, "slope": slope})
+
+    def pair_status(a, b, aligned):
+        try:
+            a, b = float(a), float(b)
+        except (TypeError, ValueError):
+            return "unknown"
+        if not (np.isfinite(a) and np.isfinite(b)):
+            return "unknown"
+        if a == b:
+            return "opposed"
+        return "aligned" if aligned(a, b) else "opposed"
+
+    result["rsi_position"] = pair_status(
+        row.get("rsi"), row.get("rsi_sig"),
+        (lambda a, b: a > b) if side == "BUY" else (lambda a, b: a < b),
+    )
+    result["macd_position"] = pair_status(
+        row.get("macd"), row.get("macd_sig"),
+        (lambda a, b: a > b) if side == "BUY" else (lambda a, b: a < b),
+    )
+    for key, col in (("rsi_value", "rsi"), ("rsi_signal", "rsi_sig"),
+                     ("macd_value", "macd"), ("macd_signal", "macd_sig")):
+        try:
+            value = float(row[col])
+            result[key] = value if np.isfinite(value) else None
+        except (KeyError, TypeError, ValueError):
+            pass
+
+    # A cross is counted only when its candle close is on the required side
+    # of that same candle's LogReg midline. Unknown inputs remain explicit.
+    if len(d) >= 4:
+        start = len(d) - 3
+        window = d.iloc[start:]
+        needed = ["rsi", "rsi_sig", "lr_mid", "close"]
+        window_valid = all(
+            col in window and np.isfinite(pd.to_numeric(window[col], errors="coerce")).all()
+            for col in needed
+        )
+        if window_valid:
+            for i in range(start, len(d)):
+                on_side = (
+                    float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
+                    if side == "BUY" else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
+                )
+                crossed = (
+                    crossed_up(d.rsi, d.rsi_sig, i)
+                    if side == "BUY" else crossed_down(d.rsi, d.rsi_sig, i)
+                )
+                if on_side and crossed:
+                    result["rsi_cross"] = "formed"
+                    result["rsi_cross_time"] = d.index[i].isoformat()
+            if result["rsi_cross"] != "formed":
+                result["rsi_cross"] = "not_formed"
+    return result
+
+
+def summarize_filter_diagnostics(per_symbol):
+    """Aggregate counts by LogReg direction and by independently auditable filter stage."""
+    summary = {}
+    for side in ("BUY", "SELL"):
+        rows = [x for x in per_symbol.values() if x.get("side") == side]
+        def count(field, value):
+            return sum(x.get(field) == value for x in rows)
+        summary[side] = {
+            "logreg_direction": len(rows),
+            "rsi_position_aligned": count("rsi_position", "aligned"),
+            "rsi_position_opposed": count("rsi_position", "opposed"),
+            "rsi_position_unknown": count("rsi_position", "unknown"),
+            "rsi_cross_formed": count("rsi_cross", "formed"),
+            "rsi_cross_not_formed": count("rsi_cross", "not_formed"),
+            "rsi_cross_unknown": count("rsi_cross", "unknown"),
+            "macd_aligned": count("macd_position", "aligned"),
+            "macd_opposed": count("macd_position", "opposed"),
+            "macd_unknown": count("macd_position", "unknown"),
+            "all_oscillator_filters_pass": sum(
+                x.get("rsi_position") == "aligned"
+                and x.get("rsi_cross") == "formed"
+                and x.get("macd_position") == "aligned" for x in rows
+            ),
+        }
+    return summary
+
+
+def detect_hourly(frame, calculated=None):
+    """Require fresh RSI cross plus current RSI/MACD alignment, using the latest closed candle."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
-    d = indicators(frame).dropna(subset=["lr_mid", "lr_slope_pct", "rsi", "rsi_sig", "macd", "macd_sig"])
-    if len(d) < 4:
+    d = calculated if calculated is not None else indicators(frame)
+    if d is None or len(d) < 4:
         return None
-
+    diag = hourly_filter_diagnostic(d)
+    if diag["side"] is None or diag["rsi_position"] != "aligned" or diag["macd_position"] != "aligned" or diag["rsi_cross"] != "formed":
+        return None
     last = len(d) - 1
     slope = float(d.lr_slope_pct.iloc[last])
     if slope == 0:
         return None
     side = "BUY" if slope > 0 else "SELL"
 
-    # MACD is a directional 1h filter only: no fresh crossover and no
-    # relationship to the zero line is required.
     macd_value = float(d.macd.iloc[last])
     macd_signal = float(d.macd_sig.iloc[last])
-    macd_aligned = (
-        macd_value > macd_signal
-        if side == "BUY"
-        else macd_value < macd_signal
-    )
-    if not macd_aligned:
-        return None
-
-    # RSI must satisfy BOTH conditions: a directionally correct fresh cross
-    # within the last three CLOSED candles, and current line ordering on the
-    # latest CLOSED candle must still agree with the candidate side.
     latest_rsi = float(d.rsi.iloc[last])
     latest_rsi_signal = float(d.rsi_sig.iloc[last])
-    rsi_position_aligned = (
-        latest_rsi > latest_rsi_signal
-        if side == "BUY"
-        else latest_rsi < latest_rsi_signal
-    )
-    if not rsi_position_aligned:
-        return None
-
-    start = max(1, len(d) - 3)
-    rsi_crosses = []
-    for i in range(start, len(d)):
-        # Keep the original LogReg pullback location and RSI cross requirement.
-        on_correct_side = (
+    rsi_cross = next(
+        i for i in range(len(d) - 1, max(0, len(d) - 4), -1)
+        if (
             float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
-            if side == "BUY"
-            else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
+            if side == "BUY" else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
+        ) and (
+            crossed_up(d.rsi, d.rsi_sig, i)
+            if side == "BUY" else crossed_down(d.rsi, d.rsi_sig, i)
         )
-        if not on_correct_side:
-            continue
-        if side == "BUY" and crossed_up(d.rsi, d.rsi_sig, i):
-            rsi_crosses.append(i)
-        elif side == "SELL" and crossed_down(d.rsi, d.rsi_sig, i):
-            rsi_crosses.append(i)
-    if not rsi_crosses:
-        return None
-
-    rsi_cross = rsi_crosses[-1]
+    )
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
     cross_close = float(d.close.iloc[rsi_cross])
@@ -712,7 +786,8 @@ def save_candidates(candidates):
         item for item in candidates
         if isinstance(item, dict) and candidate_report_eligible(item)
     ]
-    snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid}
+    snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
+                "filter_diagnostics": getattr(save_candidates, "_diagnostics", {})}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
 
 
@@ -847,6 +922,17 @@ def format_candidate_report(snapshot):
     ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
              f"تعداد واجد شرایط: {len(candidates)}"]
+    diagnostics = snapshot.get("filter_diagnostics", {})
+    for side, title in (("BUY", "🟢 شیب مثبت LogReg / BUY"), ("SELL", "🔴 شیب منفی LogReg / SELL")):
+        x = diagnostics.get(side, {})
+        if x:
+            lines.append(
+                f"{title}: {x.get('logreg_direction', 0)} ارز | "
+                f"RSI همسو: {x.get('rsi_position_aligned', 0)}، مخالف: {x.get('rsi_position_opposed', 0)}، نامشخص: {x.get('rsi_position_unknown', 0)} | "
+                f"تقاطع RSI شکل‌گرفته: {x.get('rsi_cross_formed', 0)}، شکل‌نگرفته: {x.get('rsi_cross_not_formed', 0)}، نامشخص: {x.get('rsi_cross_unknown', 0)} | "
+                f"MACD همسو: {x.get('macd_aligned', 0)}، مخالف: {x.get('macd_opposed', 0)}، نامشخص: {x.get('macd_unknown', 0)} | "
+                f"عبور از همه فیلترهای اسیلاتور: {x.get('all_oscillator_filters_pass', 0)}"
+            )
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
         zone_text = (f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
@@ -1002,9 +1088,10 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
             closed = closed_candles(frame, 3600)
             if closed is None or len(closed) < LOOKBACK:
                 return None
-            d = indicators(closed).dropna(subset=["lr_mid"])
-            if d.empty:
+            d = indicators(closed)
+            if d.empty or not np.isfinite(pd.to_numeric(pd.Series([d.lr_slope_pct.iloc[-1]]), errors="coerce").iloc[0]):
                 return None
+            state.setdefault("filter_diagnostics", {})[symbol] = hourly_filter_diagnostic(d)
             # Keep the 1h close for signal math; use the live ticker only for zone eligibility.
             current_price = (
                 (market_prices or {}).get(symbol)
@@ -1018,7 +1105,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None):
                 if refreshed_zone:
                     prior.update(refreshed_zone)
                     prior["box_created_at"] = refreshed_zone["zone_created_at"]
-            detected = detect_hourly(closed)
+            detected = detect_hourly(closed, d)
             setup = update_active_setups(
                 state, detected, symbol, current_price, current_slope,
                 rsi_value=float(d.rsi.iloc[-1]) if pd.notna(d.rsi.iloc[-1]) else None,
@@ -1315,10 +1402,15 @@ async def main():
             logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
             market_prices = await current_market_prices(session)
             logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
+            state["filter_diagnostics"] = {}
             hourly = await asyncio.gather(*(
                 scan_hourly_symbol(session, sem, s, state, market_prices) for s in symbols
             ))
+            filter_summary = summarize_filter_diagnostics(state.get("filter_diagnostics", {}))
+            for side in ("BUY", "SELL"):
+                logging.info("1h FILTER %s: %s", side, json.dumps(filter_summary[side], ensure_ascii=False))
             candidates = rank_candidates(hourly, TOP_N)
+            save_candidates._diagnostics = filter_summary
             save_candidates(candidates)
             snapshot = load_candidates()
             snapshot_signature = "|".join(
