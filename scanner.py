@@ -599,10 +599,11 @@ def aggregate_10m_candles(frame5, now=None):
     closed5 = closed_candles(frame5, 5 * 60, now)
     if closed5 is None or closed5.empty:
         return None
-    grouped = closed5.resample("10min", label="left", closed="left", origin="epoch").agg({
-        "open": "first", "high": "max", "low": "min", "close": "last",
-        "volume": "sum", "close_count": ("close", "count"),
-    })
+    grouped = closed5.resample("10min", label="left", closed="left", origin="epoch").agg(
+        open=("open", "first"), high=("high", "max"), low=("low", "min"),
+        close=("close", "last"), volume=("volume", "sum"),
+        close_count=("close", "count"),
+    )
     grouped = grouped[grouped["close_count"] == 2].drop(columns=["close_count"])
     grouped = closed_candles(grouped, 10 * 60, now)
     return grouped if grouped is not None and not grouped.empty else None
