@@ -60,18 +60,39 @@ def wt_pair(rows):
     wt1=ema(ci,21)
     return wt1,sma(wt1,4)
 
-def log_channel(rows,length=300,width=1.5):
-    sample=rows[-length:]; c=[float(x["close"]) for x in sample]
-    if len(c)<3 or min(c)<=0:return [],[],[]
-    y=[log(x) for x in c]; n=len(y); mx=(n-1)/2; my=sum(y)/n
-    den=sum((i-mx)**2 for i in range(n))
-    slope=sum((i-mx)*(v-my) for i,v in enumerate(y))/den if den else 0
-    intercept=my-slope*mx
-    fit=[intercept+slope*i for i in range(n)]
-    sd=(sum((a-b)**2 for a,b in zip(y,fit))/n)**0.5
-    return ([exp(v+width*sd) for v in fit],
-            [exp(v) for v in fit],
-            [exp(v-width*sd) for v in fit])
+def log_channel(rows,length=150,width=1.5,channel_len=100):
+    """BigBeluga Logarithmic Regression Channel-Trend calculation.
+
+    Regression is fitted to log(close) with newest candle at x=1, matching
+    Pine's src[i] ordering. Channel deviation is population stdev(close),
+    added in price space (not residual stdev in log space).
+    """
+    sample=rows[-length:]
+    c=[float(x["close"]) for x in sample]
+    if len(c)<length or min(c)<=0 or channel_len<1:return [],[],[],[],[]
+    # Pine loop: i=0 is the latest close and per=i+1.
+    y=[log(x) for x in reversed(c)]
+    n=len(y)
+    sum_x=n*(n+1)/2
+    sum_x2=n*(n+1)*(2*n+1)/6
+    sum_y=sum(y)
+    sum_xy=sum((i+1)*v for i,v in enumerate(y))
+    den=n*sum_x2-sum_x*sum_x
+    if not den:return [],[],[],[],[]
+    slope=(n*sum_xy-sum_x*sum_y)/den
+    average=sum_y/n
+    intercept=average-slope*sum_x/n+slope
+    start=exp(intercept+slope*n)
+    end=exp(intercept)
+    mean_close=sum(c)/n
+    deviation=(sum((v-mean_close)**2 for v in c)/n)**0.5
+    points=channel_len+1
+    middle=[start+(end-start)*i/channel_len for i in range(points)]
+    inner_up=[v+deviation*width for v in middle]
+    inner_low=[v-deviation*width for v in middle]
+    outer_up=[v+deviation*(width+0.3) for v in middle]
+    outer_low=[v-deviation*(width+0.3) for v in middle]
+    return outer_up,middle,outer_low,inner_up,inner_low
 
 def recent_boxes(rows,seconds):
     now=int(datetime.now(timezone.utc).timestamp()*1000)
@@ -92,17 +113,16 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
     h1=valid(h1); m30=valid(m30); m15=valid(m15); btc_h1=valid(btc_h1)
     if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<40:
         raise ValueError("داده کافی برای ساخت تصویر هم‌فرمت NEXUS موجود نیست")
-    visible=h1[-120:]; calc=h1[-300:]
+    visible=h1[-120:]; calc=h1[-150:]
     im=Image.new("RGB",(W,H),BG); d=ImageDraw.Draw(im)
     d.text((42,24),f"NEXUS FUTURES  |  {symbol}",font=font(34),fill=TEXT)
     d.text((44,72),"1H PRICE / LOG REGRESSION / 30M-15M SMC / 1H RSI / DUAL WAVETREND",font=font(16),fill=MUTED)
     x0,x1,y0,y1=62,W-38,125,600
     d.rounded_rectangle((28,108,W-24,620),radius=18,fill=PANEL)
-    upper,middle,lower=log_channel(calc)
-    upper,middle,lower=upper[-120:],middle[-120:],lower[-120:]
+    upper,middle,lower,inner_upper,inner_lower=log_channel(calc,length=150,width=1.5,channel_len=100)
     highs=[float(x["high"]) for x in visible]; lows=[float(x["low"]) for x in visible]
     zone_values = [float(zone[k]) for k in ("low","high")] if zone and zone.get("low") is not None and zone.get("high") is not None else []
-    pmin=min(lows+lower+zone_values); pmax=max(highs+upper+zone_values); pad=max((pmax-pmin)*.05,1e-12); pmin-=pad;pmax+=pad
+    pmin=min(lows+lower+inner_lower+zone_values); pmax=max(highs+upper+inner_upper+zone_values); pad=max((pmax-pmin)*.05,1e-12); pmin-=pad;pmax+=pad
     def py(v):return int(y1-(v-pmin)/(pmax-pmin)*(y1-y0))
     step=(x1-x0)/len(visible); bw=max(2,int(step*.58))
     for j in range(5):
@@ -122,11 +142,15 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.text((x0+8, y0+4), f"Box displayed until: {zone.get('valid_until', '34h from creation')}", font=font(13), fill=zcolor)
 
     # regression channel behind candles
-    pts_u=[];pts_m=[];pts_l=[]
-    for i,(u,m,l) in enumerate(zip(upper,middle,lower)):
-        xx=int(x0+(i+.5)*step);pts_u.append((xx,py(u)));pts_m.append((xx,py(m)));pts_l.append((xx,py(l)))
+    pts_u=[];pts_m=[];pts_l=[];pts_iu=[];pts_il=[]
+    channel_start=max(0,len(visible)-100)
+    for i,(u,m,l,iu,il) in enumerate(zip(upper,middle,lower,inner_upper,inner_lower)):
+        xx=int(x0+(channel_start+i+.5)*step)
+        pts_u.append((xx,py(u)));pts_m.append((xx,py(m)));pts_l.append((xx,py(l)))
+        pts_iu.append((xx,py(iu)));pts_il.append((xx,py(il)))
     layer=Image.new("RGBA",im.size,(0,0,0,0));ld=ImageDraw.Draw(layer)
-    ld.polygon(pts_u+list(reversed(pts_l)),fill=(126,87,194,25))
+    ld.polygon(pts_u+list(reversed(pts_iu)),fill=(126,87,194,35))
+    ld.polygon(pts_il+list(reversed(pts_l)),fill=(126,87,194,35))
     im=Image.alpha_composite(im.convert("RGBA"),layer).convert("RGB");d=ImageDraw.Draw(im)
     d.line(pts_u,fill=PURPLE,width=3);d.line(pts_m,fill=(145,145,165),width=2);d.line(pts_l,fill=PURPLE,width=3)
     for i,c in enumerate(visible):
