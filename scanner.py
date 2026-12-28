@@ -1100,6 +1100,11 @@ def format_filter_report(snapshot):
     return "\n".join(lines)
 
 
+def technical_rating_dot(value):
+    """Render each timeframe's own TradingView direction without inheriting setup side."""
+    return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "⚪"}.get(value, "⚪")
+
+
 def format_candidate_report(snapshot):
     candidates = [
         item for item in snapshot.get("candidates", [])
@@ -1109,27 +1114,20 @@ def format_candidate_report(snapshot):
              f"تعداد واجد شرایط: {len(candidates)}"]
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
-        zone_text = (f"{float(x['zone_low']):.8g} تا {float(x['zone_high']):.8g}"
-                     if x.get("zone_low") is not None and x.get("zone_high") is not None
-                     else "باکس ۱۰ کندلی در دسترس نیست")
-        live_price = f"{float(x['last_price']):.8g}" if x.get("last_price") is not None else "ناموجود"
+        fatigue = x.get("hourly_fatigue_score")
+        fatigue_text = f"{fatigue}/100" if fatigue is not None else "نامشخص"
+        ratings = x.get("technical_ratings_all") or {}
+        rating_text = " | ".join(
+            f"{tf} {technical_rating_dot(ratings.get(tf))}"
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        )
         lines.append(
-            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {float(x.get('average_score', 0)):.1f}/100\n"
-            f"نزدیکی به {'کف' if x.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(x.get('proximity_score', 0)):.1f}/100 (فاصله {float(x.get('distance_from_24h_extreme_pct', x.get('distance_from_day_low_pct', 0))):.3f}%) | امتیاز شیب: {float(x.get('slope_score', 0)):.1f}/100\n"
-            f"کف/سقف ۲۴ساعت: {float(x.get('day_low_24h', 0)):.8g} / {float(x.get('day_high_24h', 0)):.8g} | شیب LogReg علامت‌دار: {float(x.get('logreg_slope_pct', 0)):.5f}% | قدرت شیب هم‌جهت: {float(x.get('rank_score', 0)):.5f}%\n"
-            f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | وضعیت قیمت: {'داخل باکس' if x.get('in_zone') else 'خارج از باکس'}\n"
-            f"قیمت زنده: {live_price} | آخرین بسته 1h: {float(x.get('price', 0)):.8g} | محور: {float(x.get('lr_mid', 0)):.8g}\n"
-            f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)} | کندل بسته‌شده: {x.get('hour_candle', '?')}\n"
-            f"تقاطع RSI: {x.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(x.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(x.get('rsi_cross_lr_mid'), 8)} ({x.get('rsi_cross_axis_position', 'نامشخص')})\n"
-            f"RSI/Signal لحظه تقاطع: {_display_number(x.get('rsi_cross_rsi'), 2)} / {_display_number(x.get('rsi_cross_signal'), 2)}\n"
-            f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(x.get('macd_hist_slope'), 6)}؛ {macd_position_description(x)}\n"
-            f"Technical Rating ALL: " + " | ".join(
-                f"{tf}={((x.get('technical_ratings_all') or {}).get(tf) or 'نامشخص')}"
-                for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-            ) + f"\nنمایش باکس تا: {x.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {x.get('signal_valid_until', 'نامشخص')}"
+            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
+            f"خستگی 1h: {fatigue_text}\n"
+            f"Technical Rating: {rating_text}"
         )
     if not candidates:
-        lines.append("در آخرین چرخه ارزی با تقاطع معتبر و فرصت تریگر فعال پیدا نشد.")
+        lines.append("در آخرین چرخه ارز واجد شرایطی پیدا نشد.")
     return "\n".join(lines)
 
 
@@ -1340,6 +1338,14 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                     or float(current_price) <= 0 or day_low <= 0 or day_high <= 0):
                 return None
             side = setup.get("side")
+            # Report the exact NEXUS SMC 1H fatigue score for this candidate.
+            # It is informational in top-10; the signal stage rechecks and blocks it.
+            fatigue_report = evaluate_hourly_fatigue(
+                closed.reset_index().to_dict("records"),
+                "bullish" if side == "BUY" else "bearish",
+            )
+            setup["hourly_fatigue_score"] = fatigue_report.get("score")
+            setup["hourly_fatigue_status"] = fatigue_report.get("status", "unknown")
             # Convert signed LogReg slope into directional strength: positive BUY
             # slope, or increasingly negative SELL slope, earns a higher score.
             directional_slope = current_slope if side == "BUY" else -current_slope
@@ -1391,7 +1397,7 @@ def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
     }
 
 
-async def check_entry(session, sem, candidate):
+async def check_entry(session, sem, candidate, market_prices=None):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
@@ -1462,7 +1468,13 @@ async def check_entry(session, sem, candidate):
             t10 = trigger_10m(frame10, side)
             if not t10:
                 return None
-            entry = float(frame10.close.iloc[-1])
+            # Entry and zone eligibility use the fresh live Kraken ticker snapshot,
+            # never the last completed 10m candle close.
+            live_entry = (market_prices or {}).get(symbol)
+            if live_entry is None or not np.isfinite(float(live_entry)) or float(live_entry) <= 0:
+                logging.info("%s %s entry rejected: live market price unavailable", symbol, side)
+                return None
+            entry = float(live_entry)
             # The live price must have touched the stored 10x1h support/resistance box;
             # both touch and entry trigger must occur within 24h of box creation.
             if not entry_zone_allowed(candidate, entry, now):
@@ -1664,7 +1676,7 @@ async def main():
                 except Exception as exc:
                     logging.warning("Top-10 snapshot publish failed: %s", exc)
             # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
-            entries = await asyncio.gather(*(check_entry(session, sem, c) for c in candidates))
+            entries = await asyncio.gather(*(check_entry(session, sem, c, market_prices) for c in candidates))
             for entry in entries:
                 if not entry:
                     continue
