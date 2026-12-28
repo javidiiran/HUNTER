@@ -533,6 +533,28 @@ def oscillator_positions_match_side(item):
     return rsi_position_matches_side(item) and macd_position_matches_side(item)
 
 
+def macd_cross_evidence_matches_side(item):
+    """Require a recorded MACD crossover with the expected line order and zero-side."""
+    try:
+        value = float(item["macd_cross_value"])
+        signal = float(item["macd_cross_signal"])
+        side = item.get("side")
+        stamp = item.get("macd_cross")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not stamp or not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    if side == "BUY":
+        return value > signal and value < 0
+    if side == "SELL":
+        return value < signal and value > 0
+    return False
+
+
+def candidate_report_eligible(item):
+    return oscillator_positions_match_side(item) and macd_cross_evidence_matches_side(item)
+
+
 def macd_position_description(item):
     try:
         value, signal = float(item["macd_value"]), float(item["macd_signal"])
@@ -719,7 +741,7 @@ def save_candidates(candidates):
     # contradicts its BUY/SELL direction (including old in-memory rows).
     valid = [
         item for item in candidates
-        if isinstance(item, dict) and oscillator_positions_match_side(item)
+        if isinstance(item, dict) and candidate_report_eligible(item)
     ]
     snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
@@ -736,7 +758,7 @@ def load_candidates():
         # is missing or now conflicts with their BUY/SELL direction.
         snapshot["candidates"] = [
             item for item in snapshot.get("candidates", [])
-            if isinstance(item, dict) and oscillator_positions_match_side(item)
+            if isinstance(item, dict) and candidate_report_eligible(item)
         ]
         snapshot["count"] = len(snapshot["candidates"])
         return snapshot
@@ -852,7 +874,7 @@ def report_menu_keyboard(symbols=None):
 def format_candidate_report(snapshot):
     candidates = [
         item for item in snapshot.get("candidates", [])
-        if isinstance(item, dict) and oscillator_positions_match_side(item)
+        if isinstance(item, dict) and candidate_report_eligible(item)
     ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
              f"تعداد واجد شرایط: {len(candidates)}"]
