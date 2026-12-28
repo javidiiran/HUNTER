@@ -929,6 +929,35 @@ class OscillatorAlignmentTests(unittest.TestCase):
         ):
             self.assertFalse(oscillator_positions_match_side({**base, **patch}))
 
+    def test_same_active_setup_refreshes_rsi_cross_evidence_without_resetting_box(self):
+        from scanner import update_active_setups
+        now = pd.Timestamp("2026-12-28T12:00:00Z")
+        original_box_time = "2026-12-28T10:00:00+00:00"
+        state = {"active_setups": {"PF_TEST": {
+            "side": "BUY", "rsi_cross": "cross-time", "identity": "BUY:cross-time",
+            "setup_time": "cross-time", "box_created_at": original_box_time,
+            "zone_low": 99.0, "zone_high": 101.0,
+            "rsi_value": 55.0, "rsi_signal": 50.0,
+        }}}
+        detected = {
+            "side": "BUY", "rsi_cross": "cross-time", "setup_time": "cross-time",
+            "rsi_cross_price": 99.5, "rsi_cross_lr_mid": 100.5,
+            "rsi_cross_rsi": 51.0, "rsi_cross_signal": 50.0,
+            "rsi_cross_axis_position": "زیر محور میانی",
+            "macd_value": 1.0, "macd_signal": 0.5, "macd_direction": "BUY",
+        }
+        result = update_active_setups(
+            state, detected, "PF_TEST", 100.0, 0.2,
+            rsi_value=55.0, rsi_signal=50.0,
+            macd_value=1.0, macd_signal=0.5,
+            require_rsi=True, require_macd=True, now=now,
+        )
+        self.assertEqual(result["rsi_cross_price"], 99.5)
+        self.assertEqual(result["rsi_cross_lr_mid"], 100.5)
+        self.assertEqual(result["rsi_cross_axis_position"], "زیر محور میانی")
+        self.assertEqual(result["box_created_at"], original_box_time)
+        self.assertEqual((result["zone_low"], result["zone_high"]), (99.0, 101.0))
+
     def test_active_setup_is_removed_when_live_macd_reverses_or_missing(self):
         from scanner import update_active_setups
         now = pd.Timestamp("2026-12-28T10:00:00Z")
