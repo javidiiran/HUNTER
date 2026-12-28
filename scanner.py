@@ -113,33 +113,45 @@ def build_price_zone(frame, side, lr_mid):
     }
 
 def detect_hourly(frame):
+    """Find a paired RSI/MACD cross in the last three CLOSED 1h candles,
+    on the correct side of the current LogReg midline for the current slope."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
-    d = indicators(frame).dropna(subset=["lr_mid", "rsi_sig", "macd_sig"])
+    d = indicators(frame).dropna(subset=["lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig"])
     if len(d) < 4:
         return None
-    start = max(1, len(d) - 3)
-    buy_rsi = buy_macd = sell_rsi = sell_macd = None
-    for i in range(start, len(d)):
-        if crossed_up(d.rsi, d.rsi_sig, i) and d.close.iloc[i] < d.lr_mid.iloc[i]:
-            buy_rsi = i
-        if crossed_up(d.macd, d.macd_sig, i) and d.macd.iloc[i] < 0:
-            buy_macd = i
-        if crossed_down(d.rsi, d.rsi_sig, i) and d.close.iloc[i] > d.lr_mid.iloc[i]:
-            sell_rsi = i
-        if crossed_down(d.macd, d.macd_sig, i) and d.macd.iloc[i] > 0:
-            sell_macd = i
 
     last = len(d) - 1
     slope = float(d.lr_slope_pct.iloc[last])
-    side = "BUY" if slope > 0 and buy_rsi is not None and buy_macd is not None else (
-        "SELL" if slope < 0 and sell_rsi is not None and sell_macd is not None else None
-    )
-    if side is None:
+    if slope == 0:
         return None
+    side = "BUY" if slope > 0 else "SELL"
+    start = max(1, len(d) - 3)
+    rsi_crosses, macd_crosses = [], []
+    for i in range(start, len(d)):
+        # BUY: positive LogReg slope, price below midline, bullish RSI+MACD cross,
+        # MACD below zero. SELL is the exact inverse above the midline.
+        on_correct_side = (
+            float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
+            if side == "BUY"
+            else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
+        )
+        if not on_correct_side:
+            continue
+        if side == "BUY":
+            if crossed_up(d.rsi, d.rsi_sig, i):
+                rsi_crosses.append(i)
+            if crossed_up(d.macd, d.macd_sig, i) and d.macd.iloc[i] < 0:
+                macd_crosses.append(i)
+        else:
+            if crossed_down(d.rsi, d.rsi_sig, i):
+                rsi_crosses.append(i)
+            if crossed_down(d.macd, d.macd_sig, i) and d.macd.iloc[i] > 0:
+                macd_crosses.append(i)
+    if not rsi_crosses or not macd_crosses:
+        return None
+    rsi_cross, macd_cross = rsi_crosses[-1], macd_crosses[-1]
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
-    rsi_cross = buy_rsi if side == "BUY" else sell_rsi
-    macd_cross = buy_macd if side == "BUY" else sell_macd
     cross_time = max(d.index[rsi_cross], d.index[macd_cross])
     return {
         "side": side, "rank_score": abs(slope),
@@ -297,8 +309,8 @@ async def telegram(session, message, reply_markup=None):
         return False
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {"chat_id": chat, "text": message}
-    # Keep the persistent reply keyboard active even when a report has extra inline chart shortcuts.
-    payload["reply_markup"] = reply_markup or persistent_report_keyboard()
+    # Inline controls are attached to this message, so the latest bot message owns the buttons.
+    payload["reply_markup"] = reply_markup or report_menu_keyboard()
     # Telegram can reset transient connections; never let a report outage stop Kraken scanning.
     for attempt in range(1, 4):
         try:
@@ -342,26 +354,18 @@ def load_candidates():
         return {"candidates": []}
 
 
-def persistent_report_keyboard():
-    """Permanent chat-level menu; Telegram keeps it visible between reports."""
-    return {
-        "keyboard": [
-            [{"text": "🏆 ده ارز برتر"}, {"text": "🗂 سیگنال‌های ذخیره‌شده"}],
-            [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده"}],
-        ],
-        "resize_keyboard": True,
-        "is_persistent": True,
-        "one_time_keyboard": False,
-    }
-
-
 def report_menu_keyboard(symbols=None):
-    """Optional per-message chart shortcuts; report actions live in the persistent keyboard."""
+    """All controls are inline and attached to the latest bot message, never a persistent chat menu."""
     symbols = symbols or []
     rows = []
     for i in range(0, len(symbols), 2):
         rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
-    return {"inline_keyboard": rows} if rows else None
+    rows.append([
+        {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+        {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"},
+    ])
+    rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
+    return {"inline_keyboard": rows}
 
 
 def format_candidate_report(snapshot):
@@ -431,9 +435,13 @@ async def handle_report_callback(session, state, action):
     elif action == "signals":
         await send_saved_signals(session, state)
     elif action == "clear":
-        keyboard = {"inline_keyboard": [[
-            {"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
-            {"text": "انصراف", "callback_data": "report|clear_no"}]]}
+        keyboard = {"inline_keyboard": [
+            [{"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
+             {"text": "انصراف", "callback_data": "report|clear_no"}],
+            [{"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+             {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}],
+            [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}],
+        ]}
         await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", keyboard)
     elif action == "clear_yes":
         removed = len(state.get("saved_signals", []))
@@ -579,7 +587,7 @@ async def send_chart(session, symbol, state=None):
     form = aiohttp.FormData()
     form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
     form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
-    form.add_field("reply_markup", json.dumps(persistent_report_keyboard(), ensure_ascii=False))
+    form.add_field("reply_markup", json.dumps(report_menu_keyboard([symbol]), ensure_ascii=False))
     async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
                             timeout=aiohttp.ClientTimeout(total=90)) as response:
         response.raise_for_status()
@@ -622,33 +630,6 @@ async def process_telegram_callbacks(session, state):
                     await handle_report_callback(session, state, action.split("|", 1)[1])
                 continue
 
-            # Persistent ReplyKeyboard buttons arrive as ordinary text messages.
-            incoming = update.get("message") or {}
-            if str((incoming.get("chat") or {}).get("id", "")) != chat:
-                continue
-            incoming_text = (incoming.get("text") or "").strip()
-            if incoming_text == "🏆 ده ارز برتر":
-                await handle_report_callback(session, state, "top10")
-            elif incoming_text == "🗂 سیگنال‌های ذخیره‌شده":
-                await handle_report_callback(session, state, "signals")
-            elif incoming_text == "🧹 پاک کردن سیگنال‌های ذخیره‌شده":
-                state["pending_clear_confirmation"] = True
-                confirm_keyboard = {
-                    "keyboard": [
-                        [{"text": "✅ بله، پاک شود"}, {"text": "↩️ انصراف"}],
-                        [{"text": "🏆 ده ارز برتر"}, {"text": "🗂 سیگنال‌های ذخیره‌شده"}],
-                    ],
-                    "resize_keyboard": True, "is_persistent": True, "one_time_keyboard": False,
-                }
-                await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", confirm_keyboard)
-            elif incoming_text == "✅ بله، پاک شود" and state.get("pending_clear_confirmation"):
-                removed = len(state.get("saved_signals", []))
-                state["saved_signals"] = []
-                state["pending_clear_confirmation"] = False
-                await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.")
-            elif incoming_text == "↩️ انصراف" and state.get("pending_clear_confirmation"):
-                state["pending_clear_confirmation"] = False
-                await telegram(session, "عملیات پاک کردن لغو شد.")
     except Exception as exc:
         logging.warning("Telegram update polling failed: %s", exc)
 
@@ -664,7 +645,8 @@ async def main():
         symbols = await instruments(session)
         logging.info("Loaded %d active PF futures contracts", len(symbols))
         state = load_state()
-        await telegram(session, "منوی گزارش‌های اسکنر | اطلاعات از آخرین داده‌های ذخیره‌شده خوانده می‌شوند.", report_menu_keyboard())
+        # Remove any legacy persistent ReplyKeyboard from earlier bot versions.
+        await telegram(session, "منوی گزارش‌های اسکنر | دکمه‌ها به آخرین پیام ربات متصل هستند.", {"remove_keyboard": True})
         sem = asyncio.Semaphore(WORKERS)
         cycle = 0
         while time.monotonic() < deadline:
