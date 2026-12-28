@@ -17,7 +17,7 @@ class CrossTests(unittest.TestCase):
     def test_rank_by_equal_weight_scores_and_limit_ten(self):
         rows = [
             {"symbol": f"PF_{i}", "side": "BUY", "rank_score": float(i + 1),
-             "distance_from_day_low_pct": float(15 - i)}
+             "distance_from_24h_extreme_pct": float(15 - i)}
             for i in range(15)
         ]
         ranked = rank_candidates(rows, 10)
@@ -25,52 +25,52 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(ranked[0]["symbol"], "PF_14")
         self.assertEqual(ranked[-1]["symbol"], "PF_5")
         self.assertAlmostEqual(ranked[0]["average_score"], 100.0)
-        self.assertAlmostEqual(ranked[0]["proximity_score"], 100.0)
-        self.assertAlmostEqual(ranked[0]["slope_score"], 100.0)
 
-    def test_rank_ignores_candidates_without_valid_day_low_distance(self):
+    def test_buy_proximity_uses_distance_from_24h_low(self):
         rows = [
-            {"symbol": "PF_A", "side": "BUY", "rank_score": 0.8},
-            {"symbol": "PF_B", "side": "SELL", "rank_score": 0.7,
-             "distance_from_day_low_pct": 1.0},
-        ]
-        self.assertEqual([x["symbol"] for x in rank_candidates(rows)], ["PF_B"])
-
-    def test_rank_uses_equal_weight_for_proximity_and_slope(self):
-        rows = [
-            {"symbol": "PF_A", "side": "BUY", "rank_score": 1.0, "distance_from_day_low_pct": 0.0},
-            {"symbol": "PF_B", "side": "SELL", "rank_score": 2.0, "distance_from_day_low_pct": 1.0},
-            {"symbol": "PF_C", "side": "BUY", "rank_score": 3.0, "distance_from_day_low_pct": 2.0},
-            {"symbol": "PF_D", "side": "SELL", "rank_score": 4.0, "distance_from_day_low_pct": 3.0},
-        ]
-        ranked = rank_candidates(rows)
-        by_symbol = {x["symbol"]: x for x in ranked}
-        for item in ranked:
-            self.assertAlmostEqual(item["average_score"], 50.0)
-        self.assertEqual(by_symbol["PF_A"]["proximity_score"], 100.0)
-        self.assertEqual(by_symbol["PF_A"]["slope_score"], 0.0)
-        self.assertEqual(by_symbol["PF_D"]["proximity_score"], 0.0)
-        self.assertEqual(by_symbol["PF_D"]["slope_score"], 100.0)
-
-    def test_lower_distance_to_24h_low_gets_higher_proximity_score(self):
-        from scanner import rank_candidates
-        rows = [
-            {"symbol": "PF_NEAR", "rank_score": 1.0, "distance_from_day_low_pct": 0.2},
-            {"symbol": "PF_FAR", "rank_score": 1.0, "distance_from_day_low_pct": 2.0},
+            {"symbol": "PF_NEAR", "side": "BUY", "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
+            {"symbol": "PF_FAR", "side": "BUY", "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
         ]
         ranked = rank_candidates(rows)
         scores = {x["symbol"]: x["proximity_score"] for x in ranked}
         self.assertGreater(scores["PF_NEAR"], scores["PF_FAR"])
 
-    def test_higher_logreg_slope_gets_higher_slope_score(self):
-        from scanner import rank_candidates
+    def test_sell_proximity_uses_distance_from_24h_high(self):
         rows = [
-            {"symbol": "PF_LOW", "rank_score": 0.2, "distance_from_day_low_pct": 1.0},
-            {"symbol": "PF_HIGH", "rank_score": 1.2, "distance_from_day_low_pct": 1.0},
+            {"symbol": "PF_NEAR_HIGH", "side": "SELL", "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2},
+            {"symbol": "PF_FAR_HIGH", "side": "SELL", "rank_score": 1.0, "distance_from_24h_extreme_pct": 2.0},
+        ]
+        ranked = rank_candidates(rows)
+        scores = {x["symbol"]: x["proximity_score"] for x in ranked}
+        self.assertGreater(scores["PF_NEAR_HIGH"], scores["PF_FAR_HIGH"])
+
+    def test_sell_more_negative_logreg_slope_gets_higher_directional_score(self):
+        rows = [
+            {"symbol": "PF_WEAK_SELL", "side": "SELL", "rank_score": 0.2, "logreg_slope_pct": -0.2, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_STRONG_SELL", "side": "SELL", "rank_score": 1.2, "logreg_slope_pct": -1.2, "distance_from_24h_extreme_pct": 1.0},
         ]
         ranked = rank_candidates(rows)
         scores = {x["symbol"]: x["slope_score"] for x in ranked}
-        self.assertGreater(scores["PF_HIGH"], scores["PF_LOW"])
+        self.assertGreater(scores["PF_STRONG_SELL"], scores["PF_WEAK_SELL"])
+
+    def test_buy_more_positive_logreg_slope_gets_higher_directional_score(self):
+        rows = [
+            {"symbol": "PF_WEAK_BUY", "side": "BUY", "rank_score": 0.2, "logreg_slope_pct": 0.2, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_STRONG_BUY", "side": "BUY", "rank_score": 1.2, "logreg_slope_pct": 1.2, "distance_from_24h_extreme_pct": 1.0},
+        ]
+        ranked = rank_candidates(rows)
+        scores = {x["symbol"]: x["slope_score"] for x in ranked}
+        self.assertGreater(scores["PF_STRONG_BUY"], scores["PF_WEAK_BUY"])
+
+    def test_rank_uses_equal_weight_for_proximity_and_slope(self):
+        rows = [
+            {"symbol": "PF_A", "side": "BUY", "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.0},
+            {"symbol": "PF_B", "side": "SELL", "rank_score": 2.0, "distance_from_24h_extreme_pct": 1.0},
+            {"symbol": "PF_C", "side": "BUY", "rank_score": 3.0, "distance_from_24h_extreme_pct": 2.0},
+            {"symbol": "PF_D", "side": "SELL", "rank_score": 4.0, "distance_from_24h_extreme_pct": 3.0},
+        ]
+        ranked = rank_candidates(rows)
+        self.assertTrue(all(abs(x["average_score"] - 50.0) < 1e-9 for x in ranked))
 
     def test_entry_is_blocked_without_touching_the_fixed_box_even_in_first_hours(self):
         from scanner import update_active_setups, entry_zone_allowed
