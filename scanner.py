@@ -123,26 +123,34 @@ async def scan_symbol(session,sem,symbol):
 
 async def main():
     connector=aiohttp.TCPConnector(limit=WORKERS)
+    runtime=max(60,int(os.getenv("SCAN_RUNTIME_SECONDS","210")))
+    deadline=time.monotonic()+runtime
     async with aiohttp.ClientSession(connector=connector) as session:
         symbols=await instruments(session)
         logging.info("Loaded %d active PF futures contracts",len(symbols))
         state=load_state(); sem=asyncio.Semaphore(WORKERS)
-        results=await asyncio.gather(*(scan_symbol(session,sem,s) for s in symbols))
-        for item in results:
-            if not item: continue
-            symbol,signal,candle_time=item
-            if not signal: continue
-            key=f"{symbol}:{signal['side']}:{candle_time}"
-            if state.get(symbol)==key: continue
-            stamp=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-            message=(f"{'🟢 BUY' if signal['side']=='BUY' else '🔴 SELL'} | {symbol}\n"
-                     f"قیمت: {signal['price']:.8g}\nLogReg وسط: {signal['lr_mid']:.8g}\n"
-                     f"کندل یک‌ساعته: {candle_time}\nکشف: {stamp}\n"
-                     "شرایط: LogReg + RSI cross + MACD cross")
-            logging.info(message.replace("\n"," | "))
-            await telegram(session,message)
-            state[symbol]=key
-        save_state(state)
+        cycle=0
+        while time.monotonic()<deadline:
+            cycle+=1
+            logging.info("Scan cycle %d",cycle)
+            results=await asyncio.gather(*(scan_symbol(session,sem,s) for s in symbols))
+            for item in results:
+                if not item: continue
+                symbol,signal,candle_time=item
+                if not signal: continue
+                key=f"{symbol}:{signal['side']}:{candle_time}"
+                if state.get(symbol)==key: continue
+                stamp=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                message=(f"{'🟢 BUY' if signal['side']=='BUY' else '🔴 SELL'} | {symbol}\\n"
+                         f"قیمت: {signal['price']:.8g}\\nLogReg وسط: {signal['lr_mid']:.8g}\\n"
+                         f"کندل یک‌ساعته: {candle_time}\\nکشف: {stamp}\\n"
+                         "شرایط: LogReg + RSI cross + MACD cross")
+                logging.info(message.replace("\\n"," | "))
+                await telegram(session,message)
+                state[symbol]=key
+            save_state(state)
+            remaining=deadline-time.monotonic()
+            if remaining>0: await asyncio.sleep(min(POLL_SECONDS,remaining))
 
 if __name__=="__main__":
     asyncio.run(main())
