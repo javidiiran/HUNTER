@@ -228,6 +228,38 @@ class CrossTests(unittest.TestCase):
             result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
         self.assertIsNone(result)
 
+    def test_buy_rejects_if_rsi_lines_no_longer_bullishly_aligned_after_up_cross(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [0.2] * 400,
+            "rsi": [30.0] * 400, "rsi_sig": [35.0] * 400,
+            "macd": [1.0] * 400, "macd_sig": [0.5] * 400,
+            "close": [99.0] * 400,
+        }, index=index)
+        d.loc[index[-2], "rsi"] = 40.0  # valid bullish cross
+        d.loc[index[-1], "rsi"] = 30.0  # latest ordering has turned bearish
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [99.0] * 400}))
+        self.assertIsNone(result)
+
+    def test_sell_rejects_if_rsi_lines_no_longer_bearishly_aligned_after_down_cross(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        index = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+        d = pd.DataFrame({
+            "lr_mid": [100.0] * 400, "lr_slope_pct": [-0.2] * 400,
+            "rsi": [70.0] * 400, "rsi_sig": [65.0] * 400,
+            "macd": [-1.0] * 400, "macd_sig": [-0.5] * 400,
+            "close": [101.0] * 400,
+        }, index=index)
+        d.loc[index[-2], "rsi"] = 60.0  # valid bearish cross
+        d.loc[index[-1], "rsi"] = 70.0  # latest ordering has turned bullish
+        with patch("scanner.indicators", return_value=d), patch("scanner.build_price_zone", return_value=None):
+            result = detect_hourly(pd.DataFrame({"close": [101.0] * 400}))
+        self.assertIsNone(result)
+
     def test_sell_rejects_rsi_cross_up_even_when_other_filters_align(self):
         from unittest.mock import patch
         from scanner import detect_hourly
