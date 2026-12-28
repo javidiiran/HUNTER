@@ -1,23 +1,34 @@
 # XAUT-DIRECTION-1H
 
-Kraken Futures market scanner for one-hour BUY/SELL signals.
+Kraken Futures scanner: one-hour setup discovery, top-10 ranking, then 15m + 5m entry confirmation. Signals are informational; no orders are placed.
 
-## Signal rules
+## 1h setup and ranking
 
-- Log Regression centerline is calculated on log(close) with a 300-candle rolling linear regression; its slope must point in the signal direction.
-- RSI(14) with a 9-period simple signal line: At the RSI crossover, market price must be below the Log Regression centerline for BUY and above it for SELL.
-- MACD(12,26,9): BUY crossover must occur below zero; SELL crossover must occur above zero.
-- Both RSI and MACD crossovers must be present in the latest three 1h candles.
-- Signals are informational only. The scanner never places orders.
+- Active Kraken Futures instruments with `PF_` symbols are scanned.
+- Log Regression centerline uses a rolling 300-candle OLS regression of log(close), transformed back to price.
+- RSI(14) with SMA(9) signal line:
+  - BUY: RSI crosses upward through its signal line while market price is below LogReg centerline.
+  - SELL: RSI crosses downward through its signal line while market price is above LogReg centerline.
+- MACD(12,26,9):
+  - BUY: MACD crosses upward through signal below zero.
+  - SELL: MACD crosses downward through signal above zero.
+- Both RSI and MACD crosses must be found in the latest three 1h candles, and the current LogReg centerline slope must agree with the side.
+- If more than ten symbols qualify, only the ten with the strongest directional percentage slope of the LogReg centerline are selected. BUY and SELL candidates compete in one combined top-ten ranking.
+- The current/in-progress 1h candle is considered for earliest setup discovery. An intrabar cross can disappear before candle close.
 
-## Setup
+## Entry triggers (implemented)
 
-Add repository Actions secrets:
-- `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID`
+Both triggers must occur before a signal is sent:
 
-Workflow runs every five minutes and can also be started manually. It scans active PF_ futures instruments using Kraken's public candles API. The current candle is used when returned by Kraken, so a signal can be detected before the hourly candle closes; intrabar signals may disappear before close.
+- 15m confirmation: RSI(14) crosses its SMA(9) in the signal direction on one of the last two completed 15m candles; MACD is aligned and close is on the correct side of EMA20.
+- 5m entry: the latest completed 5m candle closes beyond the preceding three-candle high (BUY) or low (SELL), with EMA9/EMA21 and EMA20 aligned and volume at least 1.2 times the preceding 20-candle average (if average volume is zero, volume filter is bypassed).
 
-## Important implementation note
+The top-ten list is sent to Telegram when its membership/order changes and is also written to `top10.json`. Signal messages include Tehran time. Duplicate alerts are suppressed by symbol, side, hourly setup candle and 5m trigger candle.
 
-"Log Regression" is not a single universal formula. This initial implementation explicitly defines it as a 300-candle linear regression of log(close), transformed back to price. RSI signal is defined as SMA(9) of RSI(14). Confirm these match the exact chart indicator/settings before relying on alerts.
+## Runtime
+
+GitHub Actions scans active `PF_` futures contracts every five minutes and repeats scans during each run. Add repository Actions secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+
+## Indicator compatibility note
+
+The exact Log Regression period and RSI signal-line formula must match the chart indicator used by the user. This implementation uses 300 candles and SMA(9) over RSI(14). Intrabar 1h setup detection is faster but can repaint; 15m and 5m entry triggers use completed candles to avoid acting on unfinished trigger bars.
