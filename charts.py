@@ -1,6 +1,6 @@
 from io import BytesIO
 from math import exp, log
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from PIL import Image, ImageDraw, ImageFont
 from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds, first_post_creation_breakout
 
@@ -146,17 +146,38 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         yy=y0+j*(y1-y0)//4; d.line((x0,yy,x1,yy),fill=GRID,width=1)
     # Stored 10x1h support/resistance box: preserve the original level on every chart.
     if zone and zone_values:
-        zlow, zhigh = sorted((float(zone["low"]), float(zone["high"])))
-        zcolor = GREEN if zone.get("side") == "BUY" else RED
-        ztop, zbottom = py(zhigh), py(zlow)
-        overlay = Image.new("RGBA", im.size, (0,0,0,0))
-        od = ImageDraw.Draw(overlay)
-        od.rectangle((x0, ztop, x1, zbottom), fill=(*zcolor, 34), outline=(*zcolor, 235), width=3)
-        im = Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
-        d = ImageDraw.Draw(im)
-        label = "10x1H SUPPORT BOX" if zone.get("side") == "BUY" else "10x1H RESISTANCE BOX"
-        d.text((x0+8, max(y0, min(y1-22, ztop+4))), f"{label}  {zlow:.8g} - {zhigh:.8g}", font=font(15), fill=zcolor)
-        d.text((x0+8, y0+4), f"Box displayed until: {zone.get('valid_until', '34h from creation')}", font=font(13), fill=zcolor)
+        # Draw the fixed box only from creation through +34h.
+        try:
+            created = zone.get("created_at")
+            if not created:
+                created = (datetime.fromisoformat(str(zone["valid_until"]).replace("Z", "+00:00"))
+                           - timedelta(hours=34)).isoformat()
+            created_dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+            if created_dt.tzinfo is None:
+                created_dt = created_dt.replace(tzinfo=timezone.utc)
+            start_ms = created_dt.timestamp() * 1000.0
+            times = [float(row["time"]) for row in visible]
+            times = [v if v > 10_000_000_000 else v * 1000.0 for v in times]
+            chart_start, chart_end = times[0], times[-1] + 3_600_000.0
+            box_end = start_ms + 34.0 * 3_600_000.0
+            left_time, right_time = max(chart_start, start_ms), min(chart_end, box_end)
+            if right_time > left_time and chart_end > chart_start:
+                zleft = max(x0, int(x0 + (left_time-chart_start)/(chart_end-chart_start)*(x1-x0)))
+                zright = min(x1, int(x0 + (right_time-chart_start)/(chart_end-chart_start)*(x1-x0)))
+                if zright > zleft:
+                    zlow, zhigh = sorted((float(zone["low"]), float(zone["high"])))
+                    zcolor = GREEN if zone.get("side") == "BUY" else RED
+                    ztop, zbottom = py(zhigh), py(zlow)
+                    overlay = Image.new("RGBA", im.size, (0,0,0,0))
+                    od = ImageDraw.Draw(overlay)
+                    od.rectangle((zleft, ztop, zright, zbottom), fill=(*zcolor, 34), outline=(*zcolor, 235), width=3)
+                    im = Image.alpha_composite(im.convert("RGBA"), overlay).convert("RGB")
+                    d = ImageDraw.Draw(im)
+                    label = "10x1H SUPPORT BOX" if zone.get("side") == "BUY" else "10x1H RESISTANCE BOX"
+                    d.text((zleft+8, max(y0, min(y1-22, ztop+4))), f"{label}  {zlow:.8g} - {zhigh:.8g}", font=font(15), fill=zcolor)
+                    d.text((zleft+8, y0+4), f"Box displayed until: {zone.get('valid_until', '34h from creation')}", font=font(13), fill=zcolor)
+        except (TypeError, ValueError, KeyError, OverflowError):
+            pass
 
     # regression channel behind candles
     pts_u=[];pts_m=[];pts_l=[]
@@ -167,18 +188,22 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
     ld.polygon(pts_u+list(reversed(pts_l)),fill=(126,87,194,25))
     im=Image.alpha_composite(im.convert("RGBA"),layer).convert("RGB");d=ImageDraw.Draw(im)
     d.line(pts_u,fill=PURPLE,width=3);d.line(pts_m,fill=(145,145,165),width=2);d.line(pts_l,fill=PURPLE,width=3)
-    if len(oscillator) > 1 and len(signal) == len(oscillator):
-        osc_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(oscillator)]
-        sig_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(signal)]
-        d.line(osc_points,fill=(178,90,255),width=4)
-        d.line(sig_points,fill=(255,205,65),width=3)
-        d.text((x0+8,y0+8),"LOG REGRESSION CHANNEL (300-CANDLE CALC) | RSI OSC / SMA 14",
-               font=font(15),fill=(210,190,235))
+    d.text((x0+8,y0+8),"LOG REGRESSION CHANNEL (300-CANDLE CALC)",font=font(15),fill=(210,190,235))
     for i,c in enumerate(visible):
         xx=int(x0+(i+.5)*step);op=float(c["open"]);cl=float(c["close"]);hi=float(c["high"]);lo=float(c["low"])
         col=GREEN if cl>=op else RED
         d.line((xx,py(hi),xx,py(lo)),fill=col,width=2)
         a,b=sorted((py(op),py(cl)));d.rectangle((xx-bw//2,a,xx+bw//2,max(a+2,b)),fill=col)
+
+    # RSI(14) and Signal SMA9 are always visible on the main price chart.
+    if len(oscillator) > 1 and len(signal) == len(oscillator):
+        def rsi_y(value):
+            return int(y1 - max(0.0, min(100.0, float(value))) / 100.0 * (y1-y0))
+        osc_points=[(int(x0+(i+.5)*step),rsi_y(v)) for i,v in enumerate(oscillator)]
+        sig_points=[(int(x0+(i+.5)*step),rsi_y(v)) for i,v in enumerate(signal)]
+        d.line(osc_points,fill=(178,90,255),width=5)
+        d.line(sig_points,fill=(255,205,65),width=4)
+        d.text((x0+8,y0+28),"RSI(14) ━   SIGNAL SMA9 ━",font=font(14),fill=(225,215,240))
 
     # Latest symbol-specific SMC zones: 10x30m and 7x15m candles.
     htimes=[int(float(x["time"])) for x in visible]
@@ -211,23 +236,6 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.line([(int(px0+i*(px1-px0)/max(len(iline[-50:])-1,1)),iy(v)) for i,v in enumerate(iline[-50:])],fill=BLUE,width=4)
         d.line([(int(px0+i*(px1-px0)/max(len(isignal[-50:])-1,1)),iy(v)) for i,v in enumerate(isignal[-50:])],fill=YELLOW,width=3)
 
-    def rsi_panel(top,bottom,title,rows):
-        px0,px1,ct,cb=panel(top,bottom,title)
-        rsi,signal=rsi_pair(valid(rows))
-        rsi,signal=rsi[-50:],signal[-50:]
-        if len(rsi)<2 or len(signal)<2:
-            d.text((px0,ct+20),"RSI data unavailable",font=font(16),fill=MUTED)
-            return
-        def ry(value):return int(cb-value/100.0*(cb-ct))
-        for level,color in ((70,RED),(50,GRID),(30,GREEN)):
-            yy=ry(level);d.line((px0,yy,px1,yy),fill=color,width=2 if level!=50 else 1)
-            d.text((px1-42,yy-18),str(level),font=font(14),fill=color)
-        for frac in (.25,.75):
-            yy=int(ct+frac*(cb-ct));d.line((px0,yy,px1,yy),fill=GRID,width=1)
-        d.line([(int(px0+i*(px1-px0)/max(len(rsi)-1,1)),ry(v)) for i,v in enumerate(rsi)],fill=BLUE,width=4)
-        d.line([(int(px0+i*(px1-px0)/max(len(signal)-1,1)),ry(v)) for i,v in enumerate(signal)],fill=YELLOW,width=3)
-        d.text((px1-260,top+2),"RSI(14) ━   SMA9 signal ━",font=font(14),fill=MUTED)
-
     def wt_panel(top,bottom,rows,title):
         px0,px1,ct,cb=panel(top,bottom,title)
         px0,px1=42,W-42
@@ -237,8 +245,6 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.line([(int(px0+i*(px1-px0)/max(len(a)-1,1)),wy(v)) for i,v in enumerate(a)],fill=BLUE,width=5)
         d.line([(int(px0+i*(px1-px0)/max(len(b)-1,1)),wy(v)) for i,v in enumerate(b)],fill=YELLOW,width=4)
         d.text((48,top-4),title+"  •  LAST 40 × 1H",font=font(22),fill=TEXT)
-    # Dedicated 1H RSI panel, matching NEXUS SMC (RSI 14 / SMA 9 signal).
-    rsi_panel(810,955,"1H  •  RSI(14) / SMA9 SIGNAL",calc)
-    wt_panel(970,1115,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
-    wt_panel(1130,1275,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+    wt_panel(810,995,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
+    wt_panel(1010,1195,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
     out=BytesIO();im.save(out,format="PNG",optimize=True);return out.getvalue()
