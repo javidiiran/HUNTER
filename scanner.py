@@ -457,6 +457,17 @@ async def scan_hourly_symbol(session, sem, symbol, state):
                 return None
             current_price = float(closed.close.iloc[-1])
             current_slope = float(d.lr_slope_pct.iloc[-1])
+            # Migrate persisted legacy pivot zones to the NEXUS SMC 1h OB source.
+            prior = state.setdefault("active_setups", {}).get(symbol)
+            if prior and not str(prior.get("zone_source", "")).startswith("nexus_smc_1h"):
+                refreshed_zone = build_price_zone(
+                    closed, prior.get("side"), float(prior.get("lr_mid", current_price))
+                )
+                for key in ("zone_low", "zone_high", "zone_level", "zone_created_at"):
+                    prior.pop(key, None)
+                prior["zone_source"] = "nexus_smc_pending"
+                if refreshed_zone:
+                    prior.update(refreshed_zone)
             detected = detect_hourly(closed)
             setup = update_active_setups(state, detected, symbol, current_price, current_slope)
             if not setup or not setup.get("eligible"):
