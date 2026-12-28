@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from charts import render_chart
 from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
 from technical_ratings import fetch_technical_ratings
+from fatigue_guard import evaluate_hourly_fatigue
 
 import aiohttp
 import numpy as np
@@ -1170,6 +1171,7 @@ def format_saved_signal(x, n):
             f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text} | شیب: {float(x.get('rank_score', 0)):.5f}%\n"
             f"موقعیت RSI 1h: RSI {_display_number(x.get('rsi_value'), 2)} در برابر Signal {_display_number(x.get('rsi_signal'), 2)}؛ {rsi_position_description(x)}\n"
             f"موقعیت MACD 1h: MACD {_display_number(x.get('macd_value'), 6)} در برابر Signal {_display_number(x.get('macd_signal'), 6)}؛ {macd_position_description(x)}\n"
+            f"خستگی جهت‌دار 1h: {x.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {x.get('hourly_fatigue_status', 'نامشخص')}\\n"
             f"تریگر 15m: {x.get('trigger_15m', '?')} | تریگر 10m: {x.get('trigger_10m', '?')}")
 
 
@@ -1416,6 +1418,20 @@ async def check_entry(session, sem, candidate):
                 for col in required_latest
             ):
                 return None
+            # NEXUS SMC directional fatigue guard: closed 1h candles only.
+            # Unknown fatigue data fails closed so no unchecked signal is emitted.
+            fatigue = evaluate_hourly_fatigue(
+                frame1.reset_index().to_dict("records"),
+                "bullish" if side == "BUY" else "bearish",
+            )
+            if fatigue.get("status") == "unknown":
+                logging.info("%s %s entry rejected: 1h fatigue unknown (%s)",
+                             symbol, side, fatigue.get("reason"))
+                return None
+            if fatigue.get("blocked"):
+                logging.info("%s %s entry rejected: directional 1h fatigue score=%s",
+                             symbol, side, fatigue.get("score"))
+                return None
             # Recheck the original 1h RSI crossover candle against its own LogReg
             # midline. BUY must have crossed below it; SELL must have crossed above it.
             if not rsi_cross_axis_matches_side(candidate):
@@ -1463,6 +1479,9 @@ async def check_entry(session, sem, candidate):
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
                 "price": entry, **signal_indicators,
+                "hourly_fatigue_score": fatigue.get("score"),
+                "hourly_fatigue_status": fatigue.get("status"),
+                "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
                 "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_10m": t10,
                 "rsi_cross": candidate.get("rsi_cross"),
                 "rsi_cross_price": candidate.get("rsi_cross_price"),
@@ -1672,6 +1691,7 @@ async def main():
                     f"موقعیت RSI 1h: RSI {entry['rsi_value']:.2f} در برابر Signal {entry['rsi_signal']:.2f}؛ {rsi_position_description(entry)}\n"
                     f"تقاطع RSI 1h: قیمت کندل تقاطع {entry['rsi_cross_price']:.8g} | محور همان کندل {entry['rsi_cross_lr_mid']:.8g} | {entry['rsi_cross_axis_position']}\n"
                     f"موقعیت MACD 1h: شیب هیستوگرام {entry.get('macd_hist_slope', float('nan')):+.6g}؛ {macd_position_description(entry)}\n"
+                    f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\\n"
                     f"تریگر 15m: {entry['trigger_15m']}\n"
                     f"تریگر 10m: {entry['trigger_10m']}\n"
                     f"زمان تهران: {tehran_now()}\n"
