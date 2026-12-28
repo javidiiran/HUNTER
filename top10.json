@@ -1,5 +1,5 @@
 {
-  "updated_at_tehran": "2026-12-28 12:52:39",
+  "updated_at_tehran": "2026-12-28 12:58:01",
   "count": 1,
   "candidates": [
     {
@@ -21,9 +21,9 @@
       "zone_created_at": "2026-12-28T04:00:00+00:00",
       "identity": "BUY:2026-12-28T07:00:00+00:00",
       "created_at": "2026-12-28 12:31:08",
-      "last_price": 0.044625,
+      "last_price": 0.04489,
       "in_zone": true,
-      "age_hours": 2.3764445411111113,
+      "age_hours": 2.465726348888889,
       "grace_active": true,
       "eligible": true,
       "zone_valid_until": "2026-12-29T07:00:00+00:00",
