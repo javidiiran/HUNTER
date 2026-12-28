@@ -6,8 +6,8 @@ import logging
 import math
 from typing import Any
 
-TV_SCAN_URL = "https://scanner.tradingview.com/crypto/scan"
-TV_FALLBACK_SCAN_URLS = ("https://scanner.tradingview.com/global/scan",)
+TV_SCAN_URL = "https://scanner.tradingview.com/global/scan"
+TV_FALLBACK_SCAN_URLS = ()
 TV_INTERVAL_COLUMNS = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": ""}
 TV_COLUMNS = [
     "Recommend.All" if not suffix else f"Recommend.All|{suffix}"
@@ -28,11 +28,9 @@ def classify_recommendation(value: Any) -> str | None:
 
 def tradingview_ticker_for_futures_symbol(symbol: str) -> str | None:
     value = str(symbol or "").strip().upper()
-    # TradingView lists Kraken Futures contracts with their product prefix
-    # (for example KRAKEN:PF_XBTUSD), not as the corresponding spot ticker.
-    if value.startswith("PF_"):
-        return f"KRAKEN:{value}" if value.endswith(("USD", "USDT")) else None
-    for prefix in ("PI_", "FI_", "FF_"):
+    # Exact NEXUS SMC mapping: strip Kraken Futures product prefixes before
+    # requesting TradingView's KRAKEN spot-symbol Recommend.All columns.
+    for prefix in ("PF_", "PI_", "FI_", "FF_"):
         if value.startswith(prefix):
             value = value[len(prefix):]
             break
@@ -60,9 +58,8 @@ async def _request(session, tickers: list[str]) -> Any:
     """Query the TradingView crypto screener first, then global as a fallback."""
     timeout = __import__("aiohttp").ClientTimeout(total=20)
     payload = {
-        "symbols": {"tickers": tickers, "query": {"types": []}},
+        "symbols": {"tickers": tickers},
         "columns": TV_COLUMNS,
-        "options": {"lang": "en"},
     }
     headers = {
         "User-Agent": "Mozilla/5.0 (compatible; NEXUS-FUTURES/2.0)",
