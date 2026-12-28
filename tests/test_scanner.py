@@ -1421,3 +1421,20 @@ class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
              "rsi_cross_rsi": 45.0, "rsi_cross_signal": 50.0, "logreg_slope_pct": -0.2},
         ):
             self.assertFalse(rsi_cross_axis_matches_side(invalid))
+
+
+class BigBelugaLogRegressionChannelTests(unittest.TestCase):
+    def test_bigbeluga_channel_uses_price_stdev_and_default_parameters(self):
+        from charts import log_channel
+        rows = [{"close": 100.0 + i * 0.2 + ((i % 5) - 2) * 0.1} for i in range(150)]
+        upper, middle, lower, inner_upper, inner_lower = log_channel(rows)
+        self.assertEqual(len(middle), 101)  # Channel Length default = 100
+        self.assertEqual(len(upper), 101)
+        self.assertTrue(all(u > iu > m > il > l for u, iu, m, il, l in
+                            zip(upper, inner_upper, middle, inner_lower, lower)))
+        self.assertAlmostEqual((upper[-1] - inner_upper[-1]), 0.3 * (upper[-1] - middle[-1]) / 1.8, places=8)
+
+    def test_channel_requires_full_lookback(self):
+        from charts import log_channel
+        rows = [{"close": 100.0 + i} for i in range(149)]
+        self.assertEqual(log_channel(rows), ([], [], [], [], []))
