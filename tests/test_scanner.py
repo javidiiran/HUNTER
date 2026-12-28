@@ -1630,7 +1630,7 @@ class TopTenReserveTests(unittest.TestCase):
             previous.append({
                 "symbol": symbol, "side": "BUY",
                 "setup_time": "2026-12-28T08:00:00+00:00",
-                "last_top10_at": f"2026-12-28T{str(i % 10).zfill(2)}:00:00+00:00",
+                "last_top10_at": f"2026-12-28T{str(i).zfill(2)}:00:00+00:00",
             })
             ranked.append(self._candidate(symbol, i + 11))
         state = {"top10_members": previous}
