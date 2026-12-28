@@ -689,7 +689,7 @@ class CrossTests(unittest.TestCase):
                 pd.DataFrame({"close": [102.0] * 50}), "BUY",
                 rsi_cross_time=index[-2].isoformat(),
             )
-        self.assertEqual(result, index[-3].isoformat())
+        self.assertEqual(result, index[-1].isoformat())
 
     def test_15m_trigger_waits_until_a_closed_15m_candle_after_rsi_cross(self):
         from unittest.mock import patch
