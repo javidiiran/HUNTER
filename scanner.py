@@ -2090,8 +2090,9 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             if not setup or not setup.get("eligible"):
                 return None
             # Keep the RSI-cross setup for three hours even before a box touch.
-            # Afterwards require a live box touch and both directional triggers
-            # on closed 15m/5m candles before it can remain in the ranked universe.
+            # After that, require the live box touch and the hourly box-reentry
+            # guard here. As in Finder, 15m/5m triggers are checked downstream
+            # only after the candidate enters the Top-10/reserve trigger pool.
             cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
             if cross_age >= 3.0:
                 if not setup.get("in_zone"):
