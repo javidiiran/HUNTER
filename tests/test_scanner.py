@@ -1128,7 +1128,7 @@ class OscillatorAlignmentTests(unittest.TestCase):
         detected = {
             "side": "BUY", "rsi_cross": "cross-time", "setup_time": "cross-time",
             "rsi_cross_price": 99.5, "rsi_cross_lr_mid": 100.5,
-            "rsi_cross_rsi": 51.0, "rsi_cross_signal": 50.0,
+            "rsi_cross_rsi": 49.0, "rsi_cross_signal": 49.0,
             "rsi_cross_axis_position": "زیر RSI 50",
             "macd_cross": "2026-12-28T09:00:00+00:00",
             "macd_cross_value": -0.1, "macd_cross_signal": -0.2,
