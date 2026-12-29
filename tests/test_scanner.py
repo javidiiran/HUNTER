@@ -702,7 +702,7 @@ class CrossTests(unittest.TestCase):
         # The valley is at index[-3]; its following candle confirms the pivot.
         self.assertEqual(result, index[-2].isoformat())
 
-    def test_15m_trigger_waits_until_a_closed_15m_candle_after_rsi_cross(self):
+    def test_15m_trigger_does_not_require_a_candle_after_the_hourly_rsi_cross(self):
         from unittest.mock import patch
         from scanner import trigger_15m
         index = pd.date_range("2026-01-01", periods=50, freq="15min", tz="UTC")
@@ -716,7 +716,8 @@ class CrossTests(unittest.TestCase):
                 pd.DataFrame({"close": [102.0] * 50}), "BUY",
                 rsi_cross_time=index[-1].isoformat(),
             )
-        self.assertIsNone(result)
+        # The RSI cross authorizes scanning; the four-bar pivot may predate it.
+        self.assertEqual(result, index[-1].isoformat())
 
     def test_flat_market_rsi_is_neutral(self):
         from scanner import indicators
