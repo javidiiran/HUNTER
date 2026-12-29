@@ -363,15 +363,15 @@ def hourly_filter_diagnostic(d, technical_rating=None):
             pass
 
     # Require both relative positions inside the latest four CLOSED candles,
-    # with the latest candle aligned to the LogReg direction. The transition
-    # candle must also satisfy the existing LogReg-midline location rule.
+    # with the latest candle aligned to the LogReg direction. The crossover
+    # itself is qualified by interpolated RSI at the RSI/Signal intersection vs 50.
     cross_index = find_rsi_transition(d, side)
     if cross_index is not None:
         result["rsi_cross"] = "formed"
         result["rsi_cross_time"] = d.index[cross_index].isoformat()
     elif len(d) >= 4:
         window = d.iloc[-4:]
-        needed = ["rsi", "rsi_sig", "lr_mid", "close"]
+        needed = ["rsi", "rsi_sig"]
         if all(
             col in window and np.isfinite(pd.to_numeric(window[col], errors="coerce")).all()
             for col in needed
@@ -379,45 +379,77 @@ def hourly_filter_diagnostic(d, technical_rating=None):
             result["rsi_cross"] = "not_formed"
     return result
 
+def rsi_cross_axis_snapshot(d, index):
+    """Capture RSI at the RSI/Signal intersection; RSI 50 is the middle axis."""
+    if d is None or index <= 0 or index >= len(d):
+        return {}
+    try:
+        rsi_prev, rsi_now = float(d["rsi"].iloc[index - 1]), float(d["rsi"].iloc[index])
+        sig_prev, sig_now = float(d["rsi_sig"].iloc[index - 1]), float(d["rsi_sig"].iloc[index])
+    except (KeyError, TypeError, ValueError, IndexError):
+        return {}
+    if not all(np.isfinite(x) for x in (rsi_prev, rsi_now, sig_prev, sig_now)):
+        return {}
+    previous_diff, current_diff = rsi_prev - sig_prev, rsi_now - sig_now
+    denominator = current_diff - previous_diff
+    if denominator == 0:
+        return {}
+    fraction = -previous_diff / denominator
+    if not np.isfinite(fraction) or not 0.0 <= fraction <= 1.0:
+        return {}
+    rsi_at_cross = rsi_prev + fraction * (rsi_now - rsi_prev)
+    result = {
+        "rsi_cross_rsi": rsi_at_cross,
+        "rsi_cross_signal": rsi_at_cross,
+        "rsi_cross_fraction": fraction,
+        "rsi_cross_axis_position": (
+            "زیر RSI 50" if rsi_at_cross < 50 else
+            "بالای RSI 50" if rsi_at_cross > 50 else "روی RSI 50"
+        ),
+    }
+    try:
+        price, mid = float(d["close"].iloc[index]), float(d["lr_mid"].iloc[index])
+        if np.isfinite(price) and np.isfinite(mid):
+            result.update({"rsi_cross_price": price, "rsi_cross_lr_mid": mid})
+    except (KeyError, TypeError, ValueError, IndexError):
+        pass
+    return result
+
+
 def find_rsi_transition(d, side):
-    """Return the qualifying RSI/Signal transition index in the latest four closed candles."""
+    """Find a directional RSI/Signal cross in the latest four closed candles at the correct side of RSI 50."""
     if d is None or len(d) < 4 or side not in ("BUY", "SELL"):
         return None
     window = d.iloc[-4:]
-    needed = ["rsi", "rsi_sig", "lr_mid", "close"]
     if not all(
         col in window and np.isfinite(pd.to_numeric(window[col], errors="coerce")).all()
-        for col in needed
+        for col in ("rsi", "rsi_sig")
     ):
         return None
-
     relations = np.sign(
         window["rsi"].to_numpy(dtype=float) - window["rsi_sig"].to_numpy(dtype=float)
     )
     aligned = 1 if side == "BUY" else -1
-    # Both lines must have occupied opposite relative positions in the window,
-    # and the most recent closed candle must finish in the signal direction.
     if relations[-1] != aligned or not np.any(relations[:-1] == -aligned):
         return None
-
     start = len(d) - 4
     for i in range(len(d) - 1, start, -1):
         previous = float(d.rsi.iloc[i - 1]) - float(d.rsi_sig.iloc[i - 1])
         current = float(d.rsi.iloc[i]) - float(d.rsi_sig.iloc[i])
-        transitioned = (
-            previous <= 0 < current if side == "BUY"
-            else previous >= 0 > current
-        )
-        on_side = (
-            float(d.close.iloc[i]) < float(d.lr_mid.iloc[i])
-            if side == "BUY" else float(d.close.iloc[i]) > float(d.lr_mid.iloc[i])
-        )
-        if transitioned and on_side:
+        transitioned = previous <= 0 < current if side == "BUY" else previous >= 0 > current
+        if not transitioned:
+            continue
+        cross = rsi_cross_axis_snapshot(d, i)
+        try:
+            rsi_at_cross = float(cross["rsi_cross_rsi"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if np.isfinite(rsi_at_cross) and (rsi_at_cross < 50 if side == "BUY" else rsi_at_cross > 50):
             return i
     return None
 
 
-def summarize_filter_diagnostics(per_symbol):
+def summarize_filter_diagnostics(per_symbol):def summarize_filter_diagnostics(per_symbol):
     """Aggregate counts by LogReg direction and by independently auditable filter stage."""
     summary = {}
     for side in ("BUY", "SELL"):
@@ -502,18 +534,11 @@ def detect_hourly(frame, calculated=None):
         return None
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
     rsi_cross_time = d.index[rsi_cross].isoformat()
-    cross_close = float(d.close.iloc[rsi_cross])
-    cross_mid = float(d.lr_mid.iloc[rsi_cross])
-    cross_rsi = float(d.rsi.iloc[rsi_cross])
-    cross_rsi_signal = float(d.rsi_sig.iloc[rsi_cross])
+    cross_snapshot = rsi_cross_axis_snapshot(d, rsi_cross)
     return {
         "side": side, "rank_score": abs(slope),
         "rsi_cross": rsi_cross_time,
-        "rsi_cross_price": cross_close,
-        "rsi_cross_lr_mid": cross_mid,
-        "rsi_cross_rsi": cross_rsi,
-        "rsi_cross_signal": cross_rsi_signal,
-        "rsi_cross_axis_position": "زیر محور میانی" if cross_close < cross_mid else "بالای محور میانی" if cross_close > cross_mid else "روی محور میانی",
+        **cross_snapshot,
         "macd_value": macd_value,
         "macd_signal": macd_signal,
         "macd_hist": float(d.macd_hist.iloc[last]),
@@ -534,7 +559,7 @@ def detect_hourly(frame, calculated=None):
 
 
 def cross_snapshot_from_indicators(d, side, cross_time):
-    """Recover immutable RSI-cross evidence for legacy active setups from closed 1h data."""
+    """Recover immutable RSI-cross evidence using the RSI value at the exact intersection."""
     if d is None or d.empty or side not in ("BUY", "SELL") or not cross_time:
         return {}
     stamp = pd.to_datetime(cross_time, utc=True, errors="coerce")
@@ -546,29 +571,16 @@ def cross_snapshot_from_indicators(d, side, cross_time):
         return {}
     if index <= 0:
         return {}
-    crossed = (
-        crossed_up(d.rsi, d.rsi_sig, index)
-        if side == "BUY"
-        else crossed_down(d.rsi, d.rsi_sig, index)
-    )
-    close = float(d.close.iloc[index])
-    mid = float(d.lr_mid.iloc[index])
-    on_correct_side = close < mid if side == "BUY" else close > mid
-    if not crossed or not on_correct_side:
+    crossed = crossed_up(d.rsi, d.rsi_sig, index) if side == "BUY" else crossed_down(d.rsi, d.rsi_sig, index)
+    if not crossed:
         return {}
-    return {
-        "rsi_cross_price": close,
-        "rsi_cross_lr_mid": mid,
-        "rsi_cross_rsi": float(d.rsi.iloc[index]),
-        "rsi_cross_signal": float(d.rsi_sig.iloc[index]),
-        "rsi_cross_axis_position": (
-            "زیر محور میانی" if close < mid else
-            "بالای محور میانی" if close > mid else "روی محور میانی"
-        ),
-    }
+    snapshot = rsi_cross_axis_snapshot(d, index)
+    if not snapshot or not (snapshot["rsi_cross_rsi"] < 50 if side == "BUY" else snapshot["rsi_cross_rsi"] > 50):
+        return {}
+    return snapshot
 
 
-def setup_timestamp_age_hours(value, now=None):
+def setup_timestamp_age_hours(value, now=None):def setup_timestamp_age_hours(value, now=None):
     """Age from the actual 1h RSI crossover, independent of box creation time."""
     if not value:
         return float("inf")
@@ -1008,22 +1020,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
@@ -2723,22 +2732,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
@@ -4385,22 +4391,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
@@ -6112,22 +6115,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
@@ -7750,22 +7750,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
@@ -9477,22 +9474,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
@@ -11139,22 +11133,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
@@ -12866,22 +12857,19 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate crossover direction, crossover-candle axis location, and signed LogReg slope."""
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
     try:
-        price = float(item["rsi_cross_price"])
-        mid = float(item["rsi_cross_lr_mid"])
         rsi = float(item["rsi_cross_rsi"])
-        rsi_signal = float(item["rsi_cross_signal"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not all(np.isfinite(x) for x in (price, mid, rsi, rsi_signal, slope)):
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
         return False
     if side == "BUY":
-        return price < mid and rsi > rsi_signal and slope > 0
+        return rsi < 50 and slope > 0
     if side == "SELL":
-        return price > mid and rsi < rsi_signal and slope < 0
+        return rsi > 50 and slope < 0
     return False
 
 
