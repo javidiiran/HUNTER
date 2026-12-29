@@ -1713,7 +1713,7 @@ class LogRegRsiCrossoverDirectionTests(unittest.TestCase):
                 self.assertFalse(rsi_cross_axis_matches_side(item))
 
 
-class BigBelugaLogRegressionChannelTests(unittest.TestCase):class BigBelugaLogRegressionChannelTests(unittest.TestCase):
+class BigBelugaLogRegressionChannelTests(unittest.TestCase):
     def test_nexus_channel_uses_300_candle_log_residual_deviation_and_rsi_overlay(self):
         from charts import log_channel
         import math
