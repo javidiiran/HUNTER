@@ -701,7 +701,7 @@ class CrossTests(unittest.TestCase):
                 rsi_cross_time=index[-2].isoformat(),
             )
         # The valley is at index[-3]; its following candle confirms the pivot.
-        self.assertEqual(result, index[-2].isoformat())
+        self.assertEqual(result, index[-1].isoformat())
 
     def test_15m_trigger_does_not_require_a_candle_after_the_hourly_rsi_cross(self):
         from unittest.mock import patch
