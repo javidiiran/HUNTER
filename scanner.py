@@ -2569,7 +2569,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())def aggregate_10m_candles(frame5, now=None):
+    asyncio.run(main())
+
+def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
     if frame5 is None or frame5.empty:
         return None
@@ -4293,7 +4295,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())async def refresh_candidate_triggers(session, sem, candidates):
+    asyncio.run(main())
+
+async def refresh_candidate_triggers(session, sem, candidates):
     """Attach current closed-candle 15m and 5m trigger states to top-10 rows."""
     async def one(candidate):
         symbol, side = candidate["symbol"], candidate["side"]
@@ -5952,7 +5956,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())def aggregate_10m_candles(frame5, now=None):
+    asyncio.run(main())
+
+def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
     if frame5 is None or frame5.empty:
         return None
@@ -7676,7 +7682,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())def trigger_mark(value):
+    asyncio.run(main())
+
+def trigger_mark(value):
     return "✓" if value else "✗"
 
 
@@ -9311,7 +9319,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())def aggregate_10m_candles(frame5, now=None):
+    asyncio.run(main())
+
+def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
     if frame5 is None or frame5.empty:
         return None
@@ -11035,7 +11045,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())async def refresh_candidate_triggers(session, sem, candidates):
+    asyncio.run(main())
+
+async def refresh_candidate_triggers(session, sem, candidates):
     """Attach current closed-candle 15m and 5m trigger states to top-10 rows."""
     async def one(candidate):
         symbol, side = candidate["symbol"], candidate["side"]
@@ -12694,7 +12706,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())def aggregate_10m_candles(frame5, now=None):
+    asyncio.run(main())
+
+def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
     if frame5 is None or frame5.empty:
         return None
