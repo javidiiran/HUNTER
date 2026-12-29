@@ -449,7 +449,7 @@ def find_rsi_transition(d, side):
     return None
 
 
-def summarize_filter_diagnostics(per_symbol):def summarize_filter_diagnostics(per_symbol):
+def summarize_filter_diagnostics(per_symbol):
     """Aggregate counts by LogReg direction and by independently auditable filter stage."""
     summary = {}
     for side in ("BUY", "SELL"):
@@ -580,7 +580,7 @@ def cross_snapshot_from_indicators(d, side, cross_time):
     return snapshot
 
 
-def setup_timestamp_age_hours(value, now=None):def setup_timestamp_age_hours(value, now=None):
+def setup_timestamp_age_hours(value, now=None):
     """Age from the actual 1h RSI crossover, independent of box creation time."""
     if not value:
         return float("inf")
