@@ -802,29 +802,23 @@ def histogram_tip_slope_matches_side(histogram, side):
 
 
 def histogram_pivot_confirmation(histogram, side):
-    """Confirm one directional MACD-histogram V/ inverted-V in the latest six closed 15m bars."""
+    """One V (BUY) or inverted-V (SELL) in the latest six closed 15m histogram bars."""
     values = np.asarray(histogram, dtype=float)[-6:]
     if len(values) != 6 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
         return False
-
-    # BUY: one local trough followed by an upward slope to the latest bar.
-    # SELL: one local peak followed by a downward slope to the latest bar.
-    # The zero line is deliberately irrelevant; a valid shape may cross it.
+    # One local trough/peak is enough; the zero-line location is irrelevant.
     for pivot in range(4, 0, -1):
-        left, middle, right = values[pivot - 1], values[pivot], values[pivot + 1]
-        if side == "BUY" and middle < left and middle < right:
-            slope = (values[-1] - middle) / (5 - pivot)
-            return bool(slope > 0)
-        if side == "SELL" and middle > left and middle > right:
-            slope = (values[-1] - middle) / (5 - pivot)
-            return bool(slope < 0)
+        left, tip, right = values[pivot - 1], values[pivot], values[pivot + 1]
+        if side == "BUY" and tip < left and tip < right:
+            return bool(values[-1] > tip)
+        if side == "SELL" and tip > left and tip > right:
+            return bool(values[-1] < tip)
     return False
-
 
 
 def trigger_15m(frame, side, now=None, rsi_cross_time=None):
     """15m trigger: prior 1h RSI cross plus one directional histogram V in six closed bars."""
-    if frame is None or len(frame) < 6 or side not in ("BUY", "SELL") or not rsi_cross_time:
+    if frame is None or len(frame) < 6 or side not in ("BUY", "SELL"):
         return None
     frame = closed_candles(frame, 15 * 60, now)
     if frame is None or len(frame) < 6:
@@ -863,7 +857,7 @@ def aggregate_10m_candles(frame5, now=None):
 
 def trigger_10m(frame, side):
     """10m entry: close breaks the previous three-bar range with elevated volume and EMA alignment."""
-    if frame is None or len(frame) < 30:
+    if frame is None or len(frame) < 21:
         return None
     d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21"])
     if len(d) < 22:
@@ -12608,6 +12602,10 @@ def trigger_5m(frame, side, now=None):
         return None
     if not np.isfinite(values).all() or not histogram_tip_slope_matches_side(values, side):
         return None
+    latest = d.iloc[-1]
+    ema_aligned = latest.ema9 > latest.ema21 if side == "BUY" else latest.ema9 < latest.ema21
+    if not bool(ema_aligned):
+        return None
     return recent.index[-1].isoformat()
 
 
@@ -12647,7 +12645,7 @@ def trigger_5m_filter_status(frame, side, now=None):
     if frame is None or side not in ("BUY", "SELL"):
         return result
     closed = closed_candles(frame, 5 * 60, now)
-    if closed is None or len(closed) < 30:
+    if closed is None or len(closed) < 21:
         return result
     recent = indicators(closed)
     if "macd_hist" not in recent:
