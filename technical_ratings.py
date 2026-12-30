@@ -1,193 +1,221 @@
-"""TradingView Recommend.All extraction ported from NEXUS SMC."""
+"""Independent Kraken OHLC technical rating; no TradingView dependency."""
 from __future__ import annotations
 
 import asyncio
-import logging
 import math
-from typing import Any
+from typing import Any, Callable
 
-TV_SCAN_URL = "https://scanner.tradingview.com/crypto/scan"
-TV_FALLBACK_SCAN_URLS = ("https://scanner.tradingview.com/global/scan",)
-TV_INTERVAL_COLUMNS = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": ""}
-TV_COLUMNS = [
-    "Recommend.All" if not suffix else f"Recommend.All|{suffix}"
-    for suffix in TV_INTERVAL_COLUMNS.values()
-]
-LOG = logging.getLogger("xaut.technical_ratings")
+TIMEFRAMES = {
+    "5m": (300, "5m"),
+    "15m": (900, "15m"),
+    "30m": (1800, "30m"),
+    "1h": (3600, "1h"),
+    "4h": (14400, "4h"),
+    "1d": (86400, "1d"),
+}
+VALID = {"BULLISH", "BEARISH", "NEUTRAL"}
 
 
-def classify_recommendation(value: Any) -> str | None:
+def _series(frame: Any, key: str) -> list[float]:
+    if hasattr(frame, "columns"):
+        values = frame[key].tolist()
+    else:
+        values = [row[key] for row in frame]
+    return [float(x) for x in values]
+
+
+def _ema(values: list[float], period: int) -> list[float]:
+    if not values:
+        return []
+    alpha = 2.0 / (period + 1.0)
+    out = [float(values[0])]
+    for value in values[1:]:
+        out.append(alpha * float(value) + (1.0 - alpha) * out[-1])
+    return out
+
+
+def _sma(values: list[float], period: int) -> float:
+    return sum(values[-period:]) / period
+
+
+def _rsi(close: list[float], period: int = 14) -> float:
+    changes = [close[i] - close[i - 1] for i in range(1, len(close))]
+    if len(changes) < period:
+        raise ValueError("insufficient RSI history")
+    gains = sum(max(x, 0.0) for x in changes[-period:]) / period
+    losses = sum(max(-x, 0.0) for x in changes[-period:]) / period
+    if gains == losses == 0:
+        return 50.0
+    if losses == 0:
+        return 100.0
+    if gains == 0:
+        return 0.0
+    return 100.0 - 100.0 / (1.0 + gains / losses)
+
+
+def _votes(close: list[float], high: list[float], low: list[float], volume: list[float]) -> list[int]:
+    n = len(close)
+    if n < 220:
+        raise ValueError("at least 220 closed candles are required")
+    price = close[-1]
+    result: list[int] = []
+
+    def vote(a: float, b: float) -> int:
+        return 1 if a > b else -1 if a < b else 0
+
+    # 12 simple/exponential moving-average votes.
+    for period in (10, 20, 30, 50, 100, 200):
+        result.append(vote(price, _sma(close, period)))
+        result.append(vote(price, _ema(close, period)[-1]))
+
+    # Ichimoku: one combined vote from conversion/base and cloud position.
+    tenkan = (max(high[-9:]) + min(low[-9:])) / 2.0
+    kijun = (max(high[-26:]) + min(low[-26:])) / 2.0
+    span_a = (tenkan + kijun) / 2.0
+    span_b = (max(high[-52:]) + min(low[-52:])) / 2.0
+    cloud_top, cloud_bottom = max(span_a, span_b), min(span_a, span_b)
+    ichi = 1 if price > cloud_top and tenkan > kijun else -1 if price < cloud_bottom and tenkan < kijun else 0
+    result.append(ichi)
+
+    # VWMA(20) and HMA(9).
+    v = volume[-20:]
+    vwma_den = sum(v)
+    vwma = sum(close[-20 + i] * v[i] for i in range(20)) / vwma_den if vwma_den > 0 else _sma(close, 20)
+    result.append(vote(price, vwma))
+    def wma(values: list[float], period: int) -> float:
+        sample = values[-period:]
+        weights = list(range(1, period + 1))
+        return sum(x * w for x, w in zip(sample, weights)) / sum(weights)
+    half = max(1, 9 // 2)
+    root = max(1, int(math.sqrt(9)))
+    raw = [2.0 * wma(close[:i + 1], min(half, i + 1)) - wma(close[:i + 1], min(9, i + 1)) for i in range(n)]
+    result.append(vote(price, wma(raw, root)))
+
+    # 11 oscillators. Each contributes exactly one vote.
+    rsi_now = _rsi(close, 14)
+    rsi_prev = _rsi(close[:-1], 14)
+    result.append(1 if rsi_now < 30 else -1 if rsi_now > 70 else vote(rsi_now, 50) if abs(rsi_now-rsi_prev) > 0.15 else 0)
+
+    stoch_values = []
+    for end in range(n - 3, n):
+        hh, ll = max(high[end-13:end+1]), min(low[end-13:end+1])
+        stoch_values.append(50.0 if hh == ll else 100.0 * (close[end] - ll) / (hh - ll))
+    stoch_k = stoch_values[-1]
+    stoch_d = sum(stoch_values) / len(stoch_values)
+    result.append(1 if stoch_k < 20 and stoch_k > stoch_d else -1 if stoch_k > 80 and stoch_k < stoch_d else 0)
+
+    typical = [(high[i] + low[i] + close[i]) / 3.0 for i in range(n)]
+    recent = typical[-20:]
+    mean = sum(recent) / 20.0
+    dev = sum(abs(x - mean) for x in recent) / 20.0
+    cci = 0.0 if dev == 0 else (typical[-1] - mean) / (0.015 * dev)
+    result.append(1 if cci < -100 else -1 if cci > 100 else 0)
+
+    # ADX(14), using directional movement and a stable rolling TR approximation.
+    trs, plus_dm, minus_dm = [], [], []
+    for i in range(1, n):
+        up, down = high[i] - high[i-1], low[i-1] - low[i]
+        plus_dm.append(max(up, 0.0) if up > down else 0.0)
+        minus_dm.append(max(down, 0.0) if down > up else 0.0)
+        trs.append(max(high[i]-low[i], abs(high[i]-close[i-1]), abs(low[i]-close[i-1])))
+    atr = sum(trs[-14:]) / 14.0
+    pdi = 100.0 * (sum(plus_dm[-14:]) / 14.0) / atr if atr else 0.0
+    mdi = 100.0 * (sum(minus_dm[-14:]) / 14.0) / atr if atr else 0.0
+    dx = 100.0 * abs(pdi-mdi) / (pdi+mdi) if pdi+mdi else 0.0
+    result.append(vote(pdi, mdi) if dx >= 20 else 0)
+
+    median = [(high[i] + low[i]) / 2.0 for i in range(n)]
+    ao = _sma(median, 5) - _sma(median, 34)
+    result.append(vote(ao, 0.0))
+
+    result.append(vote(close[-1] - close[-11], 0.0))
+
+    macd_line = [a-b for a,b in zip(_ema(close, 12), _ema(close, 26))]
+    result.append(vote(macd_line[-1], _ema(macd_line, 9)[-1]))
+
+    # Stochastic RSI(14,14,3,3).
+    rsi_series = [_rsi(close[:i+1], 14) for i in range(14, n)]
+    stoch_rsi = []
+    for i in range(len(rsi_series)-13, len(rsi_series)):
+        sample = rsi_series[i-13:i+1]
+        lo, hi = min(sample), max(sample)
+        stoch_rsi.append(50.0 if hi == lo else 100.0 * (rsi_series[i] - lo) / (hi-lo))
+    srsi_k = sum(stoch_rsi[-3:]) / min(3, len(stoch_rsi))
+    srsi_d = sum(stoch_rsi[-6:-3]) / max(1, len(stoch_rsi[-6:-3])) if len(stoch_rsi) >= 6 else srsi_k
+    result.append(1 if srsi_k < 20 and srsi_k > srsi_d else -1 if srsi_k > 80 and srsi_k < srsi_d else 0)
+
+    highest, lowest = max(high[-14:]), min(low[-14:])
+    williams = -50.0 if highest == lowest else -100.0 * (highest-price)/(highest-lowest)
+    result.append(1 if williams < -80 else -1 if williams > -20 else 0)
+
+    result.append(vote(price - _ema(close, 13)[-1], 0.0))
+
+    # Ultimate Oscillator(7,14,28).
+    bp, tr = [], []
+    for i in range(1, n):
+        prev = close[i-1]
+        bp.append(close[i] - min(low[i], prev))
+        tr.append(max(high[i], prev) - min(low[i], prev))
+    avgs = []
+    for period in (7, 14, 28):
+        den = sum(tr[-period:])
+        avgs.append(sum(bp[-period:]) / den if den else 0.5)
+    ultimate = 100.0 * (4*avgs[0] + 2*avgs[1] + avgs[2]) / 7.0
+    result.append(1 if ultimate < 30 else -1 if ultimate > 70 else 0)
+
+    if len(result) != 26:
+        raise AssertionError(f"expected 26 votes, got {len(result)}")
+    return result
+
+
+def calculate_local_technical_rating(frame: Any) -> str | None:
+    """Return local 26-vote rating from closed Kraken OHLCV candles."""
     try:
-        score = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(score):
-        return None
-    return "BULLISH" if score > 0.1 else "BEARISH" if score < -0.1 else "NEUTRAL"
-
-
-def tradingview_ticker_for_futures_symbol(symbol: str) -> str | None:
-    value = str(symbol or "").strip().upper()
-    # Exact NEXUS SMC mapping: strip Kraken Futures product prefixes before
-    # requesting TradingView's KRAKEN spot-symbol Recommend.All columns.
-    for prefix in ("PF_", "PI_", "FI_", "FF_"):
-        if value.startswith(prefix):
-            value = value[len(prefix):]
-            break
-    return f"KRAKEN:{value}" if value.endswith(("USD", "USDT")) else None
-
-
-def _parse_rows(rows: Any, requested: dict[str, str]) -> dict[str, list[Any]]:
-    parsed: dict[str, list[Any]] = {}
-    if not isinstance(rows, list):
-        return parsed
-    reverse = {ticker: symbol for symbol, ticker in requested.items()}
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        symbol = reverse.get(str(row.get("s") or "").upper())
-        values = row.get("d")
-        if symbol is None and len(rows) == 1 and len(requested) == 1:
-            symbol = next(iter(requested))
-        if symbol and isinstance(values, list):
-            parsed[symbol] = values
-    return parsed
-
-
-async def _request(session, tickers: list[str]) -> Any:
-    """Query the TradingView crypto screener first, then global as a fallback."""
-    timeout = __import__("aiohttp").ClientTimeout(total=20)
-    payload = {
-        "symbols": {"tickers": tickers},
-        "columns": TV_COLUMNS,
-    }
-    headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; NEXUS-FUTURES/2.0)",
-        "Accept": "application/json",
-        "Origin": "https://www.tradingview.com",
-        "Referer": "https://www.tradingview.com/",
-    }
-    best_rows: Any = []
-    for url in (TV_SCAN_URL, *TV_FALLBACK_SCAN_URLS):
+        close, high, low = (_series(frame, key) for key in ("close", "high", "low"))
         try:
-            async with session.post(
-                url, json=payload, timeout=timeout, headers=headers,
-            ) as response:
-                response.raise_for_status()
-                body = await response.json()
-            rows = body.get("data", []) if isinstance(body, dict) else []
-            if not isinstance(rows, list):
-                rows = []
-            usable = sum(
-                1 for row in rows
-                if isinstance(row, dict) and isinstance(row.get("d"), list)
-                and any(value is not None for value in row["d"])
-            )
-            LOG.info(
-                "TradingView scanner %s: requested=%d rows=%d usable=%d",
-                url.rsplit("/", 2)[-2], len(tickers), len(rows), usable,
-            )
-            if usable:
-                return rows
-            if len(rows) > len(best_rows):
-                best_rows = rows
-        except Exception as exc:
-            LOG.warning("TradingView scanner request failed (%s): %s", url, exc)
-    return best_rows
+            volume = _series(frame, "volume")
+        except (KeyError, TypeError):
+            volume = [0.0] * len(close)
+        if len(close) != len(high) or len(close) != len(low) or len(close) != len(volume):
+            return None
+        if not all(math.isfinite(x) for x in close + high + low + volume):
+            return None
+        votes = _votes(close, high, low, volume)
+        score = sum(votes) / 26.0
+        return "BULLISH" if score > 0.1 else "BEARISH" if score < -0.1 else "NEUTRAL"
+    except (KeyError, TypeError, ValueError, IndexError, OverflowError, ZeroDivisionError):
+        return None
 
 
-async def fetch_technical_ratings(session, symbols: list[str]) -> dict[str, dict[str, Any]]:
-    """Fetch six Recommend.All timeframes, retrying incomplete rows per symbol."""
-    requested = {
-        str(symbol).strip().upper(): tradingview_ticker_for_futures_symbol(symbol)
-        for symbol in symbols if tradingview_ticker_for_futures_symbol(symbol)
-    }
+async def fetch_local_technical_ratings(
+    session: Any,
+    symbols: list[str],
+    candles_func: Callable,
+    closed_candles_func: Callable,
+    semaphore: asyncio.Semaphore,
+    timeframes: tuple[str, ...] = ("5m", "15m", "30m", "1h", "4h", "1d"),
+) -> dict[str, dict[str, Any]]:
+    """Calculate ratings only from closed Kraken candles, with bounded concurrency."""
+    async def one(symbol: str, tf: str):
+        seconds, interval = TIMEFRAMES[tf]
+        try:
+            async with semaphore:
+                frame = await candles_func(session, symbol, interval, 260)
+            frame = closed_candles_func(frame, seconds)
+            return symbol, tf, calculate_local_technical_rating(frame)
+        except Exception:
+            return symbol, tf, None
+
+    tasks = [one(symbol, tf) for symbol in dict.fromkeys(symbols) for tf in timeframes]
+    results = await asyncio.gather(*tasks)
     output = {
-        str(symbol).strip().upper(): {
-            "status": "unavailable", "source": "TradingView Recommend.All",
-            "ticker": requested.get(str(symbol).strip().upper()),
-            "ratings": {tf: None for tf in TV_INTERVAL_COLUMNS},
-        }
-        for symbol in symbols
+        symbol: {"status": "ok", "source": "Kraken OHLCV local 26-vote", "ticker": None,
+                 "ratings": {tf: None for tf in TIMEFRAMES}}
+        for symbol in dict.fromkeys(symbols)
     }
-    if not requested:
-        return output
-
-    parsed: dict[str, list[Any]] = {}
-    tickers = list(dict.fromkeys(requested.values()))
-    try:
-        # Match NEXUS SMC: request the complete symbol universe in one batch,
-        # then retry only incomplete symbols individually.
-        parsed = _parse_rows(await _request(session, tickers), requested)
-    except Exception as exc:
-        LOG.warning("TradingView Recommend.All batch failed: %s", exc)
-
-    async def retry_one(symbol: str, ticker: str, initial_values: list[Any] | None) -> tuple[str, list[Any] | None, str]:
-        candidates = [ticker]
-        if ticker == "KRAKEN:XBTUSD":
-            candidates.append("KRAKEN:BTCUSD")
-        best: list[Any] = list(initial_values) if isinstance(initial_values, list) else []
-        selected_ticker = ticker
-        for candidate in candidates:
-            try:
-                rows = await _request(session, [candidate])
-                one = _parse_rows(rows, {symbol: candidate})
-                values = one.get(symbol)
-                if values is None and isinstance(rows, list) and len(rows) == 1:
-                    row_values = rows[0].get("d") if isinstance(rows[0], dict) else None
-                    values = row_values if isinstance(row_values, list) else None
-                if isinstance(values, list):
-                    if len(values) > len(best):
-                        best = list(values)
-                        selected_ticker = candidate
-                    elif len(values) == len(best):
-                        best = [
-                            new if old is None else old
-                            for old, new in zip(best, values)
-                        ]
-                        if candidate != ticker and values:
-                            selected_ticker = candidate
-                if len(best) >= len(TV_INTERVAL_COLUMNS) and all(
-                    value is not None for value in best[:len(TV_INTERVAL_COLUMNS)]
-                ):
-                    break
-            except Exception as exc:
-                LOG.warning("TradingView Recommend.All retry failed for %s: %s", candidate, exc)
-        return symbol, best or None, selected_ticker
-
-    retry_symbols: list[tuple[str, str]] = []
-    for symbol, ticker in requested.items():
-        values = parsed.get(symbol)
-        complete = (
-            isinstance(values, list) and len(values) >= len(TV_INTERVAL_COLUMNS)
-            and all(value is not None for value in values[:len(TV_INTERVAL_COLUMNS)])
-        )
-        if not complete:
-            retry_symbols.append((symbol, ticker))
-
-    if retry_symbols:
-        retry_semaphore = asyncio.Semaphore(8)
-
-        async def limited_retry(symbol: str, ticker: str):
-            async with retry_semaphore:
-                return await retry_one(symbol, ticker, parsed.get(symbol))
-
-        recovered = await asyncio.gather(*(
-            limited_retry(symbol, ticker) for symbol, ticker in retry_symbols
-        ))
-        for symbol, values, selected_ticker in recovered:
-            if values is not None:
-                parsed[symbol] = values
-                output[symbol]["ticker"] = selected_ticker
-
-    for symbol, values in parsed.items():
-        ratings = {}
-        for index, timeframe in enumerate(TV_INTERVAL_COLUMNS):
-            ratings[timeframe] = classify_recommendation(
-                values[index] if index < len(values) else None
-            )
-        output[symbol]["ratings"] = ratings
-        output[symbol]["status"] = (
-            "ok" if any(value is not None for value in ratings.values()) else "unavailable"
-        )
+    for symbol, tf, value in results:
+        output[symbol]["ratings"][tf] = value
+    for item in output.values():
+        count = sum(value in VALID for value in item["ratings"].values())
+        item["status"] = "ok" if count == len(TIMEFRAMES) else "partial" if count else "unavailable"
     return output
