@@ -2196,3 +2196,41 @@ class TechnicalRatingRetryTests(unittest.IsolatedAsyncioTestCase):
             "4h": "BEARISH",
             "1d": "BEARISH",
         })
+
+
+class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
+    def _frame(self, histogram, ema9=101.0, ema21=100.0):
+        index = pd.date_range("2026-01-01T00:00:00Z", periods=30, freq="5min")
+        return pd.DataFrame({
+            "close": [100.0] * 30,
+            "high": [200.0] * 30,
+            "low": [99.0] * 30,
+            "volume": [1.0] * 30,
+        }, index=index), pd.DataFrame({
+            "ema9": [ema9] * 30,
+            "ema21": [ema21] * 30,
+            "macd_hist": histogram,
+        }, index=index)
+
+    def test_buy_uses_only_last_two_closed_histogram_tips_and_ema_order(self):
+        from unittest.mock import patch
+        from scanner import trigger_5m
+        raw, calculated = self._frame([0.1] * 28 + [0.2, 0.3])
+        # No price breakout and low volume are intentional: Finder's agreed
+        # 5m trigger uses only histogram-tip slope and EMA9/EMA21 ordering.
+        raw.loc[raw.index[-1], "volume"] = 0.01
+        with patch("scanner.indicators", return_value=calculated):
+            self.assertEqual(trigger_5m(raw, "BUY"), calculated.index[-1].isoformat())
+
+    def test_sell_and_opposite_conditions_follow_direction(self):
+        from unittest.mock import patch
+        from scanner import trigger_5m
+        raw, sell = self._frame([-0.1] * 28 + [-0.2, -0.3], ema9=99.0, ema21=100.0)
+        with patch("scanner.indicators", return_value=sell):
+            self.assertEqual(trigger_5m(raw, "SELL"), sell.index[-1].isoformat())
+        raw2, bad_slope = self._frame([0.1] * 28 + [0.3, 0.2])
+        with patch("scanner.indicators", return_value=bad_slope):
+            self.assertIsNone(trigger_5m(raw2, "BUY"))
+        raw3, bad_ema = self._frame([0.1] * 28 + [0.2, 0.3], ema9=99.0, ema21=100.0)
+        with patch("scanner.indicators", return_value=bad_ema):
+            self.assertIsNone(trigger_5m(raw3, "BUY"))
