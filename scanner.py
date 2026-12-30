@@ -817,7 +817,7 @@ def histogram_pivot_confirmation(histogram, side):
 
 
 def trigger_15m(frame, side, now=None, rsi_cross_time=None):
-    """15m trigger: prior 1h RSI cross plus one directional histogram V in six closed bars."""
+    """15m trigger: one directional histogram V in six closed bars; no RSI/EMA gate."""
     if frame is None or len(frame) < 6 or side not in ("BUY", "SELL"):
         return None
     frame = closed_candles(frame, 15 * 60, now)
