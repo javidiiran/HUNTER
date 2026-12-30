@@ -802,38 +802,23 @@ def histogram_tip_slope_matches_side(histogram, side):
 
 
 def histogram_pivot_confirmation(histogram, side):
-    """Confirm two directional MACD-histogram turning points within six closed 15m bars."""
+    """Confirm one directional MACD-histogram V/ inverted-V in the latest six closed 15m bars."""
     values = np.asarray(histogram, dtype=float)[-6:]
     if len(values) != 6 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
         return False
 
-    tips = []
-    for pivot in range(1, 5):
+    # BUY: one local trough followed by an upward slope to the latest bar.
+    # SELL: one local peak followed by a downward slope to the latest bar.
+    # The zero line is deliberately irrelevant; a valid shape may cross it.
+    for pivot in range(4, 0, -1):
         left, middle, right = values[pivot - 1], values[pivot], values[pivot + 1]
-        if middle == 0 or left == 0 or right == 0:
-            continue
-        if not ((left > 0 and middle > 0 and right > 0)
-                or (left < 0 and middle < 0 and right < 0)):
-            continue
-
-        if middle > 0:
-            if middle > left and middle > right:
-                tips.append((pivot, middle, "peak"))
-            elif middle < left and middle < right:
-                tips.append((pivot, middle, "valley"))
-        else:
-            if middle < left and middle < right:
-                tips.append((pivot, middle, "peak"))
-            elif middle > left and middle > right:
-                tips.append((pivot, middle, "valley"))
-
-    if len(tips) < 2:
-        return False
-    first, last = tips[-2], tips[-1]
-    if last[0] <= first[0]:
-        return False
-    slope = (last[1] - first[1]) / (last[0] - first[0])
-    return bool(slope > 0 if side == "BUY" else slope < 0)
+        if side == "BUY" and middle < left and middle < right:
+            slope = (values[-1] - middle) / (5 - pivot)
+            return bool(slope > 0)
+        if side == "SELL" and middle > left and middle > right:
+            slope = (values[-1] - middle) / (5 - pivot)
+            return bool(slope < 0)
+    return False
 
 
 
