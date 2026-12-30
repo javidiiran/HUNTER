@@ -821,46 +821,76 @@ def histogram_tip_shape(histogram, side, window=4, require_pivot=False):
 
 
 def histogram_pivot_confirmation(histogram, side):
-    """Require a real valley/peak in the latest four closed bars and directional follow-through."""
+    """Require two latest local histogram turning points in the last four closed bars.
+
+    Above zero: a peak is a local high and a valley is a local low.
+    Below zero: a peak is a local low (deeper bar) and a valley is a local
+    high (shallower bar). Mixed/zero-centered triples are not classified.
+    The line joining the last two detected tips must slope with the signal.
+    """
     values = np.asarray(histogram, dtype=float)[-4:]
     if len(values) != 4 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
         return False
+
+    tips = []
     for pivot in range(1, 3):
-        if side == "BUY":
-            is_pivot = values[pivot] <= values[pivot - 1] and values[pivot] < values[pivot + 1]
-            confirmed = values[-1] > values[pivot] and values[-1] > values[-2]
+        left, middle, right = values[pivot - 1], values[pivot], values[pivot + 1]
+        if middle == 0 or left == 0 or right == 0:
+            continue
+        if not ((left > 0 and middle > 0 and right > 0)
+                or (left < 0 and middle < 0 and right < 0)):
+            continue
+
+        if middle > 0:
+            if middle > left and middle > right:
+                tips.append((pivot, middle, "peak"))
+            elif middle < left and middle < right:
+                tips.append((pivot, middle, "valley"))
         else:
-            is_pivot = values[pivot] >= values[pivot - 1] and values[pivot] > values[pivot + 1]
-            confirmed = values[-1] < values[pivot] and values[-1] < values[-2]
-        if is_pivot and confirmed:
-            return True
-    return False
+            if middle < left and middle < right:
+                tips.append((pivot, middle, "peak"))
+            elif middle > left and middle > right:
+                tips.append((pivot, middle, "valley"))
+
+    if len(tips) < 2:
+        return False
+    first, last = tips[-2], tips[-1]
+    if last[0] <= first[0]:
+        return False
+    slope = (last[1] - first[1]) / (last[0] - first[0])
+    return bool(slope > 0 if side == "BUY" else slope < 0)
+
 
 
 def trigger_15m(frame, side, now=None, rsi_cross_time=None):
-    """15m trigger: prior 1h RSI cross, four-bar directional histogram pivot, and EMA20 price alignment.
-
-    No fixed raw-candle minimum is imposed. Callers fetch 100 candles for
-    indicator warm-up; the trigger itself evaluates the latest four valid,
-    closed MACD-histogram bars in the same direction as the 1h setup.
+    """15m trigger: prior 1h RSI cross, two-tip histogram slope in the last
+    four closed candles, and the existing EMA20 price alignment.
     """
     if frame is None or len(frame) < 4 or side not in ("BUY", "SELL") or not rsi_cross_time:
         return None
     frame = closed_candles(frame, 15 * 60, now)
     if frame is None or len(frame) < 4:
         return None
-    d = indicators(frame).dropna(subset=["ema20", "macd_hist"])
-    # The 1h cross authorizes trigger scanning, but the four-bar
-    # pattern may have formed before that cross; do not impose timestamp ordering.
-    if d.empty or len(d) < 4:
-        return None
+    d = indicators(frame)
+    # Inspect exactly the latest four closed candles. Do not drop invalid rows
+    # and accidentally backfill the pattern with older candles.
     recent = d.iloc[-4:]
-    values = recent.macd_hist.to_numpy(dtype=float)
+    required = ("close", "ema20", "macd_hist")
+    if len(recent) != 4 or any(column not in recent for column in required):
+        return None
+    try:
+        numeric = recent.loc[:, list(required)].to_numpy(dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(numeric).all():
+        return None
+    values = recent["macd_hist"].to_numpy(dtype=float)
     if not histogram_pivot_confirmation(values, side):
         return None
     latest = recent.iloc[-1]
     price_aligned = latest.close > latest.ema20 if side == "BUY" else latest.close < latest.ema20
     return recent.index[-1].isoformat() if price_aligned else None
+
 
 
 def aggregate_10m_candles(frame5, now=None):
