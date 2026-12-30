@@ -12950,13 +12950,12 @@ def rsi_position_description(item):
 
 
 def update_top10_reserve(state, ranked_all, current_top10, now=None):
-    """Keep displaced former Top-10 setups for at most 3h from their first Top-10 entry."""
+    """Keep displaced former Top-10 setups until invalidated or promoted."""
     now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
     if now_value.tzinfo is None:
         now_value = now_value.tz_localize("UTC")
     now_value = now_value.tz_convert("UTC")
     now_text = now_value.isoformat()
-    reserve_deadline = pd.Timedelta(hours=3)
 
     def same_setup(left, right):
         return (
@@ -13000,14 +12999,10 @@ def update_top10_reserve(state, ranked_all, current_top10, now=None):
         first_top10 = timestamp(previous.get("last_top10_at"))
         if first_top10 is None:
             continue
-        age = now_value - first_top10
-        if age < pd.Timedelta(0) or age >= reserve_deadline:
-            continue
         reserve_by_symbol[symbol] = {
             **latest,
             "last_top10_at": first_top10.isoformat(),
             "displaced_at": previous.get("displaced_at") or now_text,
-            "reserve_expires_at": (first_top10 + reserve_deadline).isoformat(),
         }
 
     next_members = []
