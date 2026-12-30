@@ -12707,6 +12707,7 @@ def summarize_trigger_filter_diagnostics(candidates):
 async def refresh_candidate_triggers(session, sem, candidates, state=None):
     """Record each 15m event once; monitor only the 5m MACD slope for two hours."""
     state = state if isinstance(state, dict) else {}
+    now_utc = pd.Timestamp.now(tz="UTC")
     events = state.setdefault("trigger_15m_events", {})
     if not isinstance(events, dict):
         events = {}
