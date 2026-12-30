@@ -800,25 +800,6 @@ def histogram_tip_slope_matches_side(histogram, side):
     return slope is not None and (slope > 0 if side == "BUY" else slope < 0)
 
 
-def histogram_tip_shape(histogram, side, window=4, require_pivot=False):
-    """Detect a rising valley for BUY or falling peak for SELL in connected MACD histogram tips."""
-    values = np.asarray(histogram, dtype=float)[-window:]
-    if len(values) < 4 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
-        return False, None
-    slope = float(np.polyfit(np.arange(len(values), dtype=float), values, 1)[0])
-    diffs = np.diff(values)
-    if side == "BUY":
-        pivot = next((i for i in range(1, len(values) - 1)
-                      if values[i] <= values[i - 1] and values[i] < values[i + 1]), None)
-        pivot_ok = pivot is not None and values[-1] > values[pivot]
-        valid = slope > 0 and int(np.sum(diffs > 0)) >= 2 and (pivot_ok if require_pivot else (pivot is None or pivot_ok))
-    else:
-        pivot = next((i for i in range(1, len(values) - 1)
-                      if values[i] >= values[i - 1] and values[i] > values[i + 1]), None)
-        pivot_ok = pivot is not None and values[-1] < values[pivot]
-        valid = slope < 0 and int(np.sum(diffs < 0)) >= 2 and (pivot_ok if require_pivot else (pivot is None or pivot_ok))
-    return bool(valid), (pivot + 1 if pivot is not None else len(values) - 1) if valid else None
-
 
 def histogram_pivot_confirmation(histogram, side):
     """Require two latest local histogram turning points in the last four closed bars.
