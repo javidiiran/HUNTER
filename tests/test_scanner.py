@@ -2006,7 +2006,7 @@ class TopTenReserveTests(unittest.TestCase):
         self.assertEqual(reserve, [])
         self.assertEqual([x["symbol"] for x in state["top10_members"]], ["PF_OLD"])
 
-    def test_reserve_keeps_all_displaced_members_within_three_hours(self):
+    def test_reserve_keeps_all_displaced_members_beyond_three_hours_while_eligible(self):
         from scanner import update_top10_reserve
         previous = []
         ranked = [self._candidate("PF_MAIN", 1)]
@@ -2028,32 +2028,29 @@ class TopTenReserveTests(unittest.TestCase):
             {x["symbol"] for x in reserve},
             {f"PF_OLD{i:02d}" for i in range(12)},
         )
-        self.assertTrue(all(x["reserve_expires_at"] for x in reserve))
+        self.assertTrue(all("reserve_expires_at" not in x for x in reserve))
 
-    def test_reserve_expires_exactly_three_hours_after_first_top10_entry(self):
+    def test_reserve_does_not_expire_after_three_hours_while_still_eligible(self):
         from scanner import update_top10_reserve
         old = self._candidate("PF_OLD", 11)
         old["last_top10_at"] = "2026-12-30T09:00:00+00:00"
         state = {"top10_members": [old]}
         reserve = update_top10_reserve(
             state, [old, self._candidate("PF_MAIN", 1)],
-            [self._candidate("PF_MAIN", 1)], now="2026-12-30T12:00:00Z"
-        )
-        self.assertEqual(reserve, [])
-
-    def test_reserve_remains_until_three_hour_deadline_from_first_entry(self):
-        from scanner import update_top10_reserve
-        old = self._candidate("PF_OLD", 11)
-        old["last_top10_at"] = "2026-12-30T09:00:00+00:00"
-        state = {"top10_members": [old]}
-        reserve = update_top10_reserve(
-            state, [old, self._candidate("PF_MAIN", 1)],
-            [self._candidate("PF_MAIN", 1)], now="2026-12-30T11:59:00Z"
+            [self._candidate("PF_MAIN", 1)], now="2026-12-30T14:00:00Z"
         )
         self.assertEqual([x["symbol"] for x in reserve], ["PF_OLD"])
-        self.assertEqual(
-            reserve[0]["reserve_expires_at"], "2026-12-30T12:00:00+00:00"
+
+    def test_reserve_remains_in_next_cycle_after_three_hours_while_conditions_hold(self):
+        from scanner import update_top10_reserve
+        old = self._candidate("PF_OLD", 11)
+        old["last_top10_at"] = "2026-12-30T09:00:00+00:00"
+        state = {"top10_members": [], "top10_reserve": [old]}
+        reserve = update_top10_reserve(
+            state, [old, self._candidate("PF_MAIN", 1)],
+            [self._candidate("PF_MAIN", 1)], now="2026-12-30T15:00:00Z"
         )
+        self.assertEqual([x["symbol"] for x in reserve], ["PF_OLD"])
 
     def test_changed_setup_identity_does_not_inherit_old_reserve_slot(self):
         from scanner import update_top10_reserve
