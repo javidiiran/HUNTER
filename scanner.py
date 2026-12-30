@@ -12716,6 +12716,51 @@ def summarize_trigger_filter_diagnostics(candidates):
 
 
 
+
+async def refresh_candidate_triggers(session, sem, candidates):
+    """Check six-bar 15m histogram first, then 5m histogram; EMA values are diagnostic only."""
+    async def one(candidate):
+        symbol, side = candidate["symbol"], candidate["side"]
+        async with sem:
+            try:
+                frame15 = await candles(session, symbol, "15m", 100)
+                now = pd.Timestamp.now(tz="UTC")
+                diag15 = trigger_15m_filter_status(frame15, side, now)
+                t15 = trigger_15m(frame15, side, now=now, rsi_cross_time=candidate.get("rsi_cross"))
+                t5 = None
+                diag5 = {"data_ok": False, "histogram_pass": False, "ema9_21_pass": False}
+                five_evaluated = bool(t15)
+                if t15:
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    now5 = pd.Timestamp.now(tz="UTC")
+                    diag5 = trigger_5m_filter_status(frame5, side, now5)
+                    t5 = trigger_5m(frame5, side, now=now5)
+                candidate.update({
+                    "trigger_15m": t15, "trigger_5m": t5,
+                    "trigger_15m_pass": bool(t15), "trigger_5m_pass": bool(t5),
+                    "trigger_15m_data_ok": diag15["data_ok"],
+                    "trigger_15m_histogram_pass": diag15["histogram_pass"],
+                    "trigger_15m_ema20_pass": diag15["ema20_pass"],
+                    "trigger_5m_evaluated": five_evaluated,
+                    "trigger_5m_data_ok": diag5["data_ok"],
+                    "trigger_5m_histogram_pass": diag5["histogram_pass"],
+                    "trigger_5m_ema9_21_pass": diag5["ema9_21_pass"],
+                })
+            except Exception as exc:
+                logging.warning("Top-10 trigger status %s: %s", symbol, exc)
+                candidate.update({
+                    "trigger_15m": None, "trigger_5m": None,
+                    "trigger_15m_pass": False, "trigger_5m_pass": False,
+                    "trigger_15m_data_ok": False, "trigger_15m_histogram_pass": False,
+                    "trigger_15m_ema20_pass": False, "trigger_5m_evaluated": False,
+                    "trigger_5m_data_ok": False, "trigger_5m_histogram_pass": False,
+                    "trigger_5m_ema9_21_pass": False,
+                })
+        return candidate
+    return await asyncio.gather(*(one(c) for c in candidates))
+
+
+
 def build_signal_basket(candidates, reserve_candidates):
     """Return only the current Top-10 plus eligible reserve setups, without duplicates."""
     basket = []
