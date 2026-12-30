@@ -2263,7 +2263,7 @@ class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
         with patch("scanner.indicators", return_value=calculated):
             self.assertEqual(trigger_5m(raw, "BUY"), calculated.index[-1].isoformat())
 
-    def test_sell_and_opposite_histogram_direction_follow_side_but_ema_is_not_required(self):
+    def test_sell_and_opposite_histogram_direction_require_ema_alignment(self):
         from unittest.mock import patch
         from scanner import trigger_5m
         raw, sell = self._frame([-0.1] * 28 + [-0.2, -0.3], ema9=99.0, ema21=100.0)
@@ -2274,7 +2274,7 @@ class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
             self.assertIsNone(trigger_5m(raw2, "BUY"))
         raw3, bad_ema = self._frame([0.1] * 28 + [0.2, 0.3], ema9=99.0, ema21=100.0)
         with patch("scanner.indicators", return_value=bad_ema):
-            self.assertIsNotNone(trigger_5m(raw3, "BUY"))
+            self.assertIsNone(trigger_5m(raw3, "BUY"))
 
 
 class FinderAlignedTriggerSchedulingTests(unittest.IsolatedAsyncioTestCase):
@@ -2294,7 +2294,7 @@ class FinderAlignedTriggerSchedulingTests(unittest.IsolatedAsyncioTestCase):
         five.assert_not_called()
 
 class FiveMinuteHistoryMinimumTests(unittest.TestCase):
-    def test_5m_trigger_requires_30_closed_candles(self):
+    def test_5m_trigger_requires_21_closed_candles(self):
         from unittest.mock import patch
         from scanner import trigger_5m
 
@@ -2351,10 +2351,10 @@ class MacdHistogramTurningPointTriggerTests(unittest.TestCase):
         self.assertIsNotNone(self._run_trigger("SELL", [-0.4, -0.1, -0.5, -0.2], 99.0))
 
     def test_buy_valley_crossing_zero_has_upward_follow_through(self):
-        self.assertIsNotNone(self._run_trigger("BUY", [-0.4, -0.1, 0.2, 0.4], 101.0))
+        self.assertIsNotNone(self._run_trigger("BUY", [0.2, 0.1, -0.2, -0.1, 0.1, 0.2], 101.0))
 
     def test_sell_peak_crossing_zero_has_downward_follow_through(self):
-        self.assertIsNotNone(self._run_trigger("SELL", [0.4, 0.1, -0.2, -0.4], 99.0))
+        self.assertIsNotNone(self._run_trigger("SELL", [-0.2, -0.1, 0.2, 0.1, -0.1, -0.2], 99.0))
 
     def test_trigger_accepts_one_turning_point_inside_last_six_bars(self):
         self.assertIsNotNone(self._run_trigger("BUY", [0.4, 0.1, 0.2, 0.3], 101.0))
