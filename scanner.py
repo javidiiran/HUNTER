@@ -9,7 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from charts import render_chart
 from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds
-from technical_ratings import fetch_technical_ratings
+from technical_ratings import fetch_local_technical_ratings
 from fatigue_guard import evaluate_hourly_fatigue
 
 import aiohttp
@@ -2501,7 +2501,7 @@ async def main():
             market_prices = await current_market_prices(session)
             logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
             rating_symbols = list(dict.fromkeys([*symbols, "PF_XBTUSD"]))
-            ratings = await fetch_technical_ratings(session, rating_symbols)
+            ratings = await fetch_local_technical_ratings(session, rating_symbols, candles, closed_candles, sem, timeframes=("1h",))
             rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
             logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(rating_symbols))
             btc_rating = ratings.get("PF_XBTUSD", {})
@@ -14386,6 +14386,24 @@ async def main():
             candidates, reserve_candidates = await refresh_signal_basket_triggers(
                 session, sem, candidates, reserve_candidates, state=state
             )
+            # Recalculate all six report ratings locally from closed Kraken candles.
+            rating_symbols = list(dict.fromkeys(
+                [x.get("symbol") for x in candidates + reserve_candidates if x.get("symbol")]
+                + ["PF_XBTUSD"]
+            ))
+            full_ratings = await fetch_local_technical_ratings(
+                session, rating_symbols, candles, closed_candles, sem
+            )
+            for item in candidates + reserve_candidates:
+                local = full_ratings.get(item.get("symbol"), {})
+                item["technical_ratings_all"] = dict(local.get("ratings") or {})
+                item["technical_rating_1h"] = item["technical_ratings_all"].get("1h")
+                item["technical_rating_source"] = local.get("source", "Kraken OHLCV local 26-vote")
+                item["technical_rating_status"] = local.get("status", "unavailable")
+            if btc_hourly is not None:
+                btc_hourly["btc_technical_ratings_all"] = dict(
+                    (full_ratings.get("PF_XBTUSD", {}).get("ratings") or {})
+                )
             save_candidates._diagnostics = filter_summary
             save_candidates(candidates, btc_hourly, reserve_candidates=reserve_candidates)
             snapshot = load_candidates()
