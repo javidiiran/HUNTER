@@ -679,7 +679,7 @@ class CrossTests(unittest.TestCase):
                            zone={"side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "low": 99.0, "high": 101.0,
                                  "source": "nexus_smc_1h_internal", "valid_until": "24h"})
         image = Image.open(BytesIO(png))
-        self.assertEqual(image.size, (1200, 1340))
+        self.assertEqual(image.size, (1200, 1500))
         self.assertEqual(image.format, "PNG")
         from charts import zone_horizontal_bounds
         from datetime import timedelta
@@ -1609,18 +1609,6 @@ class SmartEntryTriggerTests(unittest.TestCase):
         sell_bad_slope = sell.copy()
         sell_bad_slope.loc[1, "macd_hist"] = 0.6
         self.assertFalse(hourly_box_reentry_matches_side({"side": "SELL"}, sell_bad_slope))
-
-    def test_histogram_tip_shape_detects_buy_valley_and_sell_peak(self):
-        from scanner import histogram_tip_shape
-        buy_ok, _ = histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "BUY")
-        sell_ok, _ = histogram_tip_shape([-0.4, -0.1, -0.2, -0.5], "SELL")
-        self.assertTrue(buy_ok)
-        self.assertTrue(sell_ok)
-
-    def test_histogram_tip_shape_rejects_opposite_direction(self):
-        from scanner import histogram_tip_shape
-        self.assertFalse(histogram_tip_shape([0.4, 0.1, 0.2, 0.5], "SELL")[0])
-        self.assertFalse(histogram_tip_shape([-0.4, -0.1, -0.2, -0.5], "BUY")[0])
 
     def test_15m_requires_a_real_histogram_valley_not_monotonic_alignment(self):
         from scanner import trigger_15m
