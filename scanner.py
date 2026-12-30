@@ -12771,7 +12771,11 @@ def build_signal_basket(candidates, reserve_candidates):
     basket = []
     seen = set()
     for item in list(candidates or []) + list(reserve_candidates or []):
-        if not isinstance(item, dict) or not candidate_report_eligible(item):
+        if (
+            not isinstance(item, dict)
+            or not candidate_report_eligible(item)
+            or not candidate_signal_window_active(item)
+        ):
             continue
         symbol = item.get("symbol")
         if not isinstance(symbol, str) or not symbol.startswith("PF_") or symbol in seen:
@@ -12959,8 +12963,43 @@ def rsi_position_description(item):
     return relation
 
 
+
+def top10_membership_for_setup(state, setup):
+    """Find the persistent first-Top-10 clock for this exact setup identity."""
+    if not isinstance(state, dict) or not isinstance(setup, dict):
+        return None
+    symbol, side, setup_time = setup.get("symbol"), setup.get("side"), setup.get("setup_time")
+    for item in list(state.get("top10_members", []) or []) + list(state.get("top10_reserve", []) or []):
+        if (
+            isinstance(item, dict)
+            and item.get("symbol") == symbol
+            and item.get("side") == side
+            and item.get("setup_time") == setup_time
+        ):
+            return item
+    return None
+
+
+def candidate_signal_window_active(candidate, now=None):
+    """A signal window lasts three hours from first Top-10 entry or stage-two box return."""
+    if not isinstance(candidate, dict):
+        return False
+    phase = candidate.get("lifecycle_phase")
+    if phase in ("awaiting_top10", "stage2_waiting"):
+        return False
+    if phase == "stage2":
+        start = candidate.get("reentry_at")
+    elif phase == "initial":
+        start = candidate.get("last_top10_at")
+    else:
+        start = candidate.get("reentry_at") or candidate.get("last_top10_at")
+        if not start:
+            return bool(candidate.get("signal_window_active", True))
+    return bool(start) and setup_timestamp_age_hours(start, now) < 3.0
+
+
 def update_top10_reserve(state, ranked_all, current_top10, now=None):
-    """Keep displaced former Top-10 setups until invalidated or promoted."""
+    """Preserve displaced setups and their original three-hour / stage-two clocks."""
     now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
     if now_value.tzinfo is None:
         now_value = now_value.tz_localize("UTC")
@@ -12983,6 +13022,36 @@ def update_top10_reserve(state, ranked_all, current_top10, now=None):
         except (TypeError, ValueError, OverflowError):
             return None
 
+    def attach_lifecycle(item, previous=None):
+        previous = previous if isinstance(previous, dict) else {}
+        first_top10 = timestamp(previous.get("last_top10_at") or item.get("last_top10_at"))
+        if first_top10 is None:
+            first_top10 = now_value
+        reentry_at = timestamp(previous.get("reentry_at") or item.get("reentry_at"))
+        if reentry_at is not None and (now_value - reentry_at).total_seconds() >= 3 * 3600:
+            reentry_at = None
+        initial_active = (now_value - first_top10).total_seconds() < 3 * 3600
+        stage2_active = (
+            not initial_active and reentry_at is not None
+            and (now_value - reentry_at).total_seconds() < 3 * 3600
+        )
+        phase = "initial" if initial_active else "stage2" if stage2_active else "stage2_waiting"
+        item.update({
+            "last_top10_at": first_top10.isoformat(),
+            "reentry_at": reentry_at.isoformat() if reentry_at is not None else None,
+            "stage2_last_in_zone": previous.get(
+                "stage2_last_in_zone", item.get("stage2_last_in_zone", item.get("in_zone"))
+            ),
+            "stage2_return_seen": bool(previous.get("stage2_return_seen", item.get("stage2_return_seen", False))),
+            "lifecycle_phase": phase,
+            "signal_window_active": initial_active or stage2_active,
+            "signal_window_start_at": (
+                reentry_at.isoformat() if stage2_active
+                else first_top10.isoformat() if initial_active else None
+            ),
+        })
+        return item
+
     ranked_by_symbol = {
         item.get("symbol"): item for item in ranked_all
         if isinstance(item, dict) and item.get("symbol")
@@ -12999,40 +13068,52 @@ def update_top10_reserve(state, ranked_all, current_top10, now=None):
     }
 
     reserve_by_symbol = {}
+    active_setups = state.get("active_setups", {})
     for previous in list(previous_main) + list(previous_reserve):
         symbol = previous.get("symbol")
-        latest = ranked_by_symbol.get(symbol)
-        if not symbol or symbol in current_by_symbol or not latest:
+        if not symbol or symbol in current_by_symbol:
             continue
-        if not same_setup(previous, latest):
+        latest = ranked_by_symbol.get(symbol)
+        if latest is None:
+            active = active_setups.get(symbol) if isinstance(active_setups, dict) else None
+            if (
+                isinstance(active, dict) and active.get("eligible")
+                and same_setup(previous, active)
+            ):
+                latest = {**previous, **active, "symbol": symbol}
+        if not latest or not same_setup(previous, latest):
             continue
         first_top10 = timestamp(previous.get("last_top10_at"))
         if first_top10 is None:
             continue
-        reserve_by_symbol[symbol] = {
-            **latest,
-            "last_top10_at": first_top10.isoformat(),
-            "displaced_at": previous.get("displaced_at") or now_text,
-        }
+        reserve_item = attach_lifecycle(
+            {**latest, "displaced_at": previous.get("displaced_at") or now_text},
+            previous,
+        )
+        reserve_by_symbol[symbol] = reserve_item
 
     next_members = []
     for item in current_top10:
         symbol = item.get("symbol")
         previous = previous_by_symbol.get(symbol, {})
-        first_top10 = timestamp(previous.get("last_top10_at")) if same_setup(previous, item) else None
-        if first_top10 is None:
-            first_top10 = now_value
+        if not same_setup(previous, item):
+            previous = {}
+        attach_lifecycle(item, previous)
         next_members.append({
             "symbol": symbol,
             "side": item.get("side"),
             "setup_time": item.get("setup_time"),
-            "last_top10_at": first_top10.isoformat(),
+            "last_top10_at": item.get("last_top10_at"),
+            "reentry_at": item.get("reentry_at"),
+            "stage2_last_in_zone": item.get("stage2_last_in_zone"),
+            "stage2_return_seen": item.get("stage2_return_seen", False),
         })
 
     reserve = sorted(reserve_by_symbol.values(), key=lambda item: item.get("last_top10_at") or "")
     state["top10_members"] = next_members
     state["top10_reserve"] = reserve
     return reserve
+
 
 
 def rank_candidates(items, limit=TOP_N):
@@ -13992,6 +14073,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             current_slope = float(d.lr_slope_pct.iloc[-1])
             # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
             prior = state.setdefault("active_setups", {}).get(symbol)
+            previous_in_zone = prior.get("in_zone") if isinstance(prior, dict) else None
             if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
                 refreshed_zone = build_price_zone(closed, prior.get("side"), float(d.lr_mid.iloc[-1]))
                 if refreshed_zone:
@@ -14004,20 +14086,72 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             )
             if not setup or not setup.get("eligible"):
                 return None
-            # Keep the RSI-cross setup for three hours even before a box touch.
-            # Afterwards require a live box touch and both directional triggers
-            # on closed 15m/5m candles before it can remain in the ranked universe.
-            cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
-            if cross_age >= 3.0:
-                if not setup.get("in_zone"):
-                    return None
-                # On the later return to the fixed 1h box, re-check the same
-                # two-closed-bar histogram-tip slope and current RSI line order.
-                # This is separate from, and does not alter, the 15m/5m triggers.
-                if not hourly_box_reentry_matches_side(setup, d):
-                    return None
-                # As in Finder, 15m/5m checks are deferred until the setup is in Top-10
-                # or the signal-only reserve; do not scan every aged market symbol here.
+            # Stage one starts only after the first Top-10 entry; moving in/out of Top-10
+            # never resets that clock. After it expires, wait for a fresh return to
+            # the fixed box and the original stage-two RSI / 1h histogram checks.
+            membership = top10_membership_for_setup(state, {**setup, "symbol": symbol})
+            if membership is None:
+                setup["lifecycle_phase"] = "awaiting_top10"
+                setup["signal_window_active"] = False
+            else:
+                first_top10 = membership.get("last_top10_at")
+                if not first_top10:
+                    first_top10 = pd.Timestamp.now(tz="UTC").isoformat()
+                    membership["last_top10_at"] = first_top10
+                first_age = setup_timestamp_age_hours(first_top10)
+                in_zone = bool(setup.get("in_zone"))
+                if first_age < 3.0:
+                    membership["stage2_last_in_zone"] = in_zone
+                    setup.update({
+                        "last_top10_at": first_top10,
+                        "reentry_at": membership.get("reentry_at"),
+                        "lifecycle_phase": "initial",
+                        "signal_window_active": True,
+                        "signal_window_start_at": first_top10,
+                    })
+                else:
+                    reentry_at = membership.get("reentry_at")
+                    if reentry_at and setup_timestamp_age_hours(reentry_at) < 3.0:
+                        membership["stage2_last_in_zone"] = in_zone
+                        setup.update({
+                            "last_top10_at": first_top10,
+                            "reentry_at": reentry_at,
+                            "lifecycle_phase": "stage2",
+                            "signal_window_active": True,
+                            "signal_window_start_at": reentry_at,
+                        })
+                    else:
+                        membership["reentry_at"] = None
+                        was_in_zone = membership.get("stage2_last_in_zone")
+                        if was_in_zone is None:
+                            was_in_zone = previous_in_zone if previous_in_zone is not None else in_zone
+                        if not in_zone:
+                            membership["stage2_last_in_zone"] = False
+                            membership["stage2_return_seen"] = False
+                            setup["lifecycle_phase"] = "stage2_waiting"
+                            setup["signal_window_active"] = False
+                            return None
+                        if was_in_zone is False:
+                            membership["stage2_return_seen"] = True
+                        membership["stage2_last_in_zone"] = True
+                        if (
+                            membership.get("stage2_return_seen")
+                            and hourly_box_reentry_matches_side(setup, d)
+                        ):
+                            reentry_at = pd.Timestamp.now(tz="UTC").isoformat()
+                            membership["reentry_at"] = reentry_at
+                            membership["stage2_return_seen"] = False
+                            setup.update({
+                                "last_top10_at": first_top10,
+                                "reentry_at": reentry_at,
+                                "lifecycle_phase": "stage2",
+                                "signal_window_active": True,
+                                "signal_window_start_at": reentry_at,
+                            })
+                        else:
+                            setup["lifecycle_phase"] = "stage2_waiting"
+                            setup["signal_window_active"] = False
+                            return None
             # Technical Rating is report-only: retain its value and diagnostic
             # classification, but never use it to include/exclude a candidate.
             rating_1h = rating.get("ratings", {}).get("1h")
@@ -14179,9 +14313,9 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 logging.info("%s %s entry rejected: live market price unavailable", symbol, side)
                 return None
             entry = float(live_entry)
-            # The live price must have touched the stored 10x1h support/resistance box;
-            # both touch and entry trigger must occur within 24h of box creation.
-            if not entry_zone_allowed(candidate, entry, now):
+            # Box location is not a signal-time gate: stage one is unconditional
+            # after Top-10 entry, and stage two already required a valid box return.
+            if not candidate_signal_window_active(candidate, now):
                 return None
             signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
             signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
