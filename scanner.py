@@ -835,13 +835,17 @@ def histogram_pivot_confirmation(histogram, side):
     values = np.asarray(histogram, dtype=float)[-6:]
     if len(values) != 6 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
         return False
-    # One local trough/peak is enough; the zero-line location is irrelevant.
+    # The pivot may be above, below, or cross the zero line. The final
+    # histogram segment must also point in the signal direction.
+    final_leg_aligned = values[-1] > values[-2] if side == "BUY" else values[-1] < values[-2]
+    if not final_leg_aligned:
+        return False
     for pivot in range(4, 0, -1):
         left, tip, right = values[pivot - 1], values[pivot], values[pivot + 1]
-        if side == "BUY" and tip < left and tip < right:
-            return bool(values[-1] > tip)
-        if side == "SELL" and tip > left and tip > right:
-            return bool(values[-1] < tip)
+        if side == "BUY" and tip < left and tip < right and values[-1] > tip:
+            return True
+        if side == "SELL" and tip > left and tip > right and values[-1] < tip:
+            return True
     return False
 
 
