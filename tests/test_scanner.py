@@ -2414,8 +2414,8 @@ class SignalBasketTests(unittest.TestCase):
         self.assertIn("PF_RESERVE", report)
         self.assertIn("15m ✓", report)
         self.assertIn("5m ✗", report)
-        self.assertIn("\\n", report)
-        self.assertNotIn("\\\\n", report)
+        self.assertIn("\n", report)
+        self.assertNotIn("\\n", report)
 
         many_reserves = [
             {"symbol": f"PF_RESERVE_{i}", "side": "BUY",
