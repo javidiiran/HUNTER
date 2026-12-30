@@ -14,7 +14,7 @@ class Trigger15mHistoryTests(unittest.TestCase):
         hist = list(values) + ([999.0] if open_last else [])
         calculated = pd.DataFrame({"macd_hist": hist}, index=index)
         now = index[-1] + pd.Timedelta(minutes=5 if open_last else 15)
-        with patch("scanner.macd_histogram_only", return_value=calculated):
+        with patch("scanner.macd_histogram_only", side_effect=lambda closed: calculated.loc[closed.index]):
             return trigger_15m(frame, side, now=now)
 
     def test_buy_v_and_sell_inverted_v(self):
@@ -28,7 +28,8 @@ class Trigger15mHistoryTests(unittest.TestCase):
         self.assertIsNotNone(self._run("SELL", [-0.3, -0.1, 0.2, 0.1, -0.2, -0.4]))
 
     def test_open_latest_candle_is_ignored(self):
-        self.assertIsNotNone(self._run("BUY", [0.8, 0.4, 0.1, 0.3, 0.6, 0.9], open_last=True))
+        result = self._run("BUY", [0.8, 0.4, 0.1, 0.3, 0.6, 0.9], open_last=True)
+        self.assertEqual(result, "2026-01-01T01:15:00+00:00")
 
     def test_monotonic_histogram_does_not_form_a_v(self):
         self.assertIsNone(self._run("BUY", [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
@@ -2227,7 +2228,7 @@ class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
         hist = list(tips) + ([999.0] if open_last else [])
         calculated = pd.DataFrame({"macd_hist": hist}, index=index)
         now = index[-1] + pd.Timedelta(minutes=2 if open_last else 5)
-        with patch("scanner.macd_histogram_only", return_value=calculated):
+        with patch("scanner.macd_histogram_only", side_effect=lambda closed: calculated.loc[closed.index]):
             return trigger_5m(frame, side, now=now), index
 
     def test_buy_uses_only_positive_slope(self):
