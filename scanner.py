@@ -2529,8 +2529,6 @@ async def main():
         await dispatch_scanner_successor(session)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
 
 def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
@@ -4207,8 +4205,6 @@ async def main():
         await dispatch_scanner_successor(session)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
 
 def trigger_mark(value):
     return "✓" if value else "✗"
@@ -5844,8 +5840,6 @@ async def main():
         await dispatch_scanner_successor(session)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
 
 def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
@@ -7522,8 +7516,6 @@ async def main():
         await dispatch_scanner_successor(session)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
 
 def trigger_mark(value):
     return "✓" if value else "✗"
@@ -9159,8 +9151,6 @@ async def main():
         await dispatch_scanner_successor(session)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
 
 def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
@@ -10837,8 +10827,6 @@ async def main():
         await dispatch_scanner_successor(session)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
 
 def trigger_mark(value):
     return "✓" if value else "✗"
@@ -12474,8 +12462,6 @@ async def main():
         await dispatch_scanner_successor(session)
 
 
-if __name__ == "__main__":
-    asyncio.run(main())
 
 def aggregate_10m_candles(frame5, now=None):
     """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
