@@ -262,7 +262,7 @@ async def handle_update(session, update):
 
 
 async def dispatch_successor(session):
-    path = f"repos/{REPO}/actions/workflows/telegram-listener.yml/dispatches"
+    path = "actions/workflows/telegram-listener.yml/dispatches"
     payload = {"ref": "main"}
     last_error = None
     for attempt in range(5):
