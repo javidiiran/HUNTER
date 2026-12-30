@@ -13422,6 +13422,12 @@ def format_basket_report(snapshot):
             f"{n}. {side} {item.get('symbol')} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
+    for item in main:
+        ratings = item.get("technical_ratings_all") or {}
+        lines.append("   Technical Rating: " + " | ".join(
+            f"{tf} {technical_rating_dot(ratings.get(tf))}"
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        ))
     lines.extend(["", "🛟 ارزهای رزرو"])
     for n, item in enumerate(reserve, 1):
         side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
@@ -13429,6 +13435,12 @@ def format_basket_report(snapshot):
             f"{n}. {side} {item.get('symbol')} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
+    for item in reserve:
+        ratings = item.get("technical_ratings_all") or {}
+        lines.append("   Technical Rating: " + " | ".join(
+            f"{tf} {technical_rating_dot(ratings.get(tf))}"
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        ))
     if not main and not reserve:
         lines.append("سبد در آخرین چرخه خالی است؛ هیچ ارزی برای تریگرگیری انتخاب نشده است.")
     return "\n".join(lines)
