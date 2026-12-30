@@ -2234,3 +2234,20 @@ class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
         raw3, bad_ema = self._frame([0.1] * 28 + [0.2, 0.3], ema9=99.0, ema21=100.0)
         with patch("scanner.indicators", return_value=bad_ema):
             self.assertIsNone(trigger_5m(raw3, "BUY"))
+
+
+class FinderAlignedTriggerSchedulingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_five_minute_fetch_waits_for_a_passing_fifteen_minute_trigger(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+        from scanner import refresh_candidate_triggers
+        index = pd.date_range("2026-01-01T00:00:00Z", periods=2, freq="15min")
+        frame = pd.DataFrame({"close": [1.0, 1.0]}, index=index)
+        fetch = AsyncMock(return_value=frame)
+        with patch("scanner.candles", fetch), patch("scanner.trigger_15m", return_value=None), patch("scanner.trigger_5m") as five:
+            await refresh_candidate_triggers(
+                object(), asyncio.Semaphore(1),
+                [{"symbol": "PF_TEST", "side": "BUY", "rsi_cross": index[0].isoformat()}],
+            )
+        self.assertEqual([call.args[2] for call in fetch.await_args_list], ["15m"])
+        five.assert_not_called()
