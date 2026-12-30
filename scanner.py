@@ -12584,14 +12584,14 @@ def trigger_10m(frame, side):
 
 
 def trigger_5m(frame, side, now=None):
-    """5m trigger: directional MACD-histogram slope; EMA9/21 alignment is not required."""
+    """5m trigger: histogram-tip slope AND EMA9/EMA21 alignment."""
     if frame is None or side not in ("BUY", "SELL"):
         return None
     frame = closed_candles(frame, 5 * 60, now)
-    if frame is None or len(frame) < 30:
+    if frame is None or len(frame) < 21:
         return None
     d = indicators(frame)
-    if "macd_hist" not in d:
+    if "macd_hist" not in d or "ema9" not in d or "ema21" not in d:
         return None
     recent = d.dropna(subset=["macd_hist"]).iloc[-2:]
     if len(recent) < 2:
