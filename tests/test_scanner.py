@@ -2414,3 +2414,35 @@ class SignalBasketTests(unittest.TestCase):
         self.assertIn("PF_RESERVE", report)
         self.assertIn("15m ✓", report)
         self.assertIn("5m ✗", report)
+
+
+class EveryCycleSignalBasketTriggerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_each_cycle_refreshes_top10_and_all_reserve_members_once(self):
+        from unittest.mock import AsyncMock, patch
+        from scanner import refresh_signal_basket_triggers
+
+        top = [{"symbol": "PF_TOP", "side": "BUY", "eligible": True}]
+        reserve = [
+            {"symbol": "PF_RESERVE_A", "side": "SELL", "eligible": True},
+            {"symbol": "PF_RESERVE_B", "side": "BUY", "eligible": True},
+            {"symbol": "PF_TOP", "side": "BUY", "eligible": True},
+            {"symbol": "PF_EXPIRED", "side": "SELL", "eligible": False},
+        ]
+        refreshed = []
+
+        async def record_refresh(session, sem, basket):
+            refreshed.extend(item["symbol"] for item in basket)
+            for item in basket:
+                item["trigger_15m_pass"] = True
+                item["trigger_5m_pass"] = False
+
+        with patch("scanner.candidate_report_eligible", side_effect=lambda item: item.get("eligible", True)), \\
+             patch("scanner.refresh_candidate_triggers", new=AsyncMock(side_effect=record_refresh)):
+            result = await refresh_signal_basket_triggers(object(), object(), top, reserve)
+
+        self.assertIs(result[0], top)
+        self.assertIs(result[1], reserve)
+        self.assertEqual(refreshed, ["PF_TOP", "PF_RESERVE_A", "PF_RESERVE_B"])
+        self.assertTrue(top[0]["trigger_15m_pass"])
+        self.assertTrue(reserve[0]["trigger_15m_pass"])
+        self.assertTrue(reserve[1]["trigger_15m_pass"])
