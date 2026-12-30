@@ -1343,6 +1343,7 @@ def save_candidates(candidates, btc_context=None, market_window=None, reserve_ca
     snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
                 "reserve_count": len(reserve), "reserve_candidates": reserve,
                 "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
+                "trigger_filter_diagnostics": getattr(save_candidates, "_trigger_filter_diagnostics", {}),
                 "btc_context": btc_context or {},
                 "market_window": market_window or (btc_context or {}).get("market_window", {})}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
@@ -1486,7 +1487,7 @@ def report_menu_keyboard(symbols=None):
 
 
 def format_filter_report(snapshot):
-    """Show the latest scan's independent filter counts for BUY and SELL."""
+    """Show hourly and sequential trigger filter counts for BUY and SELL."""
     diagnostics = snapshot.get("filter_diagnostics", {})
     lines = [
         "🧪 گزارش فیلترهای اسکن یک‌ساعته",
@@ -1497,8 +1498,7 @@ def format_filter_report(snapshot):
     for side, title in (("BUY", "🟢 BUY | شیب مثبت LogReg"), ("SELL", "🔴 SELL | شیب منفی LogReg")):
         x = diagnostics.get(side, {})
         lines.extend([
-            "",
-            f"{title}",
+            "", f"{title}",
             f"ارزهای دارای این جهت: {x.get('logreg_direction', 0)}",
             f"RSI آخرین کندل همسو: {x.get('rsi_position_aligned', 0)} | مخالف: {x.get('rsi_position_opposed', 0)} | نامشخص: {x.get('rsi_position_unknown', 0)}",
             f"شرط دو موقعیت RSI در چهار کندل و وضعیت نهایی: قبول {x.get('rsi_cross_formed', 0)} | رد {x.get('rsi_cross_not_formed', 0)} | نامشخص {x.get('rsi_cross_unknown', 0)}",
@@ -1507,7 +1507,22 @@ def format_filter_report(snapshot):
             f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
             f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
         ])
-    if not diagnostics:
+    trigger_diagnostics = snapshot.get("trigger_filter_diagnostics", {})
+    lines.extend(["", "⏱ آمار ترتیبی تریگرها | ۱۵m سپس ۵m"])
+    for side, title in (("BUY", "🟢 BUY"), ("SELL", "🔴 SELL")):
+        x = trigger_diagnostics.get(side, {})
+        lines.extend([
+            "", title,
+            f"ورودی سبد: {x.get('basket_input', 0)}",
+            f"۱۵m | داده معتبر: {x.get('15m_data_pass', 0)} | رد داده: {x.get('15m_data_fail', 0)}",
+            f"۱۵m | عبور هیستوگرام MACD: {x.get('15m_histogram_pass', 0)} | رد: {x.get('15m_histogram_fail', 0)}",
+            f"۱۵m | عبور EMA20: {x.get('15m_ema20_pass', 0)} | رد: {x.get('15m_ema20_fail', 0)} | عبور نهایی: {x.get('15m_final_pass', 0)}",
+            f"۵m | ورودی پس از عبور ۱۵m: {x.get('5m_input', 0)} | بررسی‌نشده: {x.get('5m_not_reached', 0)}",
+            f"۵m | داده معتبر: {x.get('5m_data_pass', 0)} | رد داده: {x.get('5m_data_fail', 0)}",
+            f"۵m | عبور هیستوگرام MACD: {x.get('5m_histogram_pass', 0)} | رد: {x.get('5m_histogram_fail', 0)}",
+            f"۵m | عبور EMA9/EMA21: {x.get('5m_ema9_21_pass', 0)} | رد: {x.get('5m_ema9_21_fail', 0)} | عبور نهایی: {x.get('5m_final_pass', 0)}",
+        ])
+    if not diagnostics and not trigger_diagnostics:
         lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
     return "\n".join(lines)
 
@@ -12622,6 +12637,82 @@ def trigger_5m(frame, side, now=None):
     return recent.index[-1].isoformat() if ema_aligned and histogram_aligned else None
 
 
+def trigger_15m_filter_status(frame, side, now=None):
+    """Expose the ordered 15m trigger stages without changing trigger eligibility."""
+    result = {"data_ok": False, "histogram_pass": False, "ema20_pass": False}
+    if frame is None or side not in ("BUY", "SELL"):
+        return result
+    closed = closed_candles(frame, 15 * 60, now)
+    if closed is None or len(closed) < 4:
+        return result
+    recent = indicators(closed).iloc[-4:]
+    required = ("close", "ema20", "macd_hist")
+    if len(recent) != 4 or any(column not in recent for column in required):
+        return result
+    try:
+        numeric = recent.loc[:, list(required)].to_numpy(dtype=float)
+    except (TypeError, ValueError):
+        return result
+    if not np.isfinite(numeric).all():
+        return result
+    result["data_ok"] = True
+    result["histogram_pass"] = histogram_pivot_confirmation(recent["macd_hist"].to_numpy(dtype=float), side)
+    latest = recent.iloc[-1]
+    result["ema20_pass"] = bool(latest.close > latest.ema20 if side == "BUY" else latest.close < latest.ema20)
+    return result
+
+
+def trigger_5m_filter_status(frame, side, now=None):
+    """Expose the ordered 5m trigger stages without changing trigger eligibility."""
+    result = {"data_ok": False, "histogram_pass": False, "ema9_21_pass": False}
+    if frame is None or side not in ("BUY", "SELL"):
+        return result
+    closed = closed_candles(frame, 5 * 60, now)
+    if closed is None or len(closed) < 30:
+        return result
+    recent = indicators(closed).dropna(subset=["ema9", "ema21", "macd_hist"]).iloc[-2:]
+    if len(recent) != 2:
+        return result
+    try:
+        numeric = recent.loc[:, ["ema9", "ema21", "macd_hist"]].to_numpy(dtype=float)
+    except (TypeError, ValueError):
+        return result
+    if not np.isfinite(numeric).all():
+        return result
+    result["data_ok"] = True
+    result["histogram_pass"] = histogram_tip_slope_matches_side(recent["macd_hist"].to_numpy(dtype=float), side)
+    latest = recent.iloc[-1]
+    result["ema9_21_pass"] = bool(latest.ema9 > latest.ema21 if side == "BUY" else latest.ema9 < latest.ema21)
+    return result
+
+
+def summarize_trigger_filter_diagnostics(candidates):
+    """Count sequential trigger-filter outcomes independently for BUY and SELL."""
+    summary = {}
+    for side in ("BUY", "SELL"):
+        rows = [x for x in candidates if x.get("side") == side]
+        fifteen = [x for x in rows if x.get("trigger_15m_data_ok")]
+        fifteen_hist = [x for x in fifteen if x.get("trigger_15m_histogram_pass")]
+        fifteen_ema = [x for x in fifteen_hist if x.get("trigger_15m_ema20_pass")]
+        five_reached = [x for x in rows if x.get("trigger_5m_evaluated")]
+        five_data = [x for x in five_reached if x.get("trigger_5m_data_ok")]
+        five_hist = [x for x in five_data if x.get("trigger_5m_histogram_pass")]
+        five_ema = [x for x in five_hist if x.get("trigger_5m_ema9_21_pass")]
+        summary[side] = {
+            "basket_input": len(rows),
+            "15m_data_pass": len(fifteen), "15m_data_fail": len(rows) - len(fifteen),
+            "15m_histogram_pass": len(fifteen_hist), "15m_histogram_fail": len(fifteen) - len(fifteen_hist),
+            "15m_ema20_pass": len(fifteen_ema), "15m_ema20_fail": len(fifteen_hist) - len(fifteen_ema),
+            "15m_final_pass": sum(bool(x.get("trigger_15m_pass")) for x in rows),
+            "5m_input": len(five_reached), "5m_not_reached": len(rows) - len(five_reached),
+            "5m_data_pass": len(five_data), "5m_data_fail": len(five_reached) - len(five_data),
+            "5m_histogram_pass": len(five_hist), "5m_histogram_fail": len(five_data) - len(five_hist),
+            "5m_ema9_21_pass": len(five_ema), "5m_ema9_21_fail": len(five_hist) - len(five_ema),
+            "5m_final_pass": sum(bool(x.get("trigger_5m_pass")) for x in rows),
+        }
+    return summary
+
+
 async def refresh_candidate_triggers(session, sem, candidates):
     """Match Finder: check 15m first; fetch and evaluate 5m only after 15m passes."""
     async def one(candidate):
@@ -12630,18 +12721,37 @@ async def refresh_candidate_triggers(session, sem, candidates):
             try:
                 frame15 = await candles(session, symbol, "15m", 100)
                 now = pd.Timestamp.now(tz="UTC")
-                t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
+                diag15 = trigger_15m_filter_status(frame15, side, now)
+                t15 = trigger_15m(frame15, side, now=now, rsi_cross_time=candidate.get("rsi_cross"))
                 t5 = None
+                diag5 = {"data_ok": False, "histogram_pass": False, "ema9_21_pass": False}
+                five_evaluated = bool(t15)
                 if t15:
                     frame5 = await candles(session, symbol, "5m", 100)
-                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
-                    t5 = trigger_5m(frame5, side)
-                candidate.update({"trigger_15m": t15, "trigger_5m": t5,
-                                  "trigger_15m_pass": bool(t15), "trigger_5m_pass": bool(t5)})
+                    now5 = pd.Timestamp.now(tz="UTC")
+                    diag5 = trigger_5m_filter_status(frame5, side, now5)
+                    t5 = trigger_5m(frame5, side, now=now5)
+                candidate.update({
+                    "trigger_15m": t15, "trigger_5m": t5,
+                    "trigger_15m_pass": bool(t15), "trigger_5m_pass": bool(t5),
+                    "trigger_15m_data_ok": diag15["data_ok"],
+                    "trigger_15m_histogram_pass": diag15["histogram_pass"],
+                    "trigger_15m_ema20_pass": diag15["ema20_pass"],
+                    "trigger_5m_evaluated": five_evaluated,
+                    "trigger_5m_data_ok": diag5["data_ok"],
+                    "trigger_5m_histogram_pass": diag5["histogram_pass"],
+                    "trigger_5m_ema9_21_pass": diag5["ema9_21_pass"],
+                })
             except Exception as exc:
                 logging.warning("Top-10 trigger status %s: %s", symbol, exc)
-                candidate.update({"trigger_15m": None, "trigger_5m": None,
-                                  "trigger_15m_pass": False, "trigger_5m_pass": False})
+                candidate.update({
+                    "trigger_15m": None, "trigger_5m": None,
+                    "trigger_15m_pass": False, "trigger_5m_pass": False,
+                    "trigger_15m_data_ok": False, "trigger_15m_histogram_pass": False,
+                    "trigger_15m_ema20_pass": False, "trigger_5m_evaluated": False,
+                    "trigger_5m_data_ok": False, "trigger_5m_histogram_pass": False,
+                    "trigger_5m_ema9_21_pass": False,
+                })
         return candidate
     return await asyncio.gather(*(one(c) for c in candidates))
 
@@ -14208,6 +14318,7 @@ async def refresh_signal_basket_triggers(session, sem, candidates, reserve_candi
     # The basket contains the original candidate dictionaries, so trigger status
     # updates are reflected in both source groups without copying or losing metadata.
     await refresh_candidate_triggers(session, sem, basket)
+    save_candidates._trigger_filter_diagnostics = summarize_trigger_filter_diagnostics(basket)
     return candidates, reserve_candidates
 
 
