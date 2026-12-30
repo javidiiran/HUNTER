@@ -4,6 +4,32 @@ import pandas as pd
 from scanner import crossed_up, crossed_down, rank_candidates
 
 
+class Trigger15mHistoryTests(unittest.TestCase):
+    def test_15m_trigger_does_not_require_40_raw_candles(self):
+        from unittest.mock import patch
+        from scanner import trigger_15m
+
+        index = pd.date_range("2026-01-01T00:00:00Z", periods=39, freq="15min")
+        raw = pd.DataFrame({
+            "open": [10.0] * 39, "high": [12.0] * 39,
+            "low": [9.0] * 39, "close": [11.0] * 39,
+            "volume": [1.0] * 39,
+        }, index=index)
+        calculated = pd.DataFrame({
+            "close": [11.0] * 39,
+            "ema20": [10.0] * 39,
+            "macd_hist": [3.0] * 36 + [1.0, 2.0, 3.0],
+        }, index=index)
+
+        with patch("scanner.indicators", return_value=calculated):
+            result = trigger_15m(
+                raw, "BUY", now=pd.Timestamp("2026-01-02T00:00:00Z"),
+                rsi_cross_time="2026-01-01T00:00:00+00:00",
+            )
+
+        self.assertEqual(result, index[-1].isoformat())
+
+
 class ListenerStateMergeTests(unittest.TestCase):
     def test_archive_clear_preserves_latest_scanner_state_and_dedup_keys(self):
         from telegram_listener import merge_cleared_state
