@@ -2171,14 +2171,12 @@ async def check_entry(session, sem, candidate, market_prices=None):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
-            frame1, frame15, frame5 = await asyncio.gather(
+            frame1, frame15 = await asyncio.gather(
                 candles(session, symbol, "1h", LOOKBACK + 35),
                 candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
             )
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -2224,6 +2222,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
             t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
             if not t15:
                 return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
             t5 = trigger_5m(frame5, side)
             if not t5:
                 return None
@@ -12493,10 +12493,10 @@ def trigger_10m(frame, side):
 
 def trigger_5m(frame, side, now=None):
     """Match Finder: directional slope of the last two CLOSED histogram tips and EMA9/EMA21 ordering only."""
-    if frame is None or len(frame) < 30 or side not in ("BUY", "SELL"):
+    if frame is None or side not in ("BUY", "SELL"):
         return None
     frame = closed_candles(frame, 5 * 60, now)
-    if frame is None or len(frame) < 30:
+    if frame is None:
         return None
     d = indicators(frame).dropna(subset=["ema9", "ema21", "macd_hist"])
     if len(d) < 2:
