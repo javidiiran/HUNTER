@@ -12543,6 +12543,21 @@ async def refresh_candidate_triggers(session, sem, candidates):
     return await asyncio.gather(*(one(c) for c in candidates))
 
 
+def build_signal_basket(candidates, reserve_candidates):
+    """Return only the current Top-10 plus eligible reserve setups, without duplicates."""
+    basket = []
+    seen = set()
+    for item in list(candidates or []) + list(reserve_candidates or []):
+        if not isinstance(item, dict) or not candidate_report_eligible(item):
+            continue
+        symbol = item.get("symbol")
+        if not isinstance(symbol, str) or not symbol.startswith("PF_") or symbol in seen:
+            continue
+        seen.add(symbol)
+        basket.append(item)
+    return basket
+
+
 def trigger_mark(value):
     return "✓" if value else "✗"
 
@@ -12966,14 +12981,19 @@ def save_state(state):
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2))
 
 
-def save_candidates(candidates, btc_context=None):
+def save_candidates(candidates, btc_context=None, reserve_candidates=None):
     # Last persistence boundary: never write a row whose current RSI ordering
     # contradicts its BUY/SELL direction (including old in-memory rows).
     valid = [
         item for item in candidates
         if isinstance(item, dict) and candidate_report_eligible(item)
     ]
+    reserve = [
+        item for item in (reserve_candidates or [])
+        if isinstance(item, dict) and candidate_report_eligible(item)
+    ]
     snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
+                "reserve_count": len(reserve), "reserve_candidates": reserve,
                 "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
                 "btc_context": btc_context or {}}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
@@ -12993,6 +13013,11 @@ def load_candidates():
             if isinstance(item, dict) and candidate_report_eligible(item)
         ]
         snapshot["count"] = len(snapshot["candidates"])
+        snapshot["reserve_candidates"] = [
+            item for item in snapshot.get("reserve_candidates", [])
+            if isinstance(item, dict) and candidate_report_eligible(item)
+        ]
+        snapshot["reserve_count"] = len(snapshot["reserve_candidates"])
         return snapshot
     except (OSError, ValueError):
         return {"candidates": []}
@@ -13091,7 +13116,7 @@ async def publish_repo_json(session, path, value, message):
     return None
 
 
-def report_menu_keyboard(symbols=None):
+def report_menu_keyboard(symbols=None, market_window=None):
     """NEXUS-style inline controls: each asset opens its saved details and chart on demand."""
     symbols = list(dict.fromkeys(str(s) for s in (symbols or []) if str(s).startswith("PF_")))
     rows = []
@@ -13105,6 +13130,7 @@ def report_menu_keyboard(symbols=None):
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
     ])
+    rows.append([{"text": "🧺 ارزهای سبد (برتر + رزرو)", "callback_data": "report|basket"}])
     rows.append([{"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}])
     rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
     return {"inline_keyboard": rows}
@@ -13140,6 +13166,42 @@ def format_filter_report(snapshot):
 def technical_rating_dot(value):
     """Match NEXUS SMC: green bullish, red bearish, yellow neutral, white unavailable."""
     return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}.get(value, "⚪")
+
+
+def format_basket_report(snapshot):
+    """Display the exact signal basket: current Top-10 and displaced reserve setups."""
+    main = [
+        item for item in snapshot.get("candidates", [])
+        if isinstance(item, dict) and candidate_report_eligible(item)
+    ][:TOP_N]
+    reserve = [
+        item for item in snapshot.get("reserve_candidates", [])
+        if isinstance(item, dict) and candidate_report_eligible(item)
+        and item.get("symbol") not in {x.get("symbol") for x in main}
+    ][:TOP_N]
+    lines = [
+        f"🧺 ارزهای سبد | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
+        f"ده ارز برتر: {len(main)} | ارزهای رزرو: {len(reserve)} | مجموع سبد سیگنال‌یابی: {len(main) + len(reserve)}",
+        "فقط همین دو گروه برای تریگرهای ۱۵ و ۵ دقیقه و بررسی ورود استفاده می‌شوند.",
+        "",
+        "🏆 ده ارز برتر",
+    ]
+    for n, item in enumerate(main, 1):
+        side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        lines.append(
+            f"{n}. {side} {item.get('symbol')} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
+        )
+    lines.extend(["", "🛟 ارزهای رزرو"])
+    for n, item in enumerate(reserve, 1):
+        side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        lines.append(
+            f"{n}. {side} {item.get('symbol')} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
+        )
+    if not main and not reserve:
+        lines.append("سبد در آخرین چرخه خالی است؛ هیچ ارزی برای تریگرگیری انتخاب نشده است.")
+    return "\\n".join(lines)
 
 
 def format_candidate_report(snapshot, now=None):
@@ -13614,7 +13676,7 @@ async def handle_asset_callback(session, state, symbol):
         return
     snapshot = load_candidates()
     candidates = snapshot.get("candidates", [])
-    candidate = next((item for item in candidates
+    candidate = next((item for item in candidates + snapshot.get("reserve_candidates", [])
                       if item.get("symbol") == symbol and candidate_report_eligible(item)), None)
     if candidate is not None:
         await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
@@ -13634,7 +13696,12 @@ async def handle_asset_callback(session, state, symbol):
 
 
 async def handle_report_callback(session, state, action):
-    if action == "top10":
+    if action == "basket":
+        snap = load_candidates()
+        basket = build_signal_basket(snap.get("candidates", []), snap.get("reserve_candidates", []))
+        symbols = [x.get("symbol") for x in basket]
+        await telegram(session, format_basket_report(snap), report_menu_keyboard(symbols))
+    elif action == "top10":
         snap = load_candidates()
         symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
         await telegram(session, format_candidate_report(snap), report_menu_keyboard(symbols))
@@ -14081,8 +14148,9 @@ async def main():
                 state, ranked_all, candidates
             )
             candidates = await refresh_candidate_triggers(session, sem, candidates)
+            reserve_candidates = await refresh_candidate_triggers(session, sem, reserve_candidates)
             save_candidates._diagnostics = filter_summary
-            save_candidates(candidates, btc_hourly)
+            save_candidates(candidates, btc_hourly, reserve_candidates)
             snapshot = load_candidates()
             snapshot_signature = "|".join(
                 f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
@@ -14100,12 +14168,7 @@ async def main():
                 except Exception as exc:
                     logging.warning("Top-10 snapshot publish failed: %s", exc)
             # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
-            signal_pool = list(candidates)
-            signal_symbols = {item.get("symbol") for item in signal_pool}
-            signal_pool.extend(
-                item for item in reserve_candidates
-                if item.get("symbol") not in signal_symbols
-            )
+            signal_pool = build_signal_basket(candidates, reserve_candidates)
             entries = await asyncio.gather(
                 *(check_entry(session, sem, c, market_prices) for c in signal_pool)
             )
