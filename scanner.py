@@ -14202,6 +14202,15 @@ def tehran_now():
     return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
 
 
+async def refresh_signal_basket_triggers(session, sem, candidates, reserve_candidates):
+    """Refresh 15m/5m trigger state for every eligible Top-10 and reserve member once per cycle."""
+    basket = build_signal_basket(candidates, reserve_candidates)
+    # The basket contains the original candidate dictionaries, so trigger status
+    # updates are reflected in both source groups without copying or losing metadata.
+    await refresh_candidate_triggers(session, sem, basket)
+    return candidates, reserve_candidates
+
+
 async def main():
     connector = aiohttp.TCPConnector(limit=WORKERS)
     runtime = max(60, int(os.getenv("SCAN_RUNTIME_SECONDS", "210")))
@@ -14249,8 +14258,9 @@ async def main():
             reserve_candidates = update_top10_reserve(
                 state, ranked_all, candidates
             )
-            candidates = await refresh_candidate_triggers(session, sem, candidates)
-            reserve_candidates = await refresh_candidate_triggers(session, sem, reserve_candidates)
+            candidates, reserve_candidates = await refresh_signal_basket_triggers(
+                session, sem, candidates, reserve_candidates
+            )
             save_candidates._diagnostics = filter_summary
             save_candidates(candidates, btc_hourly, reserve_candidates=reserve_candidates)
             snapshot = load_candidates()
