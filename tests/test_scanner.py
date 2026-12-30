@@ -2263,7 +2263,7 @@ class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
         with patch("scanner.indicators", return_value=calculated):
             self.assertEqual(trigger_5m(raw, "BUY"), calculated.index[-1].isoformat())
 
-    def test_sell_and_opposite_conditions_follow_direction(self):
+    def test_sell_and_opposite_histogram_direction_follow_side_but_ema_is_not_required(self):
         from unittest.mock import patch
         from scanner import trigger_5m
         raw, sell = self._frame([-0.1] * 28 + [-0.2, -0.3], ema9=99.0, ema21=100.0)
@@ -2274,7 +2274,7 @@ class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
             self.assertIsNone(trigger_5m(raw2, "BUY"))
         raw3, bad_ema = self._frame([0.1] * 28 + [0.2, 0.3], ema9=99.0, ema21=100.0)
         with patch("scanner.indicators", return_value=bad_ema):
-            self.assertIsNone(trigger_5m(raw3, "BUY"))
+            self.assertIsNotNone(trigger_5m(raw3, "BUY"))
 
 
 class FinderAlignedTriggerSchedulingTests(unittest.IsolatedAsyncioTestCase):
