@@ -2464,3 +2464,38 @@ class SequentialTriggerFilterDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("EMA9/EMA21", report)
 
 
+
+
+class TopTenLifecycleWindowTests(unittest.TestCase):
+    def test_initial_window_uses_first_top10_time_not_original_cross_time(self):
+        from scanner import candidate_signal_window_active
+        candidate = {
+            "setup_time": "2026-12-30T08:00:00Z",
+            "last_top10_at": "2026-12-30T10:00:00Z",
+            "lifecycle_phase": "initial",
+        }
+        self.assertTrue(candidate_signal_window_active(candidate, "2026-12-30T12:59:00Z"))
+        self.assertFalse(candidate_signal_window_active(candidate, "2026-12-30T13:00:00Z"))
+
+    def test_stage_two_gets_a_fresh_three_hour_window_without_resetting_first_entry(self):
+        from scanner import candidate_signal_window_active
+        candidate = {
+            "last_top10_at": "2026-12-30T09:00:00Z",
+            "reentry_at": "2026-12-30T14:00:00Z",
+            "lifecycle_phase": "stage2",
+        }
+        self.assertTrue(candidate_signal_window_active(candidate, "2026-12-30T16:59:00Z"))
+        self.assertFalse(candidate_signal_window_active(candidate, "2026-12-30T17:00:00Z"))
+        self.assertEqual(candidate["last_top10_at"], "2026-12-30T09:00:00Z")
+
+    def test_dormant_stage_two_watcher_is_not_sent_to_trigger_or_signal_basket(self):
+        from scanner import build_signal_basket
+        candidate = {
+            "symbol": "PF_WAIT", "side": "BUY", "setup_time": "2026-12-30T08:00:00Z",
+            "rsi_cross_rsi": 40.0, "logreg_slope_pct": 1.0,
+            "zone_low": 9.0, "zone_high": 11.0,
+            "macd_setup_hist_slope": 0.1,
+            "lifecycle_phase": "stage2_waiting", "signal_window_active": False,
+        }
+        self.assertEqual(build_signal_basket([candidate], []), [])
+
