@@ -2337,3 +2337,50 @@ class MacdHistogramTurningPointTriggerTests(unittest.TestCase):
         result = self._run_trigger("BUY", [0.4, 0.1, 0.5, 0.2], 99.0)
         self.assertIsNone(result)
 
+class SignalBasketTests(unittest.TestCase):
+    def test_signal_basket_contains_top10_and_reserve_once(self):
+        from unittest.mock import patch
+        from scanner import build_signal_basket
+
+        main = [
+            {"symbol": "PF_MAIN", "eligible": True},
+            {"symbol": "PF_SHARED", "eligible": True},
+        ]
+        reserve = [
+            {"symbol": "PF_SHARED", "eligible": True},
+            {"symbol": "PF_RESERVE", "eligible": True},
+            {"symbol": "BAD_SYMBOL", "eligible": True},
+            {"symbol": "PF_REJECTED", "eligible": False},
+        ]
+        with patch("scanner.candidate_report_eligible", side_effect=lambda item: item.get("eligible", True)):
+            basket = build_signal_basket(main, reserve)
+
+        self.assertEqual(
+            [item["symbol"] for item in basket],
+            ["PF_MAIN", "PF_SHARED", "PF_RESERVE"],
+        )
+
+    def test_basket_report_displays_both_groups_and_trigger_status(self):
+        from unittest.mock import patch
+        from scanner import format_basket_report
+
+        snapshot = {
+            "updated_at_tehran": "2026-12-30 12:00:00",
+            "candidates": [{
+                "symbol": "PF_MAIN", "side": "BUY",
+                "trigger_15m_pass": True, "trigger_5m_pass": False,
+            }],
+            "reserve_candidates": [{
+                "symbol": "PF_RESERVE", "side": "SELL",
+                "trigger_15m_pass": False, "trigger_5m_pass": False,
+            }],
+        }
+        with patch("scanner.candidate_report_eligible", return_value=True):
+            report = format_basket_report(snapshot)
+
+        self.assertIn("ده ارز برتر", report)
+        self.assertIn("ارزهای رزرو", report)
+        self.assertIn("PF_MAIN", report)
+        self.assertIn("PF_RESERVE", report)
+        self.assertIn("15m ✓", report)
+        self.assertIn("5m ✗", report)
