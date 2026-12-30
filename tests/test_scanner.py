@@ -2464,3 +2464,47 @@ class EveryCycleSignalBasketTriggerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(top[0]["trigger_15m_pass"])
         self.assertTrue(reserve[0]["trigger_15m_pass"])
         self.assertTrue(reserve[1]["trigger_15m_pass"])
+
+
+class SequentialTriggerFilterDiagnosticsTests(unittest.TestCase):
+    def test_trigger_filter_counts_are_sequential_and_directional(self):
+        from scanner import summarize_trigger_filter_diagnostics
+        rows = [
+            {"side": "BUY", "trigger_15m_data_ok": True, "trigger_15m_histogram_pass": True,
+             "trigger_15m_ema20_pass": True, "trigger_15m_pass": True, "trigger_5m_evaluated": True,
+             "trigger_5m_data_ok": True, "trigger_5m_histogram_pass": True,
+             "trigger_5m_ema9_21_pass": True, "trigger_5m_pass": True},
+            {"side": "BUY", "trigger_15m_data_ok": True, "trigger_15m_histogram_pass": True,
+             "trigger_15m_ema20_pass": False, "trigger_15m_pass": False, "trigger_5m_evaluated": False},
+            {"side": "BUY", "trigger_15m_data_ok": False, "trigger_15m_histogram_pass": False,
+             "trigger_15m_ema20_pass": False, "trigger_15m_pass": False, "trigger_5m_evaluated": False},
+            {"side": "SELL", "trigger_15m_data_ok": True, "trigger_15m_histogram_pass": True,
+             "trigger_15m_ema20_pass": True, "trigger_15m_pass": True, "trigger_5m_evaluated": True,
+             "trigger_5m_data_ok": True, "trigger_5m_histogram_pass": False,
+             "trigger_5m_ema9_21_pass": False, "trigger_5m_pass": False},
+        ]
+        result = summarize_trigger_filter_diagnostics(rows)
+        self.assertEqual(result["BUY"]["basket_input"], 3)
+        self.assertEqual(result["BUY"]["15m_data_pass"], 2)
+        self.assertEqual(result["BUY"]["15m_histogram_pass"], 2)
+        self.assertEqual(result["BUY"]["15m_ema20_fail"], 1)
+        self.assertEqual(result["BUY"]["5m_not_reached"], 2)
+        self.assertEqual(result["BUY"]["5m_final_pass"], 1)
+        self.assertEqual(result["SELL"]["5m_input"], 1)
+        self.assertEqual(result["SELL"]["5m_histogram_fail"], 1)
+
+    def test_filter_report_includes_15m_and_5m_stage_counts(self):
+        from scanner import format_filter_report
+        report = format_filter_report({
+            "filter_diagnostics": {},
+            "trigger_filter_diagnostics": {
+                "BUY": {"basket_input": 4, "15m_data_pass": 3, "15m_histogram_pass": 2,
+                        "15m_ema20_pass": 1, "5m_input": 1, "5m_data_pass": 1,
+                        "5m_histogram_pass": 1, "5m_ema9_21_pass": 1, "5m_final_pass": 1},
+                "SELL": {},
+            },
+        })
+        self.assertIn("آمار ترتیبی تریگرها", report)
+        self.assertIn("۱۵m | عبور هیستوگرام MACD", report)
+        self.assertIn("۵m | عبور EMA9/EMA21", report)
+
