@@ -12496,7 +12496,7 @@ def trigger_5m(frame, side, now=None):
     if frame is None or side not in ("BUY", "SELL"):
         return None
     frame = closed_candles(frame, 5 * 60, now)
-    if frame is None:
+    if frame is None or len(frame) < 30:
         return None
     d = indicators(frame).dropna(subset=["ema9", "ema21", "macd_hist"])
     if len(d) < 2:
