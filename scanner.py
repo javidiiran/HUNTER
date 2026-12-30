@@ -12767,19 +12767,20 @@ def trigger_5m(frame, side, now=None):
 
 
 async def refresh_candidate_triggers(session, sem, candidates):
-    """Attach current closed-candle 15m and 5m trigger states to top-10 rows."""
+    """Match Finder: check 15m first; fetch and evaluate 5m only after 15m passes."""
     async def one(candidate):
         symbol, side = candidate["symbol"], candidate["side"]
         async with sem:
             try:
-                frame15, frame5 = await asyncio.gather(
-                    candles(session, symbol, "15m", 100),
-                    candles(session, symbol, "5m", 100),
-                )
+                frame15 = await candles(session, symbol, "15m", 100)
                 now = pd.Timestamp.now(tz="UTC")
                 frame15 = closed_candles(frame15, 15 * 60, now)
-                frame5 = closed_candles(frame5, 5 * 60, now)
-                t15, t5 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross")), trigger_5m(frame5, side)
+                t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
+                t5 = None
+                if t15:
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+                    t5 = trigger_5m(frame5, side)
                 candidate.update({"trigger_15m": t15, "trigger_5m": t5,
                                   "trigger_15m_pass": bool(t15), "trigger_5m_pass": bool(t5)})
             except Exception as exc:
@@ -14058,15 +14059,13 @@ async def check_entry(session, sem, candidate, market_prices=None):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
-            frame1, frame15, frame5 = await asyncio.gather(
+            frame1, frame15 = await asyncio.gather(
                 candles(session, symbol, "1h", LOOKBACK + 35),
                 candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
             )
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
             frame15 = closed_candles(frame15, 15 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -14112,6 +14111,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
             t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
             if not t15:
                 return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
             t5 = trigger_5m(frame5, side)
             if not t5:
                 return None
