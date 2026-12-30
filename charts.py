@@ -39,9 +39,9 @@ def rsi_pair(rows):
     return r,sma(r,9)
 
 def rsi_logreg_pair(rows):
-    """NEXUS SMC LogReg overlay: RSI(14) with an SMA(14) signal line."""
+    """LogReg overlay: RSI(14) with the engine-matched SMA(9) signal line."""
     rsi, _ = rsi_pair(rows)
-    return rsi, sma(rsi, 14)
+    return rsi, sma(rsi, 9)
 
 def smma(v,p):
     if not v:return []
@@ -98,8 +98,7 @@ def log_channel(rows, length=300, width=1.5):
     upper = [exp(value + width * residual_std) for value in fitted]
     middle = [exp(value) for value in fitted]
     lower = [exp(value - width * residual_std) for value in fitted]
-    rsi, _ = rsi_pair(sample)
-    rsi_signal = sma(rsi, 14)
+    rsi, rsi_signal = rsi_pair(sample)
     oscillator = [
         lo + (hi - lo) * (value - 30.0) / 40.0
         for lo, hi, value in zip(lower, upper, rsi)
@@ -216,7 +215,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
 
     # RSI(14) and Signal SMA9 are always visible on the main price chart.
     if len(oscillator) > 1 and len(signal) == len(oscillator):
-        # log_channel maps RSI and its SMA14 into the LogReg price channel.
+        # log_channel maps RSI and its engine-matched SMA9 signal into the LogReg price channel.
         osc_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(oscillator)]
         sig_points=[(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(signal)]
         d.line(osc_points,fill=(178,90,255),width=5)
