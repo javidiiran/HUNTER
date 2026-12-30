@@ -838,8 +838,13 @@ def histogram_pivot_confirmation(histogram, side):
 
 
 def trigger_15m(frame, side, now=None, rsi_cross_time=None):
-    """15m trigger: 40 bars, prior 1h RSI cross, four-bar confirmed histogram pivot, and EMA20 price alignment."""
-    if frame is None or len(frame) < 40 or side not in ("BUY", "SELL") or not rsi_cross_time:
+    """15m trigger: prior 1h RSI cross, four-bar directional histogram pivot, and EMA20 price alignment.
+
+    No fixed raw-candle minimum is imposed. Callers fetch 100 candles for
+    indicator warm-up; the trigger itself evaluates the latest four valid,
+    closed MACD-histogram bars in the same direction as the 1h setup.
+    """
+    if frame is None or len(frame) < 4 or side not in ("BUY", "SELL") or not rsi_cross_time:
         return None
     frame = closed_candles(frame, 15 * 60, now)
     if frame is None or len(frame) < 4:
