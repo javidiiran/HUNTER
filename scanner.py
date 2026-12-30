@@ -1101,29 +1101,76 @@ def rsi_position_description(item):
 
 
 def update_top10_reserve(state, ranked_all, current_top10, now=None):
-    """Keep displaced former Top-10 setups for at most 3h from their first Top-10 entry."""
+    """Preserve displaced setups and their original three-hour / stage-two clocks."""
     now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
     if now_value.tzinfo is None:
         now_value = now_value.tz_localize("UTC")
     now_value = now_value.tz_convert("UTC")
     now_text = now_value.isoformat()
-    reserve_deadline = pd.Timedelta(hours=3)
 
     def same_setup(left, right):
         return (
-            left.get("symbol") == right.get("symbol")
+            isinstance(left, dict) and isinstance(right, dict)
+            and left.get("symbol") == right.get("symbol")
             and left.get("side") == right.get("side")
             and left.get("setup_time") == right.get("setup_time")
         )
 
     def timestamp(value):
         try:
+            if value is None:
+                return None
             parsed = pd.Timestamp(value)
+            if pd.isna(parsed):
+                return None
             if parsed.tzinfo is None:
                 parsed = parsed.tz_localize("UTC")
             return parsed.tz_convert("UTC")
         except (TypeError, ValueError, OverflowError):
             return None
+
+    def first_valid_timestamp(*values):
+        for value in values:
+            parsed = timestamp(value)
+            if parsed is not None:
+                return parsed
+        return None
+
+    def attach_lifecycle(item, previous=None):
+        previous = previous if isinstance(previous, dict) else {}
+        first_top10 = first_valid_timestamp(
+            previous.get("last_top10_at"), item.get("last_top10_at")
+        )
+        if first_top10 is None:
+            first_top10 = now_value
+        reentry_at = first_valid_timestamp(
+            previous.get("reentry_at"), item.get("reentry_at")
+        )
+        if reentry_at is not None and (now_value - reentry_at).total_seconds() >= 3 * 3600:
+            reentry_at = None
+        initial_active = (now_value - first_top10).total_seconds() < 3 * 3600
+        stage2_active = (
+            not initial_active and reentry_at is not None
+            and (now_value - reentry_at).total_seconds() < 3 * 3600
+        )
+        phase = "initial" if initial_active else "stage2" if stage2_active else "stage2_waiting"
+        item.update({
+            "last_top10_at": first_top10.isoformat(),
+            "reentry_at": reentry_at.isoformat() if reentry_at is not None else None,
+            "stage2_last_in_zone": previous.get(
+                "stage2_last_in_zone", item.get("stage2_last_in_zone", item.get("in_zone"))
+            ),
+            "stage2_return_seen": bool(previous.get(
+                "stage2_return_seen", item.get("stage2_return_seen", False)
+            )),
+            "lifecycle_phase": phase,
+            "signal_window_active": initial_active or stage2_active,
+            "signal_window_start_at": (
+                reentry_at.isoformat() if stage2_active
+                else first_top10.isoformat() if initial_active else None
+            ),
+        })
+        return item
 
     ranked_by_symbol = {
         item.get("symbol"): item for item in ranked_all
@@ -1141,41 +1188,55 @@ def update_top10_reserve(state, ranked_all, current_top10, now=None):
     }
 
     reserve_by_symbol = {}
+    active_setups = state.get("active_setups", {})
     for previous in list(previous_main) + list(previous_reserve):
+        if not isinstance(previous, dict):
+            continue
         symbol = previous.get("symbol")
+        if not symbol or symbol in current_by_symbol:
+            continue
         latest = ranked_by_symbol.get(symbol)
-        if not symbol or symbol in current_by_symbol or not latest:
+        if latest is None:
+            active = active_setups.get(symbol) if isinstance(active_setups, dict) else None
+            if (
+                isinstance(active, dict) and active.get("eligible")
+                and same_setup(previous, active)
+            ):
+                latest = {**previous, **active, "symbol": symbol}
+        if not latest or not same_setup(previous, latest):
             continue
-        if not same_setup(previous, latest):
-            continue
-        first_top10 = timestamp(previous.get("last_top10_at"))
+        first_top10 = first_valid_timestamp(
+            previous.get("last_top10_at"), latest.get("last_top10_at")
+        )
         if first_top10 is None:
             continue
-        age = now_value - first_top10
-        if age < pd.Timedelta(0) or age >= reserve_deadline:
-            continue
-        reserve_by_symbol[symbol] = {
-            **latest,
-            "last_top10_at": first_top10.isoformat(),
-            "displaced_at": previous.get("displaced_at") or now_text,
-            "reserve_expires_at": (first_top10 + reserve_deadline).isoformat(),
-        }
+        reserve_item = attach_lifecycle(
+            {**latest, "displaced_at": previous.get("displaced_at") or now_text},
+            previous,
+        )
+        reserve_by_symbol[symbol] = reserve_item
 
     next_members = []
     for item in current_top10:
         symbol = item.get("symbol")
         previous = previous_by_symbol.get(symbol, {})
-        first_top10 = timestamp(previous.get("last_top10_at")) if same_setup(previous, item) else None
-        if first_top10 is None:
-            first_top10 = now_value
+        if not same_setup(previous, item):
+            previous = {}
+        attach_lifecycle(item, previous)
         next_members.append({
             "symbol": symbol,
             "side": item.get("side"),
             "setup_time": item.get("setup_time"),
-            "last_top10_at": first_top10.isoformat(),
+            "last_top10_at": item.get("last_top10_at"),
+            "reentry_at": item.get("reentry_at"),
+            "stage2_last_in_zone": item.get("stage2_last_in_zone"),
+            "stage2_return_seen": item.get("stage2_return_seen", False),
         })
 
-    reserve = sorted(reserve_by_symbol.values(), key=lambda item: item.get("last_top10_at") or "")
+    reserve = sorted(
+        reserve_by_symbol.values(),
+        key=lambda item: item.get("last_top10_at") or "",
+    )
     state["top10_members"] = next_members
     state["top10_reserve"] = reserve
     return reserve
