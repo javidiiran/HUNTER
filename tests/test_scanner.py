@@ -2436,9 +2436,9 @@ class EveryCycleSignalBasketTriggerTests(unittest.IsolatedAsyncioTestCase):
                 item["trigger_15m_pass"] = True
                 item["trigger_5m_pass"] = False
 
-        with patch("scanner.candidate_report_eligible", side_effect=lambda item: item.get("eligible", True)), \\
-             patch("scanner.refresh_candidate_triggers", new=AsyncMock(side_effect=record_refresh)):
-            result = await refresh_signal_basket_triggers(object(), object(), top, reserve)
+        with patch("scanner.candidate_report_eligible", side_effect=lambda item: item.get("eligible", True)):
+            with patch("scanner.refresh_candidate_triggers", new=AsyncMock(side_effect=record_refresh)):
+                result = await refresh_signal_basket_triggers(object(), object(), top, reserve)
 
         self.assertIs(result[0], top)
         self.assertIs(result[1], reserve)
