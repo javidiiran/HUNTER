@@ -504,11 +504,9 @@ def summarize_filter_diagnostics(per_symbol):
 
 def find_opposite_rsi_transition(d, side, after=None):
     """Find any closed-candle RSI/Signal cross against an existing setup after its original cross."""
-    if d is None or len(d) < 2 or side not in ("BUY", "SELL"):
-        return None
-    if not all(
-        column in d and np.isfinite(pd.to_numeric(d[column], errors="coerce")).all()
-        for column in ("rsi", "rsi_sig")
+    if (
+        d is None or len(d) < 2 or side not in ("BUY", "SELL")
+        or "rsi" not in d or "rsi_sig" not in d
     ):
         return None
     after_stamp = pd.to_datetime(after, utc=True, errors="coerce") if after else None
@@ -523,8 +521,13 @@ def find_opposite_rsi_transition(d, side, after=None):
                 candle_time = candle_time.tz_convert("UTC")
             if candle_time <= after_stamp:
                 continue
-        previous = float(d["rsi"].iloc[index - 1]) - float(d["rsi_sig"].iloc[index - 1])
-        current = float(d["rsi"].iloc[index]) - float(d["rsi_sig"].iloc[index])
+        try:
+            previous = float(d["rsi"].iloc[index - 1]) - float(d["rsi_sig"].iloc[index - 1])
+            current = float(d["rsi"].iloc[index]) - float(d["rsi_sig"].iloc[index])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not (np.isfinite(previous) and np.isfinite(current)):
+            continue
         crossed_against = (
             previous >= 0 and current < 0 if side == "BUY"
             else previous <= 0 and current > 0
