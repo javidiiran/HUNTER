@@ -502,6 +502,61 @@ def summarize_filter_diagnostics(per_symbol):
     return summary
 
 
+def find_opposite_rsi_transition(d, side, after=None):
+    """Find any closed-candle RSI/Signal cross against an existing setup after its original cross."""
+    if d is None or len(d) < 2 or side not in ("BUY", "SELL"):
+        return None
+    if not all(
+        column in d and np.isfinite(pd.to_numeric(d[column], errors="coerce")).all()
+        for column in ("rsi", "rsi_sig")
+    ):
+        return None
+    after_stamp = pd.to_datetime(after, utc=True, errors="coerce") if after else None
+    if after_stamp is not None and pd.isna(after_stamp):
+        after_stamp = None
+    for index in range(len(d) - 1, 0, -1):
+        if after_stamp is not None:
+            candle_time = pd.Timestamp(d.index[index])
+            if candle_time.tzinfo is None:
+                candle_time = candle_time.tz_localize("UTC")
+            else:
+                candle_time = candle_time.tz_convert("UTC")
+            if candle_time <= after_stamp:
+                continue
+        previous = float(d["rsi"].iloc[index - 1]) - float(d["rsi_sig"].iloc[index - 1])
+        current = float(d["rsi"].iloc[index]) - float(d["rsi_sig"].iloc[index])
+        crossed_against = (
+            previous >= 0 and current < 0 if side == "BUY"
+            else previous <= 0 and current > 0
+        )
+        if crossed_against:
+            return index
+    return None
+
+
+def invalidate_setup_on_reverse_rsi_cross(state, symbol, setup, hourly):
+    """Invalidate the exact saved setup and its Top-10/reserve membership on a true reverse RSI cross."""
+    if not isinstance(setup, dict) or setup.get("side") not in ("BUY", "SELL"):
+        return False
+    original_cross = setup.get("rsi_cross") or setup.get("setup_time")
+    reverse_index = find_opposite_rsi_transition(hourly, setup.get("side"), original_cross)
+    if reverse_index is None:
+        return False
+    setup_time = setup.get("setup_time") or original_cross
+    state.setdefault("active_setups", {}).pop(symbol, None)
+    for key in ("top10_members", "top10_reserve"):
+        state[key] = [
+            item for item in (state.get(key, []) or [])
+            if not (
+                isinstance(item, dict)
+                and item.get("symbol") == symbol
+                and item.get("side") == setup.get("side")
+                and (item.get("setup_time") or item.get("rsi_cross")) == setup_time
+            )
+        ]
+    return True
+
+
 def detect_hourly(frame, calculated=None):
     """Require both RSI/Signal positions in four closed candles and a direction-aligned latest close."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
@@ -14524,6 +14579,10 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             current_slope = float(d.lr_slope_pct.iloc[-1])
             # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
             prior = state.setdefault("active_setups", {}).get(symbol)
+            if isinstance(prior, dict) and invalidate_setup_on_reverse_rsi_cross(
+                state, symbol, prior, d
+            ):
+                prior = None
             previous_in_zone = prior.get("in_zone") if isinstance(prior, dict) else None
             if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
                 refreshed_zone = build_price_zone(closed, prior.get("side"), float(d.lr_mid.iloc[-1]))
