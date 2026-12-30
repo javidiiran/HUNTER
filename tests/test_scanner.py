@@ -2301,11 +2301,7 @@ class PersistedFifteenMinuteEventTests(unittest.IsolatedAsyncioTestCase):
         diag15 = {"data_ok": True, "histogram_pass": False, "trigger": None}
         diag5 = {"data_ok": True, "histogram_pass": True, "trigger": "5m-pass"}
 
-        with patch("scanner.candles", fetch), \\
-             patch("scanner.trigger_15m_filter_status", return_value=diag15), \\
-             patch("scanner.trigger_15m", side_effect=["15m-first-pass", None]), \\
-             patch("scanner.trigger_5m_filter_status", return_value=diag5), \\
-             patch("scanner.trigger_5m", return_value="5m-pass"):
+        with patch("scanner.candles", fetch), patch("scanner.trigger_15m_filter_status", return_value=diag15), patch("scanner.trigger_15m", side_effect=["15m-first-pass", None]), patch("scanner.trigger_5m_filter_status", return_value=diag5), patch("scanner.trigger_5m", return_value="5m-pass"):
             await refresh_candidate_triggers(object(), asyncio.Semaphore(1), [candidate1], state=state)
             first_confirmation = candidate1["trigger_15m_confirmed_at"]
             fetch.reset_mock()
