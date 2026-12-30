@@ -2278,22 +2278,30 @@ class FinderAlignedTriggerSchedulingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.args[2] for call in fetch.await_args_list], ["15m"])
         five.assert_not_called()
 
-class FiveMinuteNoFixedHistoryMinimumTests(unittest.TestCase):
-    def test_5m_trigger_has_no_fixed_30_candle_minimum(self):
+class FiveMinuteHistoryMinimumTests(unittest.TestCase):
+    def test_5m_trigger_requires_30_closed_candles(self):
         from unittest.mock import patch
         from scanner import trigger_5m
 
-        index = pd.date_range("2026-12-30T10:00:00Z", periods=2, freq="5min")
-        raw = pd.DataFrame({"close": [100.0, 101.0]}, index=index)
+        short_index = pd.date_range("2026-12-30T10:00:00Z", periods=29, freq="5min")
+        short = pd.DataFrame({"close": [100.0] * 29}, index=short_index)
+        with patch("scanner.indicators") as calculate:
+            self.assertIsNone(
+                trigger_5m(short, "BUY", now=pd.Timestamp("2026-12-30T12:31:00Z"))
+            )
+            calculate.assert_not_called()
+
+        index = pd.date_range("2026-12-30T10:00:00Z", periods=30, freq="5min")
+        raw = pd.DataFrame({"close": [100.0] * 30}, index=index)
         calculated = pd.DataFrame({
-            "ema9": [100.0, 101.0],
-            "ema21": [99.0, 100.0],
-            "macd_hist": [0.1, 0.2],
+            "ema9": [100.0] * 29 + [101.0],
+            "ema21": [99.0] * 30,
+            "macd_hist": [0.1] * 29 + [0.2],
         }, index=index)
 
         with patch("scanner.indicators", return_value=calculated):
             result = trigger_5m(
-                raw, "BUY", now=pd.Timestamp("2026-12-30T10:16:00Z")
+                raw, "BUY", now=pd.Timestamp("2026-12-30T12:31:00Z")
             )
 
         self.assertEqual(result, index[-1].isoformat())
