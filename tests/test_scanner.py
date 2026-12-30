@@ -2245,6 +2245,16 @@ class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
         result, index = self._run("BUY", [0.1, 0.2], open_last=True)
         self.assertEqual(result, index[-2].isoformat())
 
+    def test_missing_latest_histogram_tip_is_not_backfilled(self):
+        from unittest.mock import patch
+        from scanner import trigger_5m
+        index = pd.date_range("2026-01-01T00:00:00Z", periods=3, freq="5min")
+        frame = pd.DataFrame({"close": [100.0] * 3}, index=index)
+        histogram = pd.DataFrame({"macd_hist": [0.1, float("nan"), 0.4]}, index=index)
+        with patch("scanner.macd_histogram_only", return_value=histogram):
+            result = trigger_5m(frame, "BUY", now=index[-1] + pd.Timedelta(minutes=5))
+        self.assertIsNone(result)
+
 
 
 
