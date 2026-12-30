@@ -1946,6 +1946,49 @@ class TopTenReserveTests(unittest.TestCase):
         self.assertEqual(reserve[0]["last_top10_at"], "2026-12-28T09:00:00+00:00")
         self.assertEqual(reserve[0]["displaced_at"], "2026-12-28T10:00:00+00:00")
 
+    def test_nat_first_entry_uses_valid_snapshot_timestamp_and_preserves_stage_two_state(self):
+        from scanner import update_top10_reserve
+        previous = self._candidate("PF_OLD", 11)
+        previous.update({
+            "last_top10_at": pd.NaT,
+            "stage2_last_in_zone": False,
+            "stage2_return_seen": True,
+        })
+        latest = self._candidate("PF_OLD", 11)
+        latest.update({
+            "last_top10_at": "2026-12-30T09:00:00+00:00",
+            "stage2_last_in_zone": False,
+            "stage2_return_seen": True,
+        })
+        main = self._candidate("PF_MAIN", 1)
+        state = {"top10_members": [previous], "top10_reserve": []}
+        reserve = update_top10_reserve(
+            state, [main, latest], [main], now="2026-12-30T14:00:00Z"
+        )
+        self.assertEqual([x["symbol"] for x in reserve], ["PF_OLD"])
+        self.assertEqual(reserve[0]["last_top10_at"], "2026-12-30T09:00:00+00:00")
+        self.assertFalse(reserve[0]["stage2_last_in_zone"])
+        self.assertTrue(reserve[0]["stage2_return_seen"])
+        self.assertEqual(reserve[0]["lifecycle_phase"], "stage2_waiting")
+
+    def test_return_to_top10_after_initial_window_does_not_reset_first_entry(self):
+        from scanner import update_top10_reserve
+        old = self._candidate("PF_OLD", 11)
+        old.update({
+            "last_top10_at": "2026-12-30T09:00:00+00:00",
+            "stage2_last_in_zone": False,
+            "stage2_return_seen": False,
+        })
+        state = {"top10_members": [], "top10_reserve": [old]}
+        promoted = self._candidate("PF_OLD", 1)
+        reserve = update_top10_reserve(
+            state, [promoted], [promoted], now="2026-12-30T14:00:00Z"
+        )
+        self.assertEqual(reserve, [])
+        self.assertEqual(state["top10_members"][0]["last_top10_at"], "2026-12-30T09:00:00+00:00")
+        self.assertIsNone(state["top10_members"][0]["reentry_at"])
+        self.assertEqual(promoted["lifecycle_phase"], "stage2_waiting")
+
     def test_hard_invalidated_or_ineligible_setup_is_removed(self):
         from scanner import update_top10_reserve
         old = self._candidate("PF_OLD", 11)
