@@ -12640,7 +12640,7 @@ def trigger_5m_filter_status(frame, side, now=None):
     recent = macd_histogram_only(closed)
     if "macd_hist" not in recent:
         return status
-    recent = recent.dropna(subset=["macd_hist"]).iloc[-2:]
+    recent = recent.iloc[-2:]
     if len(recent) != 2:
         return status
     try:
