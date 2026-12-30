@@ -13015,7 +13015,11 @@ def update_top10_reserve(state, ranked_all, current_top10, now=None):
 
     def timestamp(value):
         try:
+            if value is None:
+                return None
             parsed = pd.Timestamp(value)
+            if pd.isna(parsed):
+                return None
             if parsed.tzinfo is None:
                 parsed = parsed.tz_localize("UTC")
             return parsed.tz_convert("UTC")
@@ -14095,8 +14099,12 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 setup["signal_window_active"] = False
             else:
                 first_top10 = membership.get("last_top10_at")
-                if not first_top10:
+                first_stamp = pd.to_datetime(first_top10, utc=True, errors="coerce")
+                if pd.isna(first_stamp):
                     first_top10 = pd.Timestamp.now(tz="UTC").isoformat()
+                    membership["last_top10_at"] = first_top10
+                else:
+                    first_top10 = first_stamp.isoformat()
                     membership["last_top10_at"] = first_top10
                 first_age = setup_timestamp_age_hours(first_top10)
                 in_zone = bool(setup.get("in_zone"))
@@ -14111,6 +14119,14 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                     })
                 else:
                     reentry_at = membership.get("reentry_at")
+                    if reentry_at:
+                        parsed_reentry = pd.to_datetime(reentry_at, utc=True, errors="coerce")
+                        if pd.isna(parsed_reentry):
+                            reentry_at = None
+                            membership["reentry_at"] = None
+                        else:
+                            reentry_at = parsed_reentry.isoformat()
+                            membership["reentry_at"] = reentry_at
                     if reentry_at and setup_timestamp_age_hours(reentry_at) < 3.0:
                         membership["stage2_last_in_zone"] = in_zone
                         setup.update({
