@@ -2308,6 +2308,10 @@ class MacdHistogramTurningPointTriggerTests(unittest.TestCase):
     def test_no_turning_point_is_rejected(self):
         self.assertIsNone(self._run_trigger("BUY", [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
 
+    def test_final_leg_must_follow_signal_direction(self):
+        self.assertIsNone(self._run_trigger("BUY", [0.8, 0.4, 0.1, 0.3, 0.6, 0.5]))
+        self.assertIsNone(self._run_trigger("SELL", [0.1, 0.4, 0.8, 0.6, 0.3, 0.4]))
+
 
 
 
