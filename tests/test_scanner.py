@@ -2443,7 +2443,7 @@ class EveryCycleSignalBasketTriggerTests(unittest.IsolatedAsyncioTestCase):
         ]
         refreshed = []
 
-        async def record_refresh(session, sem, basket):
+        async def record_refresh(session, sem, basket, state=None):
             refreshed.extend(item["symbol"] for item in basket)
             for item in basket:
                 item["trigger_15m_pass"] = True
