@@ -1397,26 +1397,16 @@ class NexusFormulaParityTests(unittest.TestCase):
         self.assertAlmostEqual(got.macd.iloc[-1], line[-1], places=10)
         self.assertAlmostEqual(got.macd_sig.iloc[-1], signal[-1], places=10)
 
-    def test_technical_rating_matches_nexus_recommend_all_mapping_and_thresholds(self):
-        from technical_ratings import (
-            classify_recommendation, tradingview_ticker_for_futures_symbol,
-            _parse_rows, TV_INTERVAL_COLUMNS, TV_COLUMNS,
-        )
-        # Match NEXUS SMC exactly: strip PF_/PI_/FI_/FF_ before TradingView lookup.
-        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_XBTUSD"), "KRAKEN:XBTUSD")
-        self.assertEqual(tradingview_ticker_for_futures_symbol("PF_ETHUSD"), "KRAKEN:ETHUSD")
-        self.assertEqual(tradingview_ticker_for_futures_symbol("PI_SOLUSD"), "KRAKEN:SOLUSD")
-        self.assertEqual(classify_recommendation(0.10001), "BULLISH")
-        self.assertEqual(classify_recommendation(-0.10001), "BEARISH")
-        self.assertEqual(classify_recommendation(0.1), "NEUTRAL")
-        self.assertEqual(classify_recommendation(-0.1), "NEUTRAL")
-        self.assertEqual(len(TV_COLUMNS), 6)
-        self.assertEqual(tuple(TV_INTERVAL_COLUMNS), ("5m", "15m", "30m", "1h", "4h", "1d"))
-        parsed = _parse_rows(
-            [{"s": "KRAKEN:ETHUSD", "d": [0.2, -0.2, 0.0, 0.3, -0.3, 0.15]}],
-            {"PF_ETHUSD": "KRAKEN:ETHUSD"},
-        )
-        self.assertEqual(parsed["PF_ETHUSD"][3], 0.3)
+    def test_local_technical_rating_has_six_timeframes_and_valid_states(self):
+        from technical_ratings import TIMEFRAMES, VALID, calculate_local_technical_rating
+        self.assertEqual(tuple(TIMEFRAMES), ("5m", "15m", "30m", "1h", "4h", "1d"))
+        frame = pd.DataFrame({
+            "close": [100.0 + i * 0.1 for i in range(260)],
+            "high": [100.5 + i * 0.1 for i in range(260)],
+            "low": [99.5 + i * 0.1 for i in range(260)],
+            "volume": [1000.0] * 260,
+        })
+        self.assertIn(calculate_local_technical_rating(frame), VALID)
 
     def test_technical_rating_is_report_only_and_not_part_of_all_filter_pass(self):
         from scanner import summarize_filter_diagnostics
@@ -2179,39 +2169,6 @@ class LogRegSideBoxTests(unittest.TestCase):
         self.assertIsNone(build_price_zone(frame, "BUY", lr_mid=9.0))
         self.assertIsNone(build_price_zone(frame, "SELL", lr_mid=12.0))
 
-
-
-class TechnicalRatingRetryTests(unittest.IsolatedAsyncioTestCase):
-    async def test_partial_batch_values_are_merged_with_individual_retry(self):
-        from unittest.mock import AsyncMock, patch
-        import technical_ratings
-
-        batch_rows = [{
-            "s": "KRAKEN:ETHUSD",
-            "d": [None, -0.3, None, 0.2, None, -0.5],
-        }]
-        retry_rows = [{
-            "s": "KRAKEN:ETHUSD",
-            "d": [0.4, None, 0.1, None, -0.2, 0.3],
-        }]
-        with patch.object(
-            technical_ratings, "_request",
-            new=AsyncMock(side_effect=[batch_rows, retry_rows]),
-        ):
-            result = await technical_ratings.fetch_technical_ratings(
-                object(), ["PF_ETHUSD"]
-            )
-
-        ratings = result["PF_ETHUSD"]["ratings"]
-        self.assertEqual(result["PF_ETHUSD"]["status"], "ok")
-        self.assertEqual(ratings, {
-            "5m": "BULLISH",
-            "15m": "BEARISH",
-            "30m": "NEUTRAL",
-            "1h": "BULLISH",
-            "4h": "BEARISH",
-            "1d": "BEARISH",
-        })
 
 
 class FinderAlignedFiveMinuteTriggerTests(unittest.TestCase):
