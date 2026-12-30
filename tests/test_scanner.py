@@ -360,6 +360,7 @@ class CrossTests(unittest.TestCase):
         callbacks = [button["callback_data"] for button in buttons]
         self.assertIn("asset|PF_TEST", callbacks)
         self.assertIn("report|top10", callbacks)
+        self.assertIn("report|basket", callbacks)
         self.assertEqual(buttons[0]["text"], "📈 ارز | TEST")
         self.assertIn("report|signals", callbacks)
         self.assertIn("report|clear", callbacks)
@@ -2005,25 +2006,54 @@ class TopTenReserveTests(unittest.TestCase):
         self.assertEqual(reserve, [])
         self.assertEqual([x["symbol"] for x in state["top10_members"]], ["PF_OLD"])
 
-    def test_reserve_is_capped_at_ten_and_newest_displacement_wins(self):
+    def test_reserve_keeps_all_displaced_members_within_three_hours(self):
         from scanner import update_top10_reserve
         previous = []
         ranked = [self._candidate("PF_MAIN", 1)]
         for i in range(12):
             symbol = f"PF_OLD{i:02d}"
+            first_entry = pd.Timestamp("2026-12-30T09:00:00Z") + pd.Timedelta(minutes=i)
             previous.append({
                 "symbol": symbol, "side": "BUY",
                 "setup_time": "2026-12-28T08:00:00+00:00",
-                "last_top10_at": f"2026-12-28T{str(i).zfill(2)}:00:00+00:00",
+                "last_top10_at": first_entry.isoformat(),
             })
             ranked.append(self._candidate(symbol, i + 11))
         state = {"top10_members": previous}
         reserve = update_top10_reserve(
-            state, ranked, [ranked[0]], now="2026-12-28T12:00:00Z"
+            state, ranked, [ranked[0]], now="2026-12-30T11:00:00Z"
         )
-        self.assertEqual(len(reserve), 10)
-        self.assertEqual(reserve[0]["symbol"], "PF_OLD11")
-        self.assertNotIn("PF_OLD00", [x["symbol"] for x in reserve])
+        self.assertEqual(len(reserve), 12)
+        self.assertEqual(
+            {x["symbol"] for x in reserve},
+            {f"PF_OLD{i:02d}" for i in range(12)},
+        )
+        self.assertTrue(all(x["reserve_expires_at"] for x in reserve))
+
+    def test_reserve_expires_exactly_three_hours_after_first_top10_entry(self):
+        from scanner import update_top10_reserve
+        old = self._candidate("PF_OLD", 11)
+        old["last_top10_at"] = "2026-12-30T09:00:00+00:00"
+        state = {"top10_members": [old]}
+        reserve = update_top10_reserve(
+            state, [old, self._candidate("PF_MAIN", 1)],
+            [self._candidate("PF_MAIN", 1)], now="2026-12-30T12:00:00Z"
+        )
+        self.assertEqual(reserve, [])
+
+    def test_reserve_remains_until_three_hour_deadline_from_first_entry(self):
+        from scanner import update_top10_reserve
+        old = self._candidate("PF_OLD", 11)
+        old["last_top10_at"] = "2026-12-30T09:00:00+00:00"
+        state = {"top10_members": [old]}
+        reserve = update_top10_reserve(
+            state, [old, self._candidate("PF_MAIN", 1)],
+            [self._candidate("PF_MAIN", 1)], now="2026-12-30T11:59:00Z"
+        )
+        self.assertEqual([x["symbol"] for x in reserve], ["PF_OLD"])
+        self.assertEqual(
+            reserve[0]["reserve_expires_at"], "2026-12-30T12:00:00+00:00"
+        )
 
     def test_changed_setup_identity_does_not_inherit_old_reserve_slot(self):
         from scanner import update_top10_reserve
