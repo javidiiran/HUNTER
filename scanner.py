@@ -801,6 +801,35 @@ def histogram_tip_slope_matches_side(histogram, side):
 
 
 
+def macd_histogram_only(frame):
+    """Calculate only the MACD histogram required by the 15m/5m triggers."""
+    close = frame["close"].astype(float)
+    values = close.to_numpy(dtype=float)
+
+    def seeded_ema(series, length):
+        out = np.full(len(series), np.nan, dtype=float)
+        if len(series) < length:
+            return out
+        alpha = 2.0 / (length + 1.0)
+        out[length - 1] = float(np.mean(series[:length]))
+        for i in range(length, len(series)):
+            out[i] = alpha * series[i] + (1.0 - alpha) * out[i - 1]
+        return out
+
+    fast = seeded_ema(values, MACD_FAST)
+    slow = seeded_ema(values, MACD_SLOW)
+    line = np.full(len(values), np.nan, dtype=float)
+    valid = np.isfinite(fast) & np.isfinite(slow)
+    line[valid] = fast[valid] - slow[valid]
+    valid_line = line[valid]
+    signal = seeded_ema(valid_line, MACD_SIGNAL)
+    signal_full = np.full(len(values), np.nan, dtype=float)
+    if len(signal):
+        first = int(np.flatnonzero(valid)[0])
+        signal_full[first:first + len(signal)] = signal
+    return pd.DataFrame({"macd_hist": line - signal_full}, index=frame.index)
+
+
 def histogram_pivot_confirmation(histogram, side):
     """One V (BUY) or inverted-V (SELL) in the latest six closed 15m histogram bars."""
     values = np.asarray(histogram, dtype=float)[-6:]
@@ -12594,7 +12623,7 @@ def trigger_15m_filter_status(frame, side, now=None):
     closed = closed_candles(frame, 15 * 60, now)
     if closed is None or len(closed) < 6:
         return status
-    recent = indicators(closed).iloc[-6:]
+    recent = macd_histogram_only(closed).iloc[-6:]
     if len(recent) != 6 or "macd_hist" not in recent:
         return status
     try:
@@ -12618,7 +12647,7 @@ def trigger_5m_filter_status(frame, side, now=None):
     closed = closed_candles(frame, 5 * 60, now)
     if closed is None or len(closed) < 2:
         return status
-    recent = indicators(closed)
+    recent = macd_histogram_only(closed)
     if "macd_hist" not in recent:
         return status
     recent = recent.dropna(subset=["macd_hist"]).iloc[-2:]
@@ -12669,7 +12698,7 @@ async def refresh_candidate_triggers(session, sem, candidates):
                 frame15 = await candles(session, symbol, "15m", 100)
                 now = pd.Timestamp.now(tz="UTC")
                 diag15 = trigger_15m_filter_status(frame15, side, now)
-                t15 = trigger_15m(frame15, side, now=now, rsi_cross_time=candidate.get("rsi_cross"))
+                t15 = trigger_15m(frame15, side, now=now)
                 t5 = None
                 diag5 = {"data_ok": False, "histogram_pass": False}
                 five_evaluated = bool(t15)
