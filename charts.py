@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 from PIL import Image, ImageDraw, ImageFont
 from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds, first_post_creation_breakout
 
-W,H=1200,1340
+W,H=1200,1500
 BG=(13,19,30); PANEL=(20,29,43); GRID=(48,61,78); TEXT=(225,233,243); MUTED=(145,160,179)
 GREEN=(42,205,132); RED=(239,91,103); BLUE=(83,163,245); YELLOW=(242,190,83); PURPLE=(180,160,220)
 
@@ -57,6 +57,15 @@ def impulse_pair(rows):
     source=[(float(x["high"])+float(x["low"])+float(x["close"]))/3 for x in rows]
     line=[a-b for a,b in zip(zlema(source,34),smma(source,34))]
     return line,sma(line,9)
+
+def macd_histogram(rows, fast=12, slow=26, signal=9):
+    """Return standard 12/26/9 MACD histogram values for the 15m chart."""
+    closes=[float(row["close"]) for row in rows]
+    if len(closes)<slow+signal:
+        return []
+    macd=[a-b for a,b in zip(ema(closes,fast),ema(closes,slow))]
+    signal_line=ema(macd,signal)
+    return [value-line for value,line in zip(macd,signal_line)]
 
 def wt_pair(rows):
     ap=[(float(x["high"])+float(x["low"])+float(x["close"]))/3 for x in rows]
@@ -256,4 +265,29 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.text((48,top-4),title+"  •  LAST 40 × 1H",font=font(22),fill=TEXT)
     wt_panel(810,995,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
     wt_panel(1010,1195,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+
+    # 15m MACD histogram only: four colors encode sign and momentum change.
+    px0,px1,ct,cb=panel(1210,1470,"15M  •  MACD HISTOGRAM (12, 26, 9)")
+    hist=macd_histogram(m15)
+    hist=hist[-60:]
+    if hist:
+        max_abs=max((abs(value) for value in hist),default=0.0)
+        max_abs=max(max_abs,1e-12)
+        zero=(ct+cb)//2
+        d.line((px0,zero,px1,zero),fill=GRID,width=2)
+        step=(px1-px0)/len(hist)
+        bar_width=max(2,int(step*.62))
+        for i,value in enumerate(hist):
+            previous=hist[i-1] if i else value
+            if value>=0:
+                color=GREEN if value>=previous else (126,211,157)
+            else:
+                color=RED if value<=previous else (245,145,151)
+            x=int(px0+(i+.5)*step)
+            y=int(zero-(value/max_abs)*(cb-ct)*.43)
+            d.rectangle((x-bar_width//2,min(zero,y),x+bar_width//2,max(zero,y)),fill=color)
+        d.text((px0,cb-2),"Positive rising",font=font(12),fill=GREEN)
+        d.text((px0+190,cb-2),"Positive fading",font=font(12),fill=(126,211,157))
+        d.text((px0+390,cb-2),"Negative falling",font=font(12),fill=RED)
+        d.text((px0+590,cb-2),"Negative recovering",font=font(12),fill=(245,145,151))
     out=BytesIO();im.save(out,format="PNG",optimize=True);return out.getvalue()
