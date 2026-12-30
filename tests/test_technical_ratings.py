@@ -49,7 +49,7 @@ class LocalFetchTests(unittest.IsolatedAsyncioTestCase):
             calls.append((symbol, interval, limit))
             return rising_frame()
 
-        async def identity_closed(frame, seconds):
+        def identity_closed(frame, seconds):
             return frame
 
         result = await fetch_local_technical_ratings(
@@ -58,6 +58,11 @@ class LocalFetchTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(set(result["PF_TESTUSD"]["ratings"]), set(TIMEFRAMES))
         self.assertEqual(len(calls), 6)
+        self.assertTrue(all(
+            value in {"BULLISH", "BEARISH", "NEUTRAL"}
+            for value in result["PF_TESTUSD"]["ratings"].values()
+        ))
+        self.assertEqual(result["PF_TESTUSD"]["status"], "ok")
         self.assertEqual(result["PF_TESTUSD"]["source"], "Kraken OHLCV local 26-vote")
 
 
