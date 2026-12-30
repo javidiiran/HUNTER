@@ -13207,6 +13207,7 @@ def save_candidates(candidates, btc_context=None, reserve_candidates=None):
     snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
                 "reserve_count": len(reserve), "reserve_candidates": reserve,
                 "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
+                "trigger_filter_diagnostics": getattr(save_candidates, "_trigger_filter_diagnostics", {}),
                 "btc_context": btc_context or {}}
     CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
 
@@ -13349,7 +13350,7 @@ def report_menu_keyboard(symbols=None, market_window=None):
 
 
 def format_filter_report(snapshot):
-    """Show the latest scan's independent filter counts for BUY and SELL."""
+    """Show hourly and sequential trigger filter counts for BUY and SELL."""
     diagnostics = snapshot.get("filter_diagnostics", {})
     lines = [
         "🧪 گزارش فیلترهای اسکن یک‌ساعته",
@@ -13370,10 +13371,24 @@ def format_filter_report(snapshot):
             f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
             f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
         ])
-    if not diagnostics:
-        lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
-    return "\n".join(lines)
-
+    trigger_diagnostics = snapshot.get("trigger_filter_diagnostics", {})
+    lines.extend(["", "⏱ آمار ترتیبی تریگرها | ۱۵m سپس ۵m"])
+    for side, title in (("BUY", "🟢 BUY"), ("SELL", "🔴 SELL")):
+        x = trigger_diagnostics.get(side, {})
+        lines.extend([
+            "", title,
+            f"ورودی سبد: {x.get('basket_input', 0)}",
+            f"۱۵m | داده معتبر: {x.get('15m_data_pass', 0)} | رد داده: {x.get('15m_data_fail', 0)}",
+            f"۱۵m | عبور هیستوگرام MACD: {x.get('15m_histogram_pass', 0)} | رد: {x.get('15m_histogram_fail', 0)}",
+            f"۱۵m | عبور EMA20: {x.get('15m_ema20_pass', 0)} | رد: {x.get('15m_ema20_fail', 0)} | عبور نهایی: {x.get('15m_final_pass', 0)}",
+            f"۵m | ورودی پس از عبور ۱۵m: {x.get('5m_input', 0)} | بررسی‌نشده: {x.get('5m_not_reached', 0)}",
+            f"۵m | داده معتبر: {x.get('5m_data_pass', 0)} | رد داده: {x.get('5m_data_fail', 0)}",
+            f"۵m | عبور هیستوگرام MACD: {x.get('5m_histogram_pass', 0)} | رد: {x.get('5m_histogram_fail', 0)}",
+            f"۵m | عبور EMA9/EMA21: {x.get('5m_ema9_21_pass', 0)} | رد: {x.get('5m_ema9_21_fail', 0)} | عبور نهایی: {x.get('5m_final_pass', 0)}",
+        ])
+    if not diagnostics and not trigger_diagnostics:
+        lines.append("\\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
+    return "\\n".join(lines)
 
 def technical_rating_dot(value):
     """Match NEXUS SMC: green bullish, red bearish, yellow neutral, white unavailable."""
