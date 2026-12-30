@@ -1927,8 +1927,10 @@ class StableSignalIdentityTests(unittest.TestCase):
 class ReverseRsiInvalidationTests(unittest.TestCase):
     def _frame(self, differences):
         index = pd.date_range("2026-12-30T08:00:00Z", periods=len(differences), freq="1h")
+        rsi_values = [50.0 + value for value in differences]
+        rsi_values[0] = float("nan")  # Indicator warm-up rows must not hide a later real cross.
         return pd.DataFrame({
-            "rsi": [50.0 + value for value in differences],
+            "rsi": rsi_values,
             "rsi_sig": [50.0] * len(differences),
         }, index=index)
 
