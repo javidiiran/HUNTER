@@ -1924,6 +1924,56 @@ class StableSignalIdentityTests(unittest.TestCase):
         self.assertEqual(state["saved_signals"][0]["btc_context"], btc)
 
 
+class ReverseRsiInvalidationTests(unittest.TestCase):
+    def _frame(self, differences):
+        index = pd.date_range("2026-12-30T08:00:00Z", periods=len(differences), freq="1h")
+        return pd.DataFrame({
+            "rsi": [50.0 + value for value in differences],
+            "rsi_sig": [50.0] * len(differences),
+        }, index=index)
+
+    def test_reverse_cross_invalidates_buy_and_sell_setup_and_reserve(self):
+        from scanner import invalidate_setup_on_reverse_rsi_cross
+        for side, differences in (
+            ("BUY", [3.0, 2.0, -1.0, -2.0]),
+            ("SELL", [-3.0, -2.0, 1.0, 2.0]),
+        ):
+            with self.subTest(side=side):
+                frame = self._frame(differences)
+                symbol = "PF_REVERSE_TEST"
+                setup_time = frame.index[0].isoformat()
+                setup = {
+                    "symbol": symbol, "side": side,
+                    "setup_time": setup_time, "rsi_cross": setup_time,
+                }
+                membership = {
+                    "symbol": symbol, "side": side, "setup_time": setup_time,
+                    "last_top10_at": frame.index[0].isoformat(),
+                }
+                state = {
+                    "active_setups": {symbol: dict(setup)},
+                    "top10_members": [dict(membership)],
+                    "top10_reserve": [{**membership, "displaced_at": frame.index[1].isoformat()}],
+                }
+                self.assertTrue(invalidate_setup_on_reverse_rsi_cross(state, symbol, setup, frame))
+                self.assertNotIn(symbol, state["active_setups"])
+                self.assertEqual(state["top10_members"], [])
+                self.assertEqual(state["top10_reserve"], [])
+
+    def test_line_position_against_setup_without_a_new_cross_does_not_invalidate(self):
+        from scanner import invalidate_setup_on_reverse_rsi_cross
+        frame = self._frame([-1.0, -2.0, -3.0, -4.0])
+        symbol = "PF_NO_REVERSE_CROSS"
+        setup_time = frame.index[0].isoformat()
+        setup = {
+            "symbol": symbol, "side": "BUY",
+            "setup_time": setup_time, "rsi_cross": setup_time,
+        }
+        state = {"active_setups": {symbol: dict(setup)}, "top10_members": [], "top10_reserve": []}
+        self.assertFalse(invalidate_setup_on_reverse_rsi_cross(state, symbol, setup, frame))
+        self.assertIn(symbol, state["active_setups"])
+
+
 class TopTenReserveTests(unittest.TestCase):
     def _candidate(self, symbol, rank=1, setup_time="2026-12-28T08:00:00+00:00"):
         return {
