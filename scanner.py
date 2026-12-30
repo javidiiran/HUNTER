@@ -846,23 +846,9 @@ def histogram_pivot_confirmation(histogram, side):
 
 
 def trigger_15m(frame, side, now=None, rsi_cross_time=None):
-    """15m trigger: one directional histogram V in six closed bars; no RSI/EMA gate."""
-    if frame is None or len(frame) < 6 or side not in ("BUY", "SELL"):
-        return None
-    frame = closed_candles(frame, 15 * 60, now)
-    if frame is None or len(frame) < 6:
-        return None
-    recent = indicators(frame).iloc[-6:]
-    if len(recent) != 6 or "macd_hist" not in recent:
-        return None
-    try:
-        values = recent["macd_hist"].to_numpy(dtype=float)
-    except (TypeError, ValueError):
-        return None
-    if not np.isfinite(values).all() or not histogram_pivot_confirmation(values, side):
-        return None
-    # EMA20 alignment is intentionally not required for the 15m trigger.
-    return recent.index[-1].isoformat()
+    """15m trigger: exactly six closed MACD-histogram bars; V / inverted-V only."""
+    status = trigger_15m_filter_status(frame, side, now)
+    return status.get("trigger")
 
 
 
