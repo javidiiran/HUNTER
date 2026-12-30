@@ -802,19 +802,13 @@ def histogram_tip_slope_matches_side(histogram, side):
 
 
 def histogram_pivot_confirmation(histogram, side):
-    """Require two latest local histogram turning points in the last four closed bars.
-
-    Above zero: a peak is a local high and a valley is a local low.
-    Below zero: a peak is a local low (deeper bar) and a valley is a local
-    high (shallower bar). Mixed/zero-centered triples are not classified.
-    The line joining the last two detected tips must slope with the signal.
-    """
-    values = np.asarray(histogram, dtype=float)[-4:]
-    if len(values) != 4 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
+    """Confirm two directional MACD-histogram turning points within six closed 15m bars."""
+    values = np.asarray(histogram, dtype=float)[-6:]
+    if len(values) != 6 or not np.isfinite(values).all() or side not in ("BUY", "SELL"):
         return False
 
     tips = []
-    for pivot in range(1, 3):
+    for pivot in range(1, 5):
         left, middle, right = values[pivot - 1], values[pivot], values[pivot + 1]
         if middle == 0 or left == 0 or right == 0:
             continue
@@ -844,33 +838,23 @@ def histogram_pivot_confirmation(histogram, side):
 
 
 def trigger_15m(frame, side, now=None, rsi_cross_time=None):
-    """15m trigger: prior 1h RSI cross, two-tip histogram slope in the last
-    four closed candles, and the existing EMA20 price alignment.
-    """
-    if frame is None or len(frame) < 4 or side not in ("BUY", "SELL") or not rsi_cross_time:
+    """15m trigger: prior 1h RSI cross plus two directional histogram tips in six closed bars."""
+    if frame is None or len(frame) < 6 or side not in ("BUY", "SELL") or not rsi_cross_time:
         return None
     frame = closed_candles(frame, 15 * 60, now)
-    if frame is None or len(frame) < 4:
+    if frame is None or len(frame) < 6:
         return None
-    d = indicators(frame)
-    # Inspect exactly the latest four closed candles. Do not drop invalid rows
-    # and accidentally backfill the pattern with older candles.
-    recent = d.iloc[-4:]
-    required = ("close", "ema20", "macd_hist")
-    if len(recent) != 4 or any(column not in recent for column in required):
+    recent = indicators(frame).iloc[-6:]
+    if len(recent) != 6 or "macd_hist" not in recent:
         return None
     try:
-        numeric = recent.loc[:, list(required)].to_numpy(dtype=float)
+        values = recent["macd_hist"].to_numpy(dtype=float)
     except (TypeError, ValueError):
         return None
-    if not np.isfinite(numeric).all():
+    if not np.isfinite(values).all() or not histogram_pivot_confirmation(values, side):
         return None
-    values = recent["macd_hist"].to_numpy(dtype=float)
-    if not histogram_pivot_confirmation(values, side):
-        return None
-    latest = recent.iloc[-1]
-    price_aligned = latest.close > latest.ema20 if side == "BUY" else latest.close < latest.ema20
-    return recent.index[-1].isoformat() if price_aligned else None
+    # EMA20 alignment is intentionally not required for the 15m trigger.
+    return recent.index[-1].isoformat()
 
 
 
@@ -12621,82 +12605,100 @@ def trigger_10m(frame, side):
 
 
 def trigger_5m(frame, side, now=None):
-    """Match Finder: directional slope of the last two CLOSED histogram tips and EMA9/EMA21 ordering only."""
+    """5m trigger: directional MACD-histogram slope; EMA9/21 alignment is not required."""
     if frame is None or side not in ("BUY", "SELL"):
         return None
     frame = closed_candles(frame, 5 * 60, now)
     if frame is None or len(frame) < 30:
         return None
-    d = indicators(frame).dropna(subset=["ema9", "ema21", "macd_hist"])
-    if len(d) < 2:
+    d = indicators(frame)
+    if "macd_hist" not in d:
         return None
-    recent = d.iloc[-2:]
-    latest = recent.iloc[-1]
-    ema_aligned = latest.ema9 > latest.ema21 if side == "BUY" else latest.ema9 < latest.ema21
-    histogram_aligned = histogram_tip_slope_matches_side(recent.macd_hist.to_numpy(dtype=float), side)
-    return recent.index[-1].isoformat() if ema_aligned and histogram_aligned else None
+    recent = d.dropna(subset=["macd_hist"]).iloc[-2:]
+    if len(recent) < 2:
+        return None
+    try:
+        values = recent["macd_hist"].to_numpy(dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(values).all() or not histogram_tip_slope_matches_side(values, side):
+        return None
+    return recent.index[-1].isoformat()
+
 
 
 def trigger_15m_filter_status(frame, side, now=None):
-    """Expose the ordered 15m trigger stages without changing trigger eligibility."""
+    """Expose six-bar 15m histogram confirmation; EMA20 is diagnostic only."""
     result = {"data_ok": False, "histogram_pass": False, "ema20_pass": False}
     if frame is None or side not in ("BUY", "SELL"):
         return result
     closed = closed_candles(frame, 15 * 60, now)
-    if closed is None or len(closed) < 4:
+    if closed is None or len(closed) < 6:
         return result
-    recent = indicators(closed).iloc[-4:]
-    required = ("close", "ema20", "macd_hist")
-    if len(recent) != 4 or any(column not in recent for column in required):
+    recent = indicators(closed).iloc[-6:]
+    if len(recent) != 6 or "macd_hist" not in recent:
         return result
     try:
-        numeric = recent.loc[:, list(required)].to_numpy(dtype=float)
+        values = recent["macd_hist"].to_numpy(dtype=float)
     except (TypeError, ValueError):
         return result
-    if not np.isfinite(numeric).all():
+    if not np.isfinite(values).all():
         return result
     result["data_ok"] = True
-    result["histogram_pass"] = histogram_pivot_confirmation(recent["macd_hist"].to_numpy(dtype=float), side)
-    latest = recent.iloc[-1]
-    result["ema20_pass"] = bool(latest.close > latest.ema20 if side == "BUY" else latest.close < latest.ema20)
+    result["histogram_pass"] = histogram_pivot_confirmation(values, side)
+    if "close" in recent and "ema20" in recent:
+        try:
+            latest = recent.iloc[-1]
+            result["ema20_pass"] = bool(latest.close > latest.ema20 if side == "BUY" else latest.close < latest.ema20)
+        except (TypeError, ValueError):
+            result["ema20_pass"] = False
     return result
 
 
+
 def trigger_5m_filter_status(frame, side, now=None):
-    """Expose the ordered 5m trigger stages without changing trigger eligibility."""
+    """Expose 5m histogram confirmation; EMA9/21 is diagnostic only."""
     result = {"data_ok": False, "histogram_pass": False, "ema9_21_pass": False}
     if frame is None or side not in ("BUY", "SELL"):
         return result
     closed = closed_candles(frame, 5 * 60, now)
     if closed is None or len(closed) < 30:
         return result
-    recent = indicators(closed).dropna(subset=["ema9", "ema21", "macd_hist"]).iloc[-2:]
+    recent = indicators(closed)
+    if "macd_hist" not in recent:
+        return result
+    recent = recent.dropna(subset=["macd_hist"]).iloc[-2:]
     if len(recent) != 2:
         return result
     try:
-        numeric = recent.loc[:, ["ema9", "ema21", "macd_hist"]].to_numpy(dtype=float)
+        values = recent["macd_hist"].to_numpy(dtype=float)
     except (TypeError, ValueError):
         return result
-    if not np.isfinite(numeric).all():
+    if not np.isfinite(values).all():
         return result
     result["data_ok"] = True
-    result["histogram_pass"] = histogram_tip_slope_matches_side(recent["macd_hist"].to_numpy(dtype=float), side)
-    latest = recent.iloc[-1]
-    result["ema9_21_pass"] = bool(latest.ema9 > latest.ema21 if side == "BUY" else latest.ema9 < latest.ema21)
+    result["histogram_pass"] = histogram_tip_slope_matches_side(values, side)
+    if "ema9" in recent and "ema21" in recent:
+        try:
+            latest = recent.iloc[-1]
+            result["ema9_21_pass"] = bool(latest.ema9 > latest.ema21 if side == "BUY" else latest.ema9 < latest.ema21)
+        except (TypeError, ValueError):
+            result["ema9_21_pass"] = False
     return result
 
 
+
 def summarize_trigger_filter_diagnostics(candidates):
-    """Count sequential trigger-filter outcomes independently for BUY and SELL."""
+    """Count trigger stages; EMA alignment fields are informational, not blockers."""
     summary = {}
     for side in ("BUY", "SELL"):
-        rows = [x for x in candidates if x.get("side") == side]
+        rows = [x for x in (candidates or []) if isinstance(x, dict) and x.get("side") == side]
         fifteen = [x for x in rows if x.get("trigger_15m_data_ok")]
         fifteen_hist = [x for x in fifteen if x.get("trigger_15m_histogram_pass")]
-        fifteen_ema = [x for x in fifteen_hist if x.get("trigger_15m_ema20_pass")]
-        five_reached = [x for x in rows if x.get("trigger_5m_evaluated")]
+        five_reached = [x for x in rows if x.get("trigger_5m_evaluated", x.get("trigger_15m_pass"))]
         five_data = [x for x in five_reached if x.get("trigger_5m_data_ok")]
         five_hist = [x for x in five_data if x.get("trigger_5m_histogram_pass")]
+        fifteen_ema = [x for x in fifteen_hist if x.get("trigger_15m_ema20_pass")]
         five_ema = [x for x in five_hist if x.get("trigger_5m_ema9_21_pass")]
         summary[side] = {
             "basket_input": len(rows),
@@ -12712,48 +12714,6 @@ def summarize_trigger_filter_diagnostics(candidates):
         }
     return summary
 
-
-async def refresh_candidate_triggers(session, sem, candidates):
-    """Match Finder: check 15m first; fetch and evaluate 5m only after 15m passes."""
-    async def one(candidate):
-        symbol, side = candidate["symbol"], candidate["side"]
-        async with sem:
-            try:
-                frame15 = await candles(session, symbol, "15m", 100)
-                now = pd.Timestamp.now(tz="UTC")
-                diag15 = trigger_15m_filter_status(frame15, side, now)
-                t15 = trigger_15m(frame15, side, now=now, rsi_cross_time=candidate.get("rsi_cross"))
-                t5 = None
-                diag5 = {"data_ok": False, "histogram_pass": False, "ema9_21_pass": False}
-                five_evaluated = bool(t15)
-                if t15:
-                    frame5 = await candles(session, symbol, "5m", 100)
-                    now5 = pd.Timestamp.now(tz="UTC")
-                    diag5 = trigger_5m_filter_status(frame5, side, now5)
-                    t5 = trigger_5m(frame5, side, now=now5)
-                candidate.update({
-                    "trigger_15m": t15, "trigger_5m": t5,
-                    "trigger_15m_pass": bool(t15), "trigger_5m_pass": bool(t5),
-                    "trigger_15m_data_ok": diag15["data_ok"],
-                    "trigger_15m_histogram_pass": diag15["histogram_pass"],
-                    "trigger_15m_ema20_pass": diag15["ema20_pass"],
-                    "trigger_5m_evaluated": five_evaluated,
-                    "trigger_5m_data_ok": diag5["data_ok"],
-                    "trigger_5m_histogram_pass": diag5["histogram_pass"],
-                    "trigger_5m_ema9_21_pass": diag5["ema9_21_pass"],
-                })
-            except Exception as exc:
-                logging.warning("Top-10 trigger status %s: %s", symbol, exc)
-                candidate.update({
-                    "trigger_15m": None, "trigger_5m": None,
-                    "trigger_15m_pass": False, "trigger_5m_pass": False,
-                    "trigger_15m_data_ok": False, "trigger_15m_histogram_pass": False,
-                    "trigger_15m_ema20_pass": False, "trigger_5m_evaluated": False,
-                    "trigger_5m_data_ok": False, "trigger_5m_histogram_pass": False,
-                    "trigger_5m_ema9_21_pass": False,
-                })
-        return candidate
-    return await asyncio.gather(*(one(c) for c in candidates))
 
 
 def build_signal_basket(candidates, reserve_candidates):
