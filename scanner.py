@@ -12750,27 +12750,20 @@ def trigger_10m(frame, side):
 
 
 def trigger_5m(frame, side, now=None):
-    """5m entry trigger: closed-bar breakout, volume/EMA confirmation and aligned MACD-tip slope."""
+    """Match Finder: directional slope of the last two CLOSED histogram tips and EMA9/EMA21 ordering only."""
     if frame is None or len(frame) < 30 or side not in ("BUY", "SELL"):
         return None
     frame = closed_candles(frame, 5 * 60, now)
     if frame is None or len(frame) < 30:
         return None
-    d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21", "macd_hist"])
-    if len(d) < 22:
+    d = indicators(frame).dropna(subset=["ema9", "ema21", "macd_hist"])
+    if len(d) < 2:
         return None
-    i = len(d) - 1
-    prior = d.iloc[i - 3:i]
-    baseline = float(d.volume.iloc[i - 20:i].mean())
-    volume_ok = baseline <= 0 or d.volume.iloc[i] >= 1.2 * baseline
-    histogram_ok, _ = histogram_tip_shape(d.macd_hist.iloc[-4:].to_numpy(), side, 4)
-    if side == "BUY":
-        breakout = d.close.iloc[i] > prior.high.max()
-        trend = d.close.iloc[i] > d.ema20.iloc[i] and d.ema9.iloc[i] > d.ema21.iloc[i]
-    else:
-        breakout = d.close.iloc[i] < prior.low.min()
-        trend = d.close.iloc[i] < d.ema20.iloc[i] and d.ema9.iloc[i] < d.ema21.iloc[i]
-    return d.index[i].isoformat() if breakout and trend and volume_ok and histogram_ok else None
+    recent = d.iloc[-2:]
+    latest = recent.iloc[-1]
+    ema_aligned = latest.ema9 > latest.ema21 if side == "BUY" else latest.ema9 < latest.ema21
+    histogram_aligned = histogram_tip_slope_matches_side(recent.macd_hist.to_numpy(dtype=float), side)
+    return recent.index[-1].isoformat() if ema_aligned and histogram_aligned else None
 
 
 async def refresh_candidate_triggers(session, sem, candidates):
@@ -13961,19 +13954,8 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 # This is separate from, and does not alter, the 15m/5m triggers.
                 if not hourly_box_reentry_matches_side(setup, d):
                     return None
-                try:
-                    frame15, frame5 = await asyncio.gather(
-                        candles(session, symbol, "15m", 100),
-                        candles(session, symbol, "5m", 100),
-                    )
-                    trigger_now = pd.Timestamp.now(tz="UTC")
-                    frame15 = closed_candles(frame15, 15 * 60, trigger_now)
-                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
-                        return None
-                except Exception as exc:
-                    logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
-                    return None
+                # As in Finder, 15m/5m checks are deferred until the setup is in Top-10
+                # or the signal-only reserve; do not scan every aged market symbol here.
             # Technical Rating is report-only: retain its value and diagnostic
             # classification, but never use it to include/exclude a candidate.
             rating_1h = rating.get("ratings", {}).get("1h")
