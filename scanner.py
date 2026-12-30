@@ -842,7 +842,7 @@ def trigger_15m(frame, side, now=None, rsi_cross_time=None):
     if frame is None or len(frame) < 40 or side not in ("BUY", "SELL") or not rsi_cross_time:
         return None
     frame = closed_candles(frame, 15 * 60, now)
-    if frame is None or len(frame) < 40:
+    if frame is None or len(frame) < 4:
         return None
     d = indicators(frame).dropna(subset=["ema20", "macd_hist"])
     # The 1h cross authorizes trigger scanning, but the four-bar
