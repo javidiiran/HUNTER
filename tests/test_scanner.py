@@ -1651,7 +1651,7 @@ class SmartEntryTriggerTests(unittest.TestCase):
             "low": [98.0] * 30, "close": [99.0] * 30,
             "volume": [100.0] * 30, "ema20": [98.0] * 30,
             "ema9": [99.0] * 30, "ema21": [98.5] * 30,
-            "macd_hist": [0.1, 0.2, 0.3] * 10,
+            "macd_hist": [0.1] * 27 + [0.3, 0.2, 0.8],
         }, index=index)
         # This would be a breakout if the still-open 12:00 candle were used.
         d.iloc[-1, d.columns.get_loc("close")] = 101.0
