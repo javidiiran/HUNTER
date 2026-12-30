@@ -12640,7 +12640,7 @@ def trigger_15m_filter_status(frame, side, now=None):
 
 
 def trigger_5m_filter_status(frame, side, now=None):
-    """Expose 5m histogram confirmation; EMA9/21 is diagnostic only."""
+    """Expose both required 5m conditions: histogram slope and EMA9/21 alignment."""
     result = {"data_ok": False, "histogram_pass": False, "ema9_21_pass": False}
     if frame is None or side not in ("BUY", "SELL"):
         return result
