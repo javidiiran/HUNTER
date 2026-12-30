@@ -2414,6 +2414,24 @@ class SignalBasketTests(unittest.TestCase):
         self.assertIn("PF_RESERVE", report)
         self.assertIn("15m ✓", report)
         self.assertIn("5m ✗", report)
+        self.assertIn("\\n", report)
+        self.assertNotIn("\\\\n", report)
+
+        many_reserves = [
+            {"symbol": f"PF_RESERVE_{i}", "side": "BUY",
+             "trigger_15m_pass": False, "trigger_5m_pass": False}
+            for i in range(12)
+        ]
+        large_snapshot = {
+            "updated_at_tehran": "2026-12-30 12:00:00",
+            "candidates": snapshot["candidates"],
+            "reserve_candidates": many_reserves,
+        }
+        with patch("scanner.candidate_report_eligible", return_value=True):
+            large_report = format_basket_report(large_snapshot)
+        for i in range(12):
+            self.assertIn(f"PF_RESERVE_{i}", large_report)
+        self.assertIn("ارزهای رزرو: 12", large_report)
 
 
 class EveryCycleSignalBasketTriggerTests(unittest.IsolatedAsyncioTestCase):

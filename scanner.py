@@ -13280,7 +13280,7 @@ def format_basket_report(snapshot):
         item for item in snapshot.get("reserve_candidates", [])
         if isinstance(item, dict) and candidate_report_eligible(item)
         and item.get("symbol") not in {x.get("symbol") for x in main}
-    ][:TOP_N]
+    ]
     lines = [
         f"🧺 ارزهای سبد | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
         f"ده ارز برتر: {len(main)} | ارزهای رزرو: {len(reserve)} | مجموع سبد سیگنال‌یابی: {len(main) + len(reserve)}",
@@ -13303,7 +13303,7 @@ def format_basket_report(snapshot):
         )
     if not main and not reserve:
         lines.append("سبد در آخرین چرخه خالی است؛ هیچ ارزی برای تریگرگیری انتخاب نشده است.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def format_candidate_report(snapshot, now=None):
