@@ -2350,14 +2350,14 @@ class MacdHistogramTurningPointTriggerTests(unittest.TestCase):
     def test_sell_below_zero_valley_then_peak_has_downward_tip_slope(self):
         self.assertIsNotNone(self._run_trigger("SELL", [-0.4, -0.1, -0.5, -0.2], 99.0))
 
-    def test_buy_below_zero_deep_peak_then_shallow_valley_has_upward_slope(self):
-        self.assertIsNotNone(self._run_trigger("BUY", [-0.1, -0.4, -0.2, -0.5], 101.0))
+    def test_buy_valley_crossing_zero_has_upward_follow_through(self):
+        self.assertIsNotNone(self._run_trigger("BUY", [-0.4, -0.1, 0.2, 0.4], 101.0))
 
-    def test_sell_above_zero_peak_then_valley_has_downward_slope(self):
-        self.assertIsNotNone(self._run_trigger("SELL", [0.1, 0.4, 0.2, 0.5], 99.0))
+    def test_sell_peak_crossing_zero_has_downward_follow_through(self):
+        self.assertIsNotNone(self._run_trigger("SELL", [0.4, 0.1, -0.2, -0.4], 99.0))
 
-    def test_trigger_requires_two_turning_points_inside_last_six_bars(self):
-        self.assertIsNone(self._run_trigger("BUY", [0.4, 0.1, 0.2, 0.3], 101.0))
+    def test_trigger_accepts_one_turning_point_inside_last_six_bars(self):
+        self.assertIsNotNone(self._run_trigger("BUY", [0.4, 0.1, 0.2, 0.3], 101.0))
 
     def test_trigger_does_not_require_ema20_alignment(self):
         self.assertIsNotNone(self._run_trigger("BUY", [0.4, 0.1, 0.5, 0.2], 99.0))
