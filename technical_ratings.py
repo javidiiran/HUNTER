@@ -6,8 +6,8 @@ import logging
 import math
 from typing import Any
 
-TV_SCAN_URL = "https://scanner.tradingview.com/global/scan"
-TV_FALLBACK_SCAN_URLS = ()
+TV_SCAN_URL = "https://scanner.tradingview.com/crypto/scan"
+TV_FALLBACK_SCAN_URLS = ("https://scanner.tradingview.com/global/scan",)
 TV_INTERVAL_COLUMNS = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": ""}
 TV_COLUMNS = [
     "Recommend.All" if not suffix else f"Recommend.All|{suffix}"
