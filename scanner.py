@@ -2511,7 +2511,7 @@ async def main():
             )
             candidates = await refresh_candidate_triggers(session, sem, candidates)
             save_candidates._diagnostics = filter_summary
-            save_candidates(candidates, btc_hourly)
+            save_candidates(candidates, btc_hourly, reserve_candidates=reserve_candidates)
             snapshot = load_candidates()
             snapshot_signature = "|".join(
                 f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
