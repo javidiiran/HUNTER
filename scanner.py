@@ -12708,6 +12708,7 @@ async def refresh_candidate_triggers(session, sem, candidates, state=None):
     """Record each 15m event once; monitor only the 5m MACD slope for two hours."""
     state = state if isinstance(state, dict) else {}
     events = state.setdefault("trigger_15m_events", {})
+    events.update({key: stamp for key, stamp in list(events.items()) if trigger_15m_event_active(stamp, now_utc)})
     async def one(candidate):
         symbol, side = candidate["symbol"], candidate["side"]
         async with sem:
