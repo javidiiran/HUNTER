@@ -844,11 +844,6 @@ def trigger_15m(frame, side, now=None, rsi_cross_time=None):
     frame = closed_candles(frame, 15 * 60, now)
     if frame is None or len(frame) < 40:
         return None
-    try:
-        cross_time = pd.Timestamp(rsi_cross_time)
-        cross_time = cross_time.tz_localize("UTC") if cross_time.tzinfo is None else cross_time.tz_convert("UTC")
-    except (TypeError, ValueError):
-        return None
     d = indicators(frame).dropna(subset=["ema20", "macd_hist"])
     # The 1h cross authorizes trigger scanning, but the four-bar
     # pattern may have formed before that cross; do not impose timestamp ordering.
