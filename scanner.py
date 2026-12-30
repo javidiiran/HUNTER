@@ -3735,13 +3735,13 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 if not hourly_box_reentry_matches_side(setup, d):
                     return None
                 try:
-                    frame15, frame5 = await asyncio.gather(
-                        candles(session, symbol, "15m", 100),
-                        candles(session, symbol, "5m", 100),
-                    )
+                    frame15 = await candles(session, symbol, "15m", 100)
                     trigger_now = pd.Timestamp.now(tz="UTC")
-                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
+                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")):
+                        return None
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+                    if not trigger_5m(frame5, setup.get("side")):
                         return None
                 except Exception as exc:
                     logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
@@ -3848,14 +3848,12 @@ async def check_entry(session, sem, candidate, market_prices=None):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
-            frame1, frame15, frame5 = await asyncio.gather(
+            frame1, frame15 = await asyncio.gather(
                 candles(session, symbol, "1h", LOOKBACK + 35),
                 candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
             )
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -3901,6 +3899,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
             t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
             if not t15:
                 return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
             t5 = trigger_5m(frame5, side)
             if not t5:
                 return None
@@ -5368,13 +5368,13 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 if not hourly_box_reentry_matches_side(setup, d):
                     return None
                 try:
-                    frame15, frame5 = await asyncio.gather(
-                        candles(session, symbol, "15m", 100),
-                        candles(session, symbol, "5m", 100),
-                    )
+                    frame15 = await candles(session, symbol, "15m", 100)
                     trigger_now = pd.Timestamp.now(tz="UTC")
-                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
+                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")):
+                        return None
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+                    if not trigger_5m(frame5, setup.get("side")):
                         return None
                 except Exception as exc:
                     logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
@@ -5481,14 +5481,12 @@ async def check_entry(session, sem, candidate, market_prices=None):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
-            frame1, frame15, frame5 = await asyncio.gather(
+            frame1, frame15 = await asyncio.gather(
                 candles(session, symbol, "1h", LOOKBACK + 35),
                 candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
             )
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -5534,3313 +5532,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
             t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
             if not t15:
                 return None
-            t5 = trigger_5m(frame5, side)
-            if not t5:
-                return None
-            # Entry and zone eligibility use the fresh live Kraken ticker snapshot,
-            # never the last completed 10m candle close.
-            live_entry = (market_prices or {}).get(symbol)
-            if live_entry is None or not np.isfinite(float(live_entry)) or float(live_entry) <= 0:
-                logging.info("%s %s entry rejected: live market price unavailable", symbol, side)
-                return None
-            entry = float(live_entry)
-            # The live price must have touched the stored 10x1h support/resistance box;
-            # both touch and entry trigger must occur within 24h of box creation.
-            if not entry_zone_allowed(candidate, entry, now):
-                return None
-            signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
-            signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
-            last10 = frame1.iloc[-10:].to_dict("records")
-            # Project the next 24h from the regression state at signal time, not the old discovery candle.
-            plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
-            if not plan:
-                logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
-                return None
-            return {
-                "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
-                "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
-                "price": entry, **signal_indicators,
-                "hourly_fatigue_score": fatigue.get("score"),
-                "hourly_fatigue_status": fatigue.get("status"),
-                "hourly_fatigue_reason": fatigue.get("reason"),
-                "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
-                "technical_ratings_all": candidate.get("technical_ratings_all", {}),
-                "macd_setup_value": candidate.get("macd_setup_value", candidate.get("macd_value")),
-                "macd_setup_signal": candidate.get("macd_setup_signal", candidate.get("macd_signal")),
-                "macd_setup_hist_slope": candidate.get("macd_setup_hist_slope", candidate.get("macd_hist_slope")),
-                "macd_cross": candidate.get("macd_cross"),
-                "macd_cross_value": candidate.get("macd_cross_value"),
-                "macd_cross_signal": candidate.get("macd_cross_signal"),
-                "macd_cross_zero_position": candidate.get("macd_cross_zero_position"),
-                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
-                "rsi_cross": candidate.get("rsi_cross"),
-                "rsi_cross_price": candidate.get("rsi_cross_price"),
-                "rsi_cross_lr_mid": candidate.get("rsi_cross_lr_mid"),
-                "rsi_cross_axis_position": candidate.get("rsi_cross_axis_position"),
-                "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
-                "zone_source": candidate.get("zone_source", "unavailable_during_grace"),                "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
-            }
-        except Exception as exc:
-            logging.warning("Entry trigger %s: %s", symbol, exc)
-            return None
-
-
-def chart_keyboard(symbols):
-    rows = []
-    for i in range(0, len(symbols), 2):
-        rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
-    return {"inline_keyboard": rows}
-
-
-async def send_chart(session, symbol, state=None):
-    h1, m30, m15, btc = await asyncio.gather(
-        candles(session, symbol, "1h", 480), candles(session, symbol, "30m", 480),
-        candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480))
-    now = pd.Timestamp.now(tz="UTC")
-    def rows(frame, seconds):
-        frame = closed_candles(frame, seconds, now)
-        if frame is None: return []
-        data = frame.reset_index()
-        data["time"] = data["time"].astype("int64") // 10**6
-        return data.to_dict("records")
-    active = (state if state is not None else load_state()).get("active_setups", {}).get(symbol, {})
-    zone = None
-    if active.get("zone_low") is not None and active.get("zone_high") is not None:
-        zone = {
-            "side": active.get("side"), "low": float(active["zone_low"]),
-            "high": float(active["zone_high"]), "source": active.get("zone_source", "last_10x1h"),
-            "created_at": active.get("box_created_at") or active.get("zone_created_at"),
-            "valid_until": active.get("zone_valid_until", "34h from box creation"),
-        }
-    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
-    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
-    form = aiohttp.FormData()
-    form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
-    form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
-    current_symbols = [x.get("symbol") for x in load_candidates().get("candidates", []) if x.get("symbol")]
-    form.add_field("reply_markup", json.dumps(report_menu_keyboard(current_symbols), ensure_ascii=False))
-    async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
-                            timeout=aiohttp.ClientTimeout(total=90)) as response:
-        response.raise_for_status()
-        result = await response.json()
-        if not result.get("ok"): raise RuntimeError(f"Telegram sendPhoto failed: {result}")
-
-
-async def process_telegram_callbacks(session, state):
-    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), str(os.getenv("TELEGRAM_CHAT_ID", ""))
-    if not token or not chat:
-        return
-    try:
-        data = await get_json(
-            session, f"https://api.telegram.org/bot{token}/getUpdates",
-            {"offset": int(state.get("telegram_offset", 0)), "timeout": 0,
-             "allowed_updates": '["message","callback_query"]'}
-        )
-        for update in sorted(data.get("result", []), key=lambda x: x.get("update_id", 0)):
-            state["telegram_offset"] = int(update["update_id"]) + 1
-            callback = update.get("callback_query")
-            if callback:
-                message = callback.get("message") or {}
-                if str((message.get("chat") or {}).get("id", "")) != chat:
-                    continue
-                async with session.post(
-                    f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-                    json={"callback_query_id": callback.get("id"), "text": "درخواست دریافت شد."},
-                    timeout=20
-                ) as response:
-                    response.raise_for_status()
-                action = str(callback.get("data") or "")
-                if action.startswith("asset|"):
-                    symbol = action.split("|", 1)[1]
-                    await handle_asset_callback(session, state, symbol)
-                elif action.startswith("chart|"):
-                    # Backward compatibility for already-delivered chart buttons.
-                    symbol = action.split("|", 1)[1]
-                    if symbol.startswith("PF_"):
-                        try:
-                            await send_chart(session, symbol, state)
-                        except Exception as exc:
-                            await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
-                elif action.startswith("report|"):
-                    await handle_report_callback(session, state, action.split("|", 1)[1])
-                continue
-
-    except Exception as exc:
-        logging.warning("Telegram update polling failed: %s", exc)
-
-async def dispatch_scanner_successor(session):
-    token = os.getenv("GITHUB_TOKEN")
-    repository = os.getenv("GITHUB_REPOSITORY")
-    if not token or not repository:
-        logging.error("Cannot chain scanner run: GITHUB_TOKEN or GITHUB_REPOSITORY is missing.")
-        return False
-    url = f"https://api.github.com/repos/{repository}/actions/workflows/scanner.yml/dispatches"
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    for attempt in range(5):
-        try:
-            async with session.post(
-                url, json={"ref": "main"}, headers=headers,
-                timeout=aiohttp.ClientTimeout(total=30),
-            ) as response:
-                if response.status in (201, 204):
-                    logging.info("Next continuous scanner run dispatched.")
-                    return True
-                body = await response.text()
-                raise RuntimeError(f"GitHub dispatch HTTP {response.status}: {body[:300]}")
-        except Exception as exc:
-            logging.warning("Scanner successor dispatch attempt %d/5 failed: %s", attempt + 1, exc)
-            if attempt < 4:
-                await asyncio.sleep(min(30, 2 ** (attempt + 1)))
-    logging.error("Scanner successor was not dispatched; guardian will recover it.")
-    return False
-
-
-def tehran_now():
-    return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
-
-
-async def main():
-    connector = aiohttp.TCPConnector(limit=WORKERS)
-    runtime = max(60, int(os.getenv("SCAN_RUNTIME_SECONDS", "210")))
-    deadline = time.monotonic() + runtime
-    async with aiohttp.ClientSession(connector=connector) as session:
-        symbols = await instruments(session)
-        logging.info("Loaded %d active PF futures contracts", len(symbols))
-        state = load_state()
-        # Telegram polling is owned by the independent long-poll listener workflow.
-        # The scanner only publishes snapshots and signal reports; it never competes for getUpdates.
-        sem = asyncio.Semaphore(WORKERS)
-        cycle = 0
-        last_top10_publish = 0.0
-        last_state_publish = 0.0
-        last_top10_signature = None
-        while time.monotonic() < deadline:
-            cycle += 1
-            # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
-            logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
-            market_prices = await current_market_prices(session)
-            logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
-            ratings = await fetch_technical_ratings(session, symbols)
-            rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
-            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))
-            btc_hourly = None
-            try:
-                btc_frame = await candles(session, 'PF_XBTUSD', '1h', LOOKBACK + 35)
-                btc_closed = closed_candles(btc_frame, 3600)
-                btc_data = indicators(btc_closed) if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
-                btc_hourly = build_btc_signal_context(btc_data, ratings.get('PF_XBTUSD', {}))
-            except Exception as exc:
-                logging.warning('BTC 1h signal context unavailable: %s', exc)
-                btc_hourly = build_btc_signal_context(None, ratings.get('PF_XBTUSD', {}))
-            state["filter_diagnostics"] = {}
-            hourly = await asyncio.gather(*(
-                scan_hourly_symbol(session, sem, s, state, market_prices, ratings) for s in symbols
-            ))
-            filter_summary = summarize_filter_diagnostics(state.get("filter_diagnostics", {}))
-            for side in ("BUY", "SELL"):
-                logging.info("1h FILTER %s: %s", side, json.dumps(filter_summary[side], ensure_ascii=False))
-            # Rank the complete eligible universe once; only the first ten are displayed.
-            # Former Top-10 members displaced by ranking may enter a separate signal-only reserve.
-            ranked_all = rank_candidates(hourly, limit=max(1, len(hourly)))
-            candidates = ranked_all[:TOP_N]
-            reserve_candidates = update_top10_reserve(
-                state, ranked_all, candidates
-            )
-            candidates = await refresh_candidate_triggers(session, sem, candidates)
-            save_candidates._diagnostics = filter_summary
-            save_candidates(candidates, btc_hourly)
-            snapshot = load_candidates()
-            snapshot_signature = "|".join(
-                f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
-                for c in candidates
-            )
-            publish_clock = time.monotonic()
-            if snapshot_signature != last_top10_signature or publish_clock - last_top10_publish >= 300:
-                try:
-                    published = await publish_repo_json(
-                        session, "top10.json", snapshot, "Refresh live top-10 scanner snapshot"
-                    )
-                    if published is not None:
-                        last_top10_signature = snapshot_signature
-                        last_top10_publish = time.monotonic()
-                except Exception as exc:
-                    logging.warning("Top-10 snapshot publish failed: %s", exc)
-            # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
-            signal_pool = list(candidates)
-            signal_symbols = {item.get("symbol") for item in signal_pool}
-            signal_pool.extend(
-                item for item in reserve_candidates
-                if item.get("symbol") not in signal_symbols
-            )
-            entries = await asyncio.gather(
-                *(check_entry(session, sem, c, market_prices) for c in signal_pool)
-            )
-            daily_top10_symbols = {
-                item.get("symbol") for item in candidates if item.get("symbol")
-            }
-            for entry in entries:
-                if not entry:
-                    continue
-                # Preserve the daily Top-10 marker in the archived report metadata.
-                entry["daily_top10"] = entry.get("symbol") in daily_top10_symbols
-                setup_identity = entry.get("setup_time") or entry.get("rsi_cross") or entry["hour_candle"]
-                key = f"{entry['symbol']}:{entry['side']}:{setup_identity}"
-                if signal_already_sent(
-                    state, entry["symbol"], key, entry["side"], setup_identity
-                ):
-                    continue
-                message = format_signal_message(entry, btc_hourly)
-                logging.info(message.replace("\n", " | "))
-                signal_symbols = list(dict.fromkeys(
-                    [x.get("symbol") for x in candidates if x.get("symbol")]
-                    + [entry.get("symbol")]
-                ))
-                delivered = await telegram(session, message, report_menu_keyboard(signal_symbols))
-                if delivered:
-                    archive_signal(state, entry, key, btc_hourly)
-                    state[entry["symbol"]] = key
-                    save_state(state)
-                    try:
-                        published_state = await publish_repo_json(
-                            session, "state.json", state, "Persist newly delivered scanner signal"
-                        )
-                        if published_state is not None:
-                            state = published_state
-                            save_state(state)
-                            last_state_publish = time.monotonic()
-                    except Exception as exc:
-                        logging.warning("Signal state publish failed: %s", exc)
-                    # Images are sent only when the user presses that asset's Telegram button.
-            save_state(state)
-            state_clock = time.monotonic()
-            if state_clock - last_state_publish >= 300:
-                try:
-                    published_state = await publish_repo_json(
-                        session, "state.json", state, "Refresh active scanner state and signal archive"
-                    )
-                    if published_state is not None:
-                        state = published_state
-                        save_state(state)
-                        last_state_publish = time.monotonic()
-                except Exception as exc:
-                    logging.warning("Scanner state publish failed: %s", exc)
-            remaining = deadline - time.monotonic()
-            if remaining > 0:
-                await asyncio.sleep(min(POLL_SECONDS, remaining))
-        # Queue the next bounded GitHub Actions run before this runner exits.
-        await dispatch_scanner_successor(session)
-
-
-
-def aggregate_10m_candles(frame5, now=None):
-    """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
-    if frame5 is None or frame5.empty:
-        return None
-    now = now or pd.Timestamp.now(tz="UTC")
-    closed5 = closed_candles(frame5, 5 * 60, now)
-    if closed5 is None or closed5.empty:
-        return None
-    grouped = closed5.resample("10min", label="left", closed="left", origin="epoch").agg(
-        open=("open", "first"), high=("high", "max"), low=("low", "min"),
-        close=("close", "last"), volume=("volume", "sum"),
-        close_count=("close", "count"),
-    )
-    grouped = grouped[grouped["close_count"] == 2].drop(columns=["close_count"])
-    grouped = closed_candles(grouped, 10 * 60, now)
-    return grouped if grouped is not None and not grouped.empty else None
-
-
-def trigger_10m(frame, side):
-    """10m entry: close breaks the previous three-bar range with elevated volume and EMA alignment."""
-    if frame is None or len(frame) < 30:
-        return None
-    d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21"])
-    if len(d) < 22:
-        return None
-    i = len(d) - 1
-    prior = d.iloc[i - 3:i]
-    baseline = float(d.volume.iloc[i - 20:i].mean())
-    volume_ok = baseline <= 0 or d.volume.iloc[i] >= 1.2 * baseline
-    if side == "BUY":
-        breakout = d.close.iloc[i] > prior.high.max()
-        trend = d.close.iloc[i] > d.ema20.iloc[i] and d.ema9.iloc[i] > d.ema21.iloc[i]
-    else:
-        breakout = d.close.iloc[i] < prior.low.min()
-        trend = d.close.iloc[i] < d.ema20.iloc[i] and d.ema9.iloc[i] < d.ema21.iloc[i]
-    if breakout and trend and volume_ok:
-        return d.index[i].isoformat()
-    return None
-
-
-
-def trigger_mark(value):
-    return "✓" if value else "✗"
-
-
-def _percentile_scores(values, higher_is_better):
-    """Map a metric to 0..100 percentile scores; tied values share their average rank."""
-    count = len(values)
-    if count <= 1:
-        return [100.0] * count
-    order = sorted(range(count), key=lambda i: values[i], reverse=higher_is_better)
-    scores = [0.0] * count
-    position = 0
-    while position < count:
-        end = position + 1
-        value = values[order[position]]
-        while end < count and values[order[end]] == value:
-            end += 1
-        average_rank = (position + end - 1) / 2.0
-        score = 100.0 - 100.0 * average_rank / (count - 1)
-        for offset in range(position, end):
-            scores[order[offset]] = score
-        position = end
-    return scores
-
-
-
-def rsi_position_matches_side(item):
-    """Fail closed unless the latest closed 1h RSI lines agree with the setup side."""
-    try:
-        value = float(item["rsi_value"])
-        signal = float(item["rsi_signal"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not (np.isfinite(value) and np.isfinite(signal)):
-        return False
-    if side == "BUY":
-        return value > signal
-    if side == "SELL":
-        return value < signal
-    return False
-
-
-def macd_position_matches_side(item):
-    """Require only the connected last-two histogram-tip slope to match BUY/SELL."""
-    side = item.get("side")
-    try:
-        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not np.isfinite(slope) or slope == 0:
-        return False
-    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
-
-
-def hourly_fatigue_allows_candidate(report):
-    """Only a positively confirmed healthy 1h fatigue state may pass selection or signal checks."""
-    return isinstance(report, dict) and report.get("status") == "healthy"
-
-
-def hourly_box_reentry_matches_side(setup, hourly):
-    """At the 1h box revisit, require live RSI ordering and the latest two histogram tips to align."""
-    if not isinstance(setup, dict) or hourly is None or len(hourly) < 2:
-        return False
-    side = setup.get("side")
-    if side not in ("BUY", "SELL") or "macd_hist" not in hourly:
-        return False
-    if not histogram_tip_slope_matches_side(hourly["macd_hist"].iloc[-2:].to_numpy(), side):
-        return False
-    live = indicator_line_snapshot(hourly)
-    return rsi_position_matches_side({**setup, **live})
-
-
-def rsi_cross_axis_matches_side(item):
-    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
-    try:
-        rsi = float(item["rsi_cross_rsi"])
-        slope = float(item["logreg_slope_pct"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
-        return False
-    if side == "BUY":
-        return rsi < 50 and slope > 0
-    if side == "SELL":
-        return rsi > 50 and slope < 0
-    return False
-
-
-def macd_cross_matches_side(item):
-    """Validate the immutable MACD cross direction and its location relative to zero."""
-    try:
-        value = float(item["macd_cross_value"])
-        signal = float(item["macd_cross_signal"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not item.get("macd_cross") or not (np.isfinite(value) and np.isfinite(signal)):
-        return False
-    if side == "BUY":
-        return value > signal and value < 0 and signal < 0
-    if side == "SELL":
-        return value < signal and value > 0 and signal > 0
-    return False
-
-
-def oscillator_positions_match_side(item):
-    return rsi_position_matches_side(item) and macd_position_matches_side(item)
-
-
-def candidate_report_eligible(item):
-    """Keep a setup eligible from its confirmed RSI cross + 1h histogram-tip slope.
-    Current oscillator movement does not erase the fixed box; the return-to-box
-    stage separately rechecks live RSI ordering and the current two-tip slope.
-    """
-    if not isinstance(item, dict):
-        return False
-    if item.get("side") not in ("BUY", "SELL"):
-        return False
-    # Legacy snapshots have no immutable RSI-cross candle fields; keep their
-    # previous strict live-oscillator validation during migration.
-    rsi_discovery_fields = (
-        "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
-        "rsi_cross_signal", "logreg_slope_pct", "zone_low", "zone_high",
-    )
-    if any(item.get(field) is None for field in rsi_discovery_fields):
-        return oscillator_positions_match_side(item)
-    try:
-        slope = float(item.get("logreg_slope_pct"))
-        low, high = float(item.get("zone_low")), float(item.get("zone_high"))
-    except (TypeError, ValueError):
-        return False
-    if not (np.isfinite(slope) and np.isfinite(low) and np.isfinite(high)
-            and low > 0 and high > low):
-        return False
-    if item["side"] == "BUY" and slope <= 0:
-        return False
-    if item["side"] == "SELL" and slope >= 0:
-        return False
-    return (
-        rsi_cross_axis_matches_side(item)
-        and macd_position_matches_side(item)
-    )
-
-
-def macd_position_description(item):
-    side = item.get("side")
-    try:
-        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
-    except (KeyError, TypeError, ValueError):
-        return "تأیید MACD نامشخص"
-    if not np.isfinite(slope) or slope == 0:
-        return "شیب خط اتصال دو نوک آخر هیستوگرام نامشخص یا صفر"
-    histogram_text = "صعودی" if slope > 0 else "نزولی"
-    aligned = (slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False)
-    return f"شیب خط اتصال دو نوک آخر هیستوگرام {histogram_text} ({'همسو' if aligned else 'خلاف جهت'} {side})"
-
-
-def rsi_position_description(item):
-    """Build the displayed RSI relationship from numeric values, never stale text fields."""
-    try:
-        value = float(item["rsi_value"])
-        signal = float(item["rsi_signal"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return "موقعیت RSI نامشخص"
-    if not np.isfinite(value) or not np.isfinite(signal):
-        return "موقعیت RSI نامشخص"
-    relation = "RSI بالاتر از Signal" if value > signal else (
-        "RSI پایین‌تر از Signal" if value < signal else "RSI برابر Signal"
-    )
-    if side in ("BUY", "SELL"):
-        aligned = (value > signal) if side == "BUY" else (value < signal)
-        return f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
-    return relation
-
-
-def update_top10_reserve(state, ranked_all, current_top10, now=None):
-    """Track up to ten recently displaced Top-10 setups without relaxing eligibility."""
-    now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
-    if now_value.tzinfo is None:
-        now_value = now_value.tz_localize("UTC")
-    now_text = now_value.tz_convert("UTC").isoformat()
-
-    def same_setup(left, right):
-        return (
-            left.get("symbol") == right.get("symbol")
-            and left.get("side") == right.get("side")
-            and left.get("setup_time") == right.get("setup_time")
-        )
-
-    ranked_by_symbol = {
-        item.get("symbol"): item for item in ranked_all
-        if isinstance(item, dict) and item.get("symbol")
-    }
-    current_by_symbol = {
-        item.get("symbol"): item for item in current_top10
-        if isinstance(item, dict) and item.get("symbol")
-    }
-    previous_main = state.get("top10_members", [])
-    previous_reserve = state.get("top10_reserve", [])
-    reserve_by_symbol = {}
-
-    # Retain reserve members only while their exact setup remains eligible.
-    for previous in previous_reserve:
-        symbol = previous.get("symbol")
-        latest = ranked_by_symbol.get(symbol)
-        if latest and same_setup(previous, latest) and symbol not in current_by_symbol:
-            reserve_by_symbol[symbol] = {
-                **latest,
-                "last_top10_at": previous.get("last_top10_at"),
-                "displaced_at": previous.get("displaced_at") or now_text,
-            }
-
-    # A former Top-10 member enters reserve only when still eligible but displaced.
-    for previous in previous_main:
-        symbol = previous.get("symbol")
-        latest = ranked_by_symbol.get(symbol)
-        if (symbol and symbol not in current_by_symbol and latest
-                and same_setup(previous, latest) and symbol not in reserve_by_symbol):
-            reserve_by_symbol[symbol] = {
-                **latest,
-                "last_top10_at": previous.get("last_top10_at") or now_text,
-                "displaced_at": now_text,
-            }
-
-    reserve = sorted(
-        reserve_by_symbol.values(),
-        key=lambda item: (
-            item.get("displaced_at") or "",
-            item.get("last_top10_at") or "",
-        ),
-        reverse=True,
-    )[:TOP_N]
-
-    next_members = []
-    previous_by_symbol = {
-        item.get("symbol"): item for item in previous_main
-        if isinstance(item, dict) and item.get("symbol")
-    }
-    for item in current_top10:
-        symbol = item.get("symbol")
-        previous = previous_by_symbol.get(symbol, {})
-        last_top10_at = (
-            previous.get("last_top10_at")
-            if same_setup(previous, item) else now_text
-        )
-        next_members.append({
-            "symbol": symbol,
-            "side": item.get("side"),
-            "setup_time": item.get("setup_time"),
-            "last_top10_at": last_top10_at or now_text,
-        })
-
-    state["top10_members"] = next_members
-    state["top10_reserve"] = reserve
-    return reserve
-
-
-def rank_candidates(items, limit=TOP_N):
-    """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
-    valid = []
-    for item in items:
-        if not item:
-            continue
-        # The original RSI cross and MACD histogram-tip confirmation establish
-        # the setup. Do not discard its fixed box when live oscillator lines move.
-        if not candidate_report_eligible(item):
-            continue
-        distance = item.get("distance_from_24h_extreme_pct")
-        if distance is None:
-            # Backward compatibility for existing BUY-only snapshots/tests.
-            distance = item.get("distance_from_day_low_pct")
-        try:
-            distance = float(distance)
-            slope_strength = float(item.get("rank_score", 0) or 0)
-        except (TypeError, ValueError):
-            continue
-        if not np.isfinite(distance) or distance < 0 or not np.isfinite(slope_strength) or slope_strength <= 0:
-            continue
-        item["distance_from_24h_extreme_pct"] = distance
-        valid.append(item)
-    if not valid:
-        return []
-    proximity_scores = _percentile_scores(
-        [float(x["distance_from_24h_extreme_pct"]) for x in valid],
-        higher_is_better=False,
-    )
-    slope_scores = _percentile_scores(
-        [float(x["rank_score"]) for x in valid],
-        higher_is_better=True,
-    )
-    for item, proximity, slope in zip(valid, proximity_scores, slope_scores):
-        item["proximity_score"] = proximity
-        item["slope_score"] = slope
-        item["average_score"] = (proximity + slope) / 2.0
-    ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
-    for rank, item in enumerate(ranked, 1):
-        item["rank"] = rank
-    return ranked
-
-
-async def get_json(session, url, params=None):
-    async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=20)) as response:
-        response.raise_for_status()
-        return await response.json()
-
-
-async def instruments(session):
-    data = await get_json(session, BASE + "/derivatives/api/v3/instruments")
-    return sorted({
-        item.get("symbol") for item in data.get("instruments", [])
-        if item.get("symbol", "").startswith("PF_")
-        and item.get("tradeable", True)
-        and item.get("suspended", False) is False
-    })
-
-
-def ticker_market_price(ticker, now=None):
-    """Use a fresh last fill; fall back to the live bid/ask midpoint or mark price."""
-    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
-    if now.tzinfo is None:
-        now = now.tz_localize("UTC")
-    last = pd.to_numeric(ticker.get("last"), errors="coerce")
-    stamp = pd.to_datetime(ticker.get("lastTime"), utc=True, errors="coerce")
-    if pd.notna(last) and float(last) > 0 and pd.notna(stamp):
-        age = (now.tz_convert("UTC") - stamp).total_seconds()
-        if -30 <= age <= 120:
-            return float(last)
-    bid = pd.to_numeric(ticker.get("bid"), errors="coerce")
-    ask = pd.to_numeric(ticker.get("ask"), errors="coerce")
-    if pd.notna(bid) and pd.notna(ask) and 0 < float(bid) <= float(ask):
-        return (float(bid) + float(ask)) / 2.0
-    mark = pd.to_numeric(ticker.get("markPrice"), errors="coerce")
-    return float(mark) if pd.notna(mark) and float(mark) > 0 else None
-
-
-async def current_market_prices(session):
-    """Fetch one batch of live Kraken Futures prices for all PF contracts."""
-    try:
-        data = await get_json(session, BASE + "/derivatives/api/v3/tickers")
-    except Exception as exc:
-        logging.warning("Live ticker snapshot unavailable: %s", exc)
-        return {}
-    prices = {}
-    for ticker in data.get("tickers", []):
-        symbol = str(ticker.get("symbol") or "").upper()
-        if not symbol.startswith("PF_"):
-            continue
-        price = ticker_market_price(ticker)
-        if price is not None:
-            prices[symbol] = price
-    return prices
-
-
-async def candles(session, symbol, timeframe, count):
-    data = await get_json(
-        session, f"{BASE}/api/charts/v1/trade/{symbol}/{timeframe}", {"count": count}
-    )
-    rows = data.get("candles", [])
-    if not rows:
-        return None
-    df = pd.DataFrame(rows)
-    df["time"] = pd.to_datetime(df["time"], unit="ms", utc=True)
-    df = df.set_index("time").sort_index()
-    for col in ("open", "high", "low", "close", "volume"):
-        if col in df:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-    return df.dropna(subset=["close"])
-
-
-async def telegram(session, message, reply_markup=None):
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
-    chat = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat:
-        logging.warning("Telegram secrets are not configured; message not delivered.")
-        return False
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {"chat_id": chat, "text": message}
-    # Inline controls are attached to this message, so the latest bot message owns the buttons.
-    payload["reply_markup"] = reply_markup or report_menu_keyboard()
-    # Telegram can reset transient connections; never let a report outage stop Kraken scanning.
-    for attempt in range(1, 4):
-        try:
-            async with session.post(url, json=payload, timeout=20) as response:
-                response.raise_for_status()
-                result = await response.json()
-                if not result.get("ok"):
-                    logging.warning("Telegram rejected message: %s", result)
-                    return False
-                return True
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            logging.warning("Telegram send attempt %d/3 failed: %s", attempt, exc)
-            if attempt < 3:
-                await asyncio.sleep(attempt)
-    return False
-
-
-def load_state():
-    try:
-        state = json.loads(STATE.read_text())
-        if not isinstance(state, dict):
-            return {}
-    except (OSError, ValueError):
-        return {}
-    # Migrate historical delivered-signal identities to the original 1h setup
-    # timestamp. This keeps deduplication intact even after the archive is cleared.
-    stable_keys = set(state.get("sent_setup_keys", []))
-    for item in state.get("saved_signals", []):
-        if not isinstance(item, dict):
-            continue
-        stamp = item.get("setup_time") or item.get("rsi_cross")
-        if item.get("symbol") and item.get("side") and stamp:
-            stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
-    state["sent_setup_keys"] = sorted(stable_keys)
-    return state
-
-
-def save_state(state):
-    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2))
-
-
-def save_candidates(candidates, btc_context=None):
-    # Last persistence boundary: never write a row whose current RSI ordering
-    # contradicts its BUY/SELL direction (including old in-memory rows).
-    valid = [
-        item for item in candidates
-        if isinstance(item, dict) and candidate_report_eligible(item)
-    ]
-    snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
-                "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
-                "btc_context": btc_context or {}}
-    CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
-
-
-def load_candidates():
-    try:
-        data = json.loads(CANDIDATES_FILE.read_text())
-        if isinstance(data, list):
-            snapshot = {"updated_at_tehran": "نامشخص", "candidates": data}
-        else:
-            snapshot = data if isinstance(data, dict) else {"candidates": []}
-        # Telegram reports must never expose stale/legacy rows whose RSI ordering
-        # is missing or now conflicts with their BUY/SELL direction.
-        snapshot["candidates"] = [
-            item for item in snapshot.get("candidates", [])
-            if isinstance(item, dict) and candidate_report_eligible(item)
-        ]
-        snapshot["count"] = len(snapshot["candidates"])
-        return snapshot
-    except (OSError, ValueError):
-        return {"candidates": []}
-
-
-def merge_persisted_state(local, remote):
-    """Merge scanner state with listener updates without undoing a user archive clear."""
-    merged = {**remote, **local}
-    local_clear = local.get("saved_signals_cleared_at")
-    remote_clear = remote.get("saved_signals_cleared_at")
-    clear_at = max((x for x in (local_clear, remote_clear) if x), default=None)
-    local_was_cleared = bool(remote_clear and (not local_clear or remote_clear > local_clear))
-
-    if local_was_cleared:
-        signals = list(remote.get("saved_signals", [])) + [
-            item for item in local.get("saved_signals", [])
-            if item.get("created_at_utc") and item["created_at_utc"] > remote_clear
-        ]
-    else:
-        signals = list(remote.get("saved_signals", [])) + list(local.get("saved_signals", []))
-        if clear_at:            signals = [
-                item for item in signals
-                if item.get("created_at_utc") and item["created_at_utc"] > clear_at
-            ]
-    unique = {}
-    for item in signals:
-        key = item.get("signal_key")
-        if key:
-            unique[key] = item
-    merged["saved_signals"] = list(unique.values())
-    merged["saved_signals_cleared_at"] = clear_at
-    merged["sent_signal_keys"] = sorted(
-        set(remote.get("sent_signal_keys", [])) | set(local.get("sent_signal_keys", []))
-    )
-    stable_keys = set(remote.get("sent_setup_keys", [])) | set(local.get("sent_setup_keys", []))
-    for item in merged.get("saved_signals", []):
-        if isinstance(item, dict):
-            stamp = item.get("setup_time") or item.get("rsi_cross")
-            if item.get("symbol") and item.get("side") and stamp:
-                stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
-    merged["sent_setup_keys"] = sorted(stable_keys)
-    if remote.get("telegram_offset") is not None or local.get("telegram_offset") is not None:
-        merged["telegram_offset"] = max(            int(remote.get("telegram_offset", 0) or 0),
-            int(local.get("telegram_offset", 0) or 0),
-        )
-    return merged
-
-
-async def publish_repo_json(session, path, value, message):
-    """Persist live snapshots/state to main through the GitHub contents API."""
-    token = os.getenv("GITHUB_TOKEN")
-    repository = os.getenv("GITHUB_REPOSITORY")
-    if not token or not repository:
-        logging.warning("Cannot publish %s: GitHub token/repository is missing", path)
-        return None
-    url = f"https://api.github.com/repos/{repository}/contents/{path}"
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    for attempt in range(4):
-        async with session.get(url, headers=headers, params={"ref": "main"},
-                               timeout=aiohttp.ClientTimeout(total=30)) as response:
-            if response.status == 404:
-                current = None
-            else:
-                response.raise_for_status()
-                current = await response.json()
-
-        outgoing = value
-        if path == "state.json" and current:
-            try:
-                remote_raw = base64.b64decode(current.get("content", "")).decode("utf-8")
-                remote_state = json.loads(remote_raw) if remote_raw else {}
-            except (ValueError, json.JSONDecodeError):
-                remote_state = {}
-            outgoing = merge_persisted_state(value, remote_state)
-
-        encoded = base64.b64encode(
-            json.dumps(outgoing, ensure_ascii=False, indent=2).encode("utf-8")
-        ).decode("ascii")
-        payload = {"message": message, "content": encoded, "branch": "main"}
-        if current and current.get("sha"):
-            payload["sha"] = current["sha"]
-        async with session.put(url, headers=headers, json=payload,
-                               timeout=aiohttp.ClientTimeout(total=30)) as response:
-            if response.status in (409, 422):
-                if attempt < 3:
-                    await asyncio.sleep(1 + attempt)
-                    continue
-                raise RuntimeError(f"GitHub write conflict for {path}")
-            response.raise_for_status()
-            await response.json()
-            return outgoing
-    return None
-
-
-def report_menu_keyboard(symbols=None):
-    """NEXUS-style inline controls: each asset opens its saved details and chart on demand."""
-    symbols = list(dict.fromkeys(str(s) for s in (symbols or []) if str(s).startswith("PF_")))
-    rows = []
-    for i in range(0, len(symbols), 2):
-        rows.append([
-            {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
-            for s in symbols[i:i+2]
-        ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
-    rows.append([
-        {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
-        {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
-    ])
-    rows.append([{"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}])
-    rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
-    return {"inline_keyboard": rows}
-
-
-def format_filter_report(snapshot):
-    """Show the latest scan's independent filter counts for BUY and SELL."""
-    diagnostics = snapshot.get("filter_diagnostics", {})
-    lines = [
-        "🧪 گزارش فیلترهای اسکن یک‌ساعته",
-        f"آخرین چرخه: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
-        f"تعداد ارزهای دارای جهت LogReg: {sum(int(v.get('logreg_direction', 0)) for v in diagnostics.values() if isinstance(v, dict))}",
-        "اعداد هر جهت مستقل هستند؛ هر مرحله تعداد عبور/رد/داده نامشخص را نشان می‌دهد.",
-    ]
-    for side, title in (("BUY", "🟢 BUY | شیب مثبت LogReg"), ("SELL", "🔴 SELL | شیب منفی LogReg")):
-        x = diagnostics.get(side, {})
-        lines.extend([
-            "",
-            f"{title}",
-            f"ارزهای دارای این جهت: {x.get('logreg_direction', 0)}",
-            f"RSI آخرین کندل همسو: {x.get('rsi_position_aligned', 0)} | مخالف: {x.get('rsi_position_opposed', 0)} | نامشخص: {x.get('rsi_position_unknown', 0)}",
-            f"شرط دو موقعیت RSI در چهار کندل و وضعیت نهایی: قبول {x.get('rsi_cross_formed', 0)} | رد {x.get('rsi_cross_not_formed', 0)} | نامشخص {x.get('rsi_cross_unknown', 0)}",
-            f"عبور از مرحله RSI: {x.get('rsi_passed', 0)}",
-            f"مرحله دوم MACD (فقط روی قبول‌شده‌های RSI) — همسو: {x.get('macd_aligned', 0)} | مخالف: {x.get('macd_opposed', 0)} | نامشخص: {x.get('macd_unknown', 0)}",
-            f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
-            f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
-        ])
-    if not diagnostics:
-        lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
-    return "\n".join(lines)
-
-
-def technical_rating_dot(value):
-    """Match NEXUS SMC: green bullish, red bearish, yellow neutral, white unavailable."""
-    return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}.get(value, "⚪")
-
-
-def format_candidate_report(snapshot, now=None):
-    candidates = [
-        item for item in snapshot.get("candidates", [])
-        if isinstance(item, dict) and candidate_report_eligible(item)
-    ]
-    lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
-             f"تعداد واجد شرایط: {len(candidates)}",
-             "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
-             format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
-    for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
-        fatigue = x.get("hourly_fatigue_score")
-        fatigue_text = f"{fatigue}/100" if fatigue is not None else (
-            f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
-        )
-        ratings = x.get("technical_ratings_all") or {}
-        rating_text = " | ".join(
-            f"{tf} {technical_rating_dot(ratings.get(tf))}"
-            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-        )
-        lines.append(
-            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
-            f"خستگی 1h: {fatigue_text}\n"
-            f"Technical Rating: {rating_text}\n"
-            f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
-            f"تریگر 5m: {trigger_mark(x.get('trigger_5m_pass', bool(x.get('trigger_5m'))))}"
-        )
-    if not candidates:
-        lines.append("در آخرین چرخه ارز واجد شرایطی پیدا نشد.")
-    return "\n".join(lines)
-
-
-def elapsed_duration(timestamp, now=None):
-    if not timestamp: return 'نامشخص'
-    try:
-        event = pd.Timestamp(timestamp)
-        event = event.tz_localize('UTC') if event.tzinfo is None else event.tz_convert('UTC')
-        current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz='UTC')
-        current = current.tz_localize('UTC') if current.tzinfo is None else current.tz_convert('UTC')
-        seconds = max(0, int((current - event).total_seconds()))
-    except (TypeError, ValueError, OverflowError): return 'نامشخص'
-    hours, remainder = divmod(seconds, 3600)
-    minutes = remainder // 60
-    return f'{hours} ساعت و {minutes} دقیقه' if hours else f'{minutes} دقیقه'
-
-def latest_rsi_cross_index(d):
-    """Return the positional index of the latest adjacent, valid RSI/Signal cross."""
-    if d is None or len(d) < 2 or not {'rsi', 'rsi_sig'}.issubset(d.columns):
-        return None
-    diff = (
-        pd.to_numeric(d['rsi'], errors='coerce')
-        - pd.to_numeric(d['rsi_sig'], errors='coerce')
-    ).to_numpy(dtype=float)
-    for i in range(len(diff) - 1, 0, -1):
-        previous, current = diff[i - 1], diff[i]
-        if not (np.isfinite(previous) and np.isfinite(current)):
-            continue
-        if previous == 0 or current == 0:
-            continue
-        if (previous < 0 < current) or (previous > 0 > current):
-            return i
-    return None
-
-
-def latest_rsi_cross_time(d):
-    index = latest_rsi_cross_index(d)
-    return d.index[index].isoformat() if index is not None else None
-
-
-def build_btc_signal_context(d, technical_rating=None):
-    result = {
-        'btc_rsi_direction': 'نامشخص',
-        'btc_rsi_relation': 'نامشخص',
-        'btc_rsi_value': None,
-        'btc_rsi_signal': None,
-        'btc_rsi_cross_time': None,
-        'btc_rsi_cross_axis_position': 'نامشخص',
-        'btc_rsi_cross_price': None,
-        'btc_rsi_cross_lr_mid': None,
-        'btc_lr_mid': None,
-        'btc_lr_slope_pct': None,
-        'btc_lr_slope_direction': 'نامشخص',
-        'btc_last_close': None,
-        'btc_last_close_lr_mid': None,
-        'btc_last_close_axis_position': 'نامشخص',
-        'btc_macd_value': None,
-        'btc_macd_signal': None,
-        'btc_macd_relation': 'نامشخص',
-        'btc_macd_hist': None,
-        'btc_macd_hist_slope': None,
-        'btc_macd_zero_position': 'نامشخص',
-        'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {},
-    }
-    if d is None or d.empty:
-        return result
-    try:
-        latest = d.iloc[-1]
-        rsi, signal = float(latest['rsi']), float(latest['rsi_sig'])
-        if np.isfinite(rsi) and np.isfinite(signal):
-            result['btc_rsi_value'] = rsi
-            result['btc_rsi_signal'] = signal
-            result['btc_rsi_relation'] = (
-                'RSI بالاتر از Signal' if rsi > signal
-                else 'RSI پایین‌تر از Signal' if rsi < signal
-                else 'RSI برابر Signal'
-            )
-            if rsi != signal:
-                result['btc_rsi_direction'] = 'صعودی' if rsi > signal else 'نزولی'
-    except (KeyError, TypeError, ValueError):
-        pass
-    try:
-        mid, slope = float(latest['lr_mid']), float(latest['lr_slope_pct'])
-        if np.isfinite(mid):
-            result['btc_lr_mid'] = mid
-        if np.isfinite(slope):
-            result['btc_lr_slope_pct'] = slope
-            result['btc_lr_slope_direction'] = (
-                'مثبت و رو به بالا' if slope > 0
-                else 'منفی و رو به پایین' if slope < 0
-                else 'تقریباً افقی'
-            )
-    except (KeyError, TypeError, ValueError):
-        pass
-    # Latest closed 1h candle position versus the current LogReg midline.
-    try:
-        last_close, last_mid = float(latest['close']), float(latest['lr_mid'])
-        if np.isfinite(last_close) and np.isfinite(last_mid):
-            result['btc_last_close'] = last_close
-            result['btc_last_close_lr_mid'] = last_mid
-            result['btc_last_close_axis_position'] = (
-                'بالاتر از خط میانی' if last_close > last_mid
-                else 'پایین‌تر از خط میانی' if last_close < last_mid
-                else 'روی خط میانی'
-            )
-    except (KeyError, TypeError, ValueError):
-        pass
-    try:
-        macd_value, macd_signal = float(latest['macd']), float(latest['macd_sig'])
-        hist = float(latest['macd_hist'])
-        previous_hist = float(d['macd_hist'].iloc[-2]) if len(d) >= 2 else float('nan')
-        if all(np.isfinite(v) for v in (macd_value, macd_signal, hist)):
-            result.update({
-                'btc_macd_value': macd_value,
-                'btc_macd_signal': macd_signal,
-                'btc_macd_relation': (
-                    'MACD بالاتر از Signal' if macd_value > macd_signal
-                    else 'MACD پایین‌تر از Signal' if macd_value < macd_signal
-                    else 'MACD برابر Signal'
-                ),
-                'btc_macd_hist': hist,
-                'btc_macd_zero_position': (
-                    'مثبت' if hist > 0 else 'منفی' if hist < 0 else 'صفر'
-                ),
-            })
-            if np.isfinite(previous_hist):
-                result['btc_macd_hist_slope'] = hist - previous_hist
-    except (KeyError, TypeError, ValueError):
-        pass
-    cross_index = latest_rsi_cross_index(d)
-    if cross_index is not None:
-        result['btc_rsi_cross_time'] = d.index[cross_index].isoformat()
-        try:
-            cross = d.iloc[cross_index]
-            price, mid = float(cross['close']), float(cross['lr_mid'])
-            if np.isfinite(price) and np.isfinite(mid):
-                result['btc_rsi_cross_price'] = price
-                result['btc_rsi_cross_lr_mid'] = mid
-                result['btc_rsi_cross_axis_position'] = (
-                    'بالای محور میانی' if price > mid
-                    else 'زیر محور میانی' if price < mid
-                    else 'روی محور میانی'
-                )
-        except (KeyError, TypeError, ValueError):
-            pass
-    return result
-
-
-def format_btc_signal_context(btc, now=None):
-    btc = btc or {}
-    slope = btc.get('btc_lr_slope_pct')
-    slope_text = (
-        f"{float(slope):+.5f}% ({btc.get('btc_lr_slope_direction', 'نامشخص')})"
-        if isinstance(slope, (int, float)) and np.isfinite(float(slope))
-        else "ناموجود"
-    )
-    cross_position = btc.get('btc_rsi_cross_axis_position', 'نامشخص')
-    cross_price = _display_number(btc.get('btc_rsi_cross_price'), 8)
-    cross_mid = _display_number(btc.get('btc_rsi_cross_lr_mid'), 8)
-    return (
-        "━━ وضعیت بیت‌کوین | 1h ━━\n"
-        f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
-        f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\n"
-        f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\n"
-        f"موقعیت آخرین کندل بسته‌شده 1h: قیمت {_display_number(btc.get('btc_last_close'), 8)} در برابر خط میانی LogReg {_display_number(btc.get('btc_last_close_lr_mid'), 8)}؛ {btc.get('btc_last_close_axis_position', 'نامشخص')}\n"
-        f"شیب محور میانی LogReg: {slope_text}\n"
-        f"━━ MACD بیت‌کوین | 1h ━━\n"
-        f"MACD: {_display_number(btc.get('btc_macd_value'), 8)} | Signal: {_display_number(btc.get('btc_macd_signal'), 8)}؛ {btc.get('btc_macd_relation', 'نامشخص')}\n"
-        f"هیستوگرام: {_display_number(btc.get('btc_macd_hist'), 8)} ({btc.get('btc_macd_zero_position', 'نامشخص')})"
-        + (
-            f" | تغییر نسبت به کندل قبل: {float(btc['btc_macd_hist_slope']):+.8g}"
-            if isinstance(btc.get('btc_macd_hist_slope'), (int, float))
-            and np.isfinite(float(btc['btc_macd_hist_slope'])) else ""
-        )
-    )
-
-async def send_btc_status(session, state=None):
-    """Send a fresh BTC 1h context report followed by the standard BTC chart."""
-    btc_frame = await candles(session, "PF_XBTUSD", "1h", LOOKBACK + 35)
-    btc_closed = closed_candles(btc_frame, 3600)
-    btc_data = (
-        indicators(btc_closed)
-        if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
-    )
-    try:
-        btc_ratings = await fetch_technical_ratings(session, ["PF_XBTUSD"])
-    except Exception as exc:
-        logging.warning("BTC Technical Rating unavailable for manual status: %s", exc)
-        btc_ratings = {}
-    context = build_btc_signal_context(
-        btc_data, btc_ratings.get("PF_XBTUSD", {})
-    )
-    message = (
-        "₿ آخرین وضعیت بیت‌کوین | PF_XBTUSD\n"
-        + format_btc_signal_context(context)
-        + "\nTechnical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): "
-        + " ".join(
-            technical_rating_dot((context.get("btc_technical_ratings_all") or {}).get(tf))
-            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-        )
-    )
-    delivered = await telegram(
-        session, message,
-        report_menu_keyboard([
-            item.get("symbol") for item in load_candidates().get("candidates", [])
-            if item.get("symbol")
-        ]),
-    )
-    if not delivered:
-        raise RuntimeError("ارسال گزارش وضعیت بیت‌کوین در تلگرام ناموفق بود.")
-    await send_chart(session, "PF_XBTUSD", state)
-    return context
-
-
-def format_signal_message(entry, btc_context=None, now=None):
-    btc = btc_context or {}
-    side = entry.get('side')
-    side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
-    ratings = entry.get('technical_ratings_all') or {}
-    rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    btc_ratings = btc.get('btc_technical_ratings_all') or {}
-    btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
-                 if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
-    return (
-        f'{side_emoji} سیگنال خودکار\n'
-        f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
-        f'قیمت ورود: {float(entry["price"]):.8g}\n'
-        f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
-        f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
-        f'اهرم محاسباتی: {float(entry["leverage"]):.2f}x (زیان مارجین در استاپ ≈ 30%)\n'
-        f'حد سود تخمینی 24h: {float(entry["tp_24h"]):.8g}\n'
-        f'نسبت سود به زیان: 1:{float(entry["risk_reward"]):.2f}\n'
-        f'شیب علامت‌دار محور میانی LogReg یک‌ساعته: {float(entry["logreg_slope_pct"]):+.5f}%\n'
-        f'باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n'
-        f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
-        f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
-        f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
-        f'تقاطع MACD 1h: {elapsed_duration(entry.get("macd_cross"), now)} قبل؛ محل تقاطع {entry.get("macd_cross_zero_position", "نامشخص")} (MACD { _display_number(entry.get("macd_cross_value"), 6)} / Signal {_display_number(entry.get("macd_cross_signal"), 6)})\n'
-        f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
-        f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
-        f'زمان تهران: {tehran_now()}\n'
-        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
-        f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
-        f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
-        f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
-    )
-
-def signal_already_sent(state, symbol, key, side=None, setup_time=None):
-    """Deduplicate by the original RSI-cross setup, not the changing scan candle."""
-    if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
-        return True
-    if setup_time and side:
-        stable_key = f"{symbol}:{side}:{setup_time}"
-        if stable_key in state.get("sent_setup_keys", []):
-            return True
-        if any(
-            isinstance(item, dict)
-            and item.get("symbol") == symbol
-            and item.get("side") == side
-            and (item.get("setup_time") or item.get("rsi_cross")) == setup_time
-            for item in state.get("saved_signals", [])
-        ):
-            return True
-    return any(
-        isinstance(item, dict) and item.get("signal_key") == key
-        for item in state.get("saved_signals", [])
-    )
-
-
-def archive_signal(state, entry, key, btc_context=None):
-    """Store an immutable copy of the exact trade plan and BTC context delivered."""
-    history = state.setdefault("saved_signals", [])
-    setup_time = entry.get("setup_time") or entry.get("rsi_cross")
-    stable_key = (
-        f"{entry.get('symbol')}:{entry.get('side')}:{setup_time}"
-        if entry.get("symbol") and entry.get("side") and setup_time else None
-    )
-    if any(x.get("signal_key") == key for x in history):
-        return False
-    if stable_key and stable_key in state.setdefault("sent_setup_keys", []):
-        return False
-    saved = dict(entry)
-    saved["btc_context"] = dict(btc_context or {})
-    saved["created_at_tehran"] = tehran_now()
-    saved["created_at_utc"] = datetime.now(timezone.utc).isoformat()
-    saved["signal_key"] = key
-    history.append(saved)
-    keys = state.setdefault("sent_signal_keys", [])
-    if key not in keys:
-        keys.append(key)
-    if stable_key:
-        stable_keys = state.setdefault("sent_setup_keys", [])
-        if stable_key not in stable_keys:
-            stable_keys.append(stable_key)
-    return True
-
-
-def _saved_checkpoint_price(signal, hours):
-    """Read an archived price checkpoint without deriving or fabricating missing data."""
-    checks = signal.get("price_checks") or signal.get("checkpoints") or {}
-    if isinstance(checks, dict):
-        for key in (f"{hours}h", str(hours), f"{hours}_hour"):
-            value = checks.get(key)
-            if isinstance(value, dict):
-                value = value.get("price")
-            if value is not None:
-                return value
-    for key in (
-        f"price_{hours}h", f"price_after_{hours}h",
-        f"price_at_{hours}h", f"price_{hours}_hours",
-    ):
-        if signal.get(key) is not None:
-            return signal[key]
-    return None
-
-
-def _saved_first_touch(signal):
-    value = (
-        signal.get("first_touch")
-        or signal.get("first_touch_result")
-        or signal.get("first_hit")
-        or signal.get("first_result")
-    )
-    if isinstance(value, dict):
-        value = value.get("type") or value.get("result") or value.get("status")
-    normalized = str(value or "").strip().upper()
-    if normalized in ("SL", "STOP", "STOP_LOSS", "STOPLOSS", "LOSS") or "🟥 SL" in normalized or normalized.startswith("SL "):
-        return "🟥 SL (حد ضرر زودتر لمس شد)"
-    if normalized in ("TP", "TAKE_PROFIT", "TAKEPROFIT", "PROFIT", "TARGET") or "🟩 TP" in normalized or normalized.startswith("TP "):
-        return "🟩 TP (حد سود زودتر لمس شد)"
-    return "⏳ هنوز هیچ‌کدام لمس نشده"
-
-
-def _saved_signal_marker(signal):
-    direction = "🟢🟢" if signal.get("side") == "BUY" else "🔴🔴"
-    if any(signal.get(key) is True for key in (
-        "daily_top10", "is_daily_top10", "daily_top10_member",
-    )):
-        direction += "🟣"
-    return direction
-
-
-def format_saved_signal(x, n=None, btc_fallback=None):
-    """NEXUS-style compact archived-signal line; keep missing checkpoints as dashes."""
-    checkpoints = []
-    for hours, label in ((1, "۱ساعت"), (6, "۶ساعت"), (12, "۱۲ساعت"), (24, "۲۴ساعت")):
-        value = _saved_checkpoint_price(x, hours)
-        price = "—" if value is None else _display_number(value, 8).rstrip("0").rstrip(".")
-        checkpoints.append(f"{label}: {price}")
-    return (
-        f"{_saved_signal_marker(x)} {x.get('symbol', '?')} | "
-        f"صدور: {_display_number(x.get('price'), 8).rstrip('0').rstrip('.')} | "
-        f"SL: {_display_number(x.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
-        f"TP: {_display_number(x.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
-        + " | ".join(checkpoints)
-        + f" | اولین برخورد: {_saved_first_touch(x)}"
-    )
-
-
-def format_latest_saved_signal(signal):
-    return (
-        f"آخرین سیگنال ذخیره‌شده:\n"
-        f"{_saved_signal_marker(signal)} {signal.get('symbol', '?')} | "
-        f"SL: {_display_number(signal.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
-        f"TP: {_display_number(signal.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
-        f"نتیجه اولین برخورد: "
-        f"{'🟩 TP' if '🟩 TP' in _saved_first_touch(signal) else '🟥 SL' if '🟥 SL' in _saved_first_touch(signal) else '⏳ باز'}"
-    )
-
-
-async def send_saved_signals(session, state):
-    saved = state.get("saved_signals", [])
-    snapshot = load_candidates()
-    current = snapshot.get("candidates", [])
-    current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
-    if not saved:
-        delivered = await telegram(
-            session, "🗂 هنوز سیگنالی ذخیره نشده است.",
-            report_menu_keyboard(current_symbols),
-        )
-        if not delivered:
-            raise RuntimeError("Saved-signal empty report was not delivered")
-        return
-    for start in range(0, len(saved), 12):
-        batch = saved[start:start+12]
-        batch_symbols = [
-            item.get("symbol") for item in batch
-            if isinstance(item, dict) and item.get("symbol")
-        ]
-        keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + batch_symbols)))
-        lines = [format_saved_signal(item) for item in batch]
-        if start + len(batch) >= len(saved):
-            lines.extend(["", format_latest_saved_signal(saved[-1])])
-        delivered = await telegram(
-            session, "\\n".join(lines), keyboard,
-        )
-        if not delivered:
-            raise RuntimeError(f"Saved-signal report batch {start//12 + 1} was not delivered")
-
-
-def format_candidate_detail(candidate, snapshot):
-    side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
-    low, high = candidate.get("zone_low"), candidate.get("zone_high")
-    zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "باکس حمایت/مقاومت در دسترس نیست"
-    live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
-    ratings = candidate.get("technical_ratings_all") or {}
-    rating_text = " ".join(
-        f"{tf} {technical_rating_dot(ratings.get(tf))}"
-        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-    )
-    return (
-        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
-        f"Technical Rating: {rating_text}\n"
-        f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
-        f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
-        f"امتیاز نزدیکی به {'کف' if candidate.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
-        f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | قدرت شیب جهت‌دار: {float(candidate.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(candidate.get('logreg_slope_pct', 0)):.5f}%)\n"
-        f"کف/سقف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g} / {float(candidate.get('day_high_24h', 0)):.8g}\n"
-        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
-        f"قیمت زنده بازار: {live_price}\n"
-        f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
-        f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
-        f"تقاطع RSI: {candidate.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(candidate.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(candidate.get('rsi_cross_lr_mid'), 8)} ({candidate.get('rsi_cross_axis_position', 'نامشخص')})\n"
-        f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
-        f"تقاطع MACD 1h: {elapsed_duration(candidate.get('macd_cross'))} قبل؛ محل تقاطع {candidate.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(candidate.get('macd_cross_value'), 6)} / Signal {_display_number(candidate.get('macd_cross_signal'), 6)})\n"
-        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
-        f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
-        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
-        f"{format_btc_signal_context(snapshot.get('btc_context') or {})}\n"
-        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
-    )
-
-
-async def handle_asset_callback(session, state, symbol):
-    """NEXUS-style lazy detail action: read the saved top-10 row, then send its chart."""
-    if not symbol.startswith("PF_") or len(symbol) > 32:
-        await telegram(session, "⚠️ شناسه ارز معتبر نیست.")
-        return
-    snapshot = load_candidates()
-    candidates = snapshot.get("candidates", [])
-    candidate = next((item for item in candidates
-                      if item.get("symbol") == symbol and candidate_report_eligible(item)), None)
-    if candidate is not None:
-        await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
-    else:
-        archived = next((
-            item for item in state.get("saved_signals", [])
-            if isinstance(item, dict) and item.get("symbol") == symbol
-        ), None)
-        if archived is None:
-            await telegram(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
-        else:
-            await telegram(session, format_saved_signal(archived, 1, snapshot.get("btc_context") or {}), report_menu_keyboard([symbol]))
-    try:
-        await send_chart(session, symbol, state)
-    except Exception as exc:
-        await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
-
-
-async def handle_report_callback(session, state, action):
-    if action == "top10":
-        snap = load_candidates()
-        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
-        await telegram(session, format_candidate_report(snap), report_menu_keyboard(symbols))
-    elif action == "filters":
-        snap = load_candidates()
-        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
-        await telegram(session, format_filter_report(snap), report_menu_keyboard(symbols))
-    elif action == "signals":
-        await send_saved_signals(session, state)
-    elif action == "clear":
-        keyboard = {"inline_keyboard": [
-            [{"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
-             {"text": "انصراف", "callback_data": "report|clear_no"}],
-            [{"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
-             {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}],
-            [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}],
-        ]}
-        await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", keyboard)
-    elif action == "clear_yes":
-        removed = len(state.get("saved_signals", []))
-        state["saved_signals"] = []
-        await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.", report_menu_keyboard())
-    elif action == "clear_no":
-        await telegram(session, "عملیات پاک کردن لغو شد.", report_menu_keyboard())
-
-
-async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, technical_ratings=None):
-    async with sem:
-        try:
-            frame = await candles(session, symbol, "1h", LOOKBACK + 35)
-            if frame is None:
-                return None
-            closed = closed_candles(frame, 3600)
-            if closed is None or len(closed) < LOOKBACK:
-                return None
-            d = indicators(closed)
-            if d.empty or not np.isfinite(pd.to_numeric(pd.Series([d.lr_slope_pct.iloc[-1]]), errors="coerce").iloc[0]):
-                return None
-            rating = (technical_ratings or {}).get(symbol, {})
-            state.setdefault("filter_diagnostics", {})[symbol] = hourly_filter_diagnostic(d, rating)
-            # Keep the 1h close for signal math; use the live ticker only for zone eligibility.
-            current_price = (
-                (market_prices or {}).get(symbol)
-                if market_prices is not None else float(closed.close.iloc[-1])
-            )
-            current_slope = float(d.lr_slope_pct.iloc[-1])
-            # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
-            prior = state.setdefault("active_setups", {}).get(symbol)
-            if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
-                refreshed_zone = build_price_zone(closed, prior.get("side"), float(d.lr_mid.iloc[-1]))
-                if refreshed_zone:
-                    prior.update(refreshed_zone)
-                    prior["box_created_at"] = refreshed_zone["zone_created_at"]
-            detected = detect_hourly(closed, d)
-            setup = update_active_setups(
-                state, detected, symbol, current_price, current_slope,
-                require_rsi=False, require_macd=False,
-            )
-            if not setup or not setup.get("eligible"):
-                return None
-            # Keep the RSI-cross setup for three hours even before a box touch.
-            # Afterwards require a live box touch and both directional triggers
-            # on closed 15m/5m candles before it can remain in the ranked universe.
-            cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
-            if cross_age >= 3.0:
-                if not setup.get("in_zone"):
-                    return None
-                # On the later return to the fixed 1h box, re-check the same
-                # two-closed-bar histogram-tip slope and current RSI line order.
-                # This is separate from, and does not alter, the 15m/5m triggers.
-                if not hourly_box_reentry_matches_side(setup, d):
-                    return None
-                try:
-                    frame15, frame5 = await asyncio.gather(
-                        candles(session, symbol, "15m", 100),
-                        candles(session, symbol, "5m", 100),
-                    )
-                    trigger_now = pd.Timestamp.now(tz="UTC")
-                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
-                        return None
-                except Exception as exc:
-                    logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
-                    return None
-            # Technical Rating is report-only: retain its value and diagnostic
-            # classification, but never use it to include/exclude a candidate.
-            rating_1h = rating.get("ratings", {}).get("1h")
-            setup["technical_rating_1h"] = rating_1h
-            setup["technical_ratings_all"] = dict(rating.get("ratings", {}))
-            setup["technical_rating_source"] = rating.get("source", "TradingView Recommend.All")
-            setup["technical_rating_status"] = rating.get("status", "unavailable")
-            # Backfill cross-candle values for setups created before those report
-            # fields existed; recover only from the exact stored closed-candle timestamp.
-            if setup.get("rsi_cross") and not setup.get("rsi_cross_price"):
-                setup.update(cross_snapshot_from_indicators(
-                    d, setup.get("side"), setup.get("rsi_cross")
-                ))
-            # Refresh live oscillator values for display only. The original
-            # qualifying RSI cross and MACD histogram-tip evidence remain immutable;
-            # a later oscillator wiggle must not erase the stored support/resistance box.
-            live_rsi = indicator_line_snapshot(d)
-            for field in ("rsi_value", "rsi_signal", "macd_value", "macd_signal"):
-                if live_rsi.get(field) is not None:
-                    setup[field] = live_rsi[field]
-            # Compare BUYs with the 24h low and SELLs with the 24h high,
-            # using the last 24 CLOSED 1h candles and the live market price.
-            day_window = closed.iloc[-24:]
-            day_low = float(day_window.low.astype(float).min())
-            day_high = float(day_window.high.astype(float).max())
-            if (current_price is None or not np.isfinite(float(current_price))
-                    or float(current_price) <= 0 or day_low <= 0 or day_high <= 0):
-                return None
-            side = setup.get("side")
-            # Report the exact NEXUS SMC 1H fatigue score for this candidate.
-            # It is informational in top-10; the signal stage rechecks and blocks it.
-            fatigue_report = evaluate_hourly_fatigue(
-                closed.reset_index().to_dict("records"),
-                "bullish" if side == "BUY" else "bearish",
-            )
-            setup["hourly_fatigue_score"] = fatigue_report.get("score")
-            setup["hourly_fatigue_status"] = fatigue_report.get("status", "unknown")
-            if not hourly_fatigue_allows_candidate(fatigue_report):
-                logging.info("%s %s candidate rejected: 1h fatigue status=%s",
-                             symbol, side, fatigue_report.get("status", "unknown"))
-                return None
-            setup["hourly_fatigue_reason"] = fatigue_report.get("reason")
-            setup["hourly_fatigue_evidence_groups"] = fatigue_report.get("evidence_group_count")
-            if fatigue_report.get("status") == "unknown":
-                logging.warning("%s %s 1h fatigue unknown: %s (closed_candles=%d)",
-                                symbol, side, fatigue_report.get("reason"), len(closed))
-            # Convert signed LogReg slope into directional strength: positive BUY
-            # slope, or increasingly negative SELL slope, earns a higher score.
-            directional_slope = current_slope if side == "BUY" else -current_slope
-            if not np.isfinite(directional_slope) or directional_slope <= 0:
-                return None
-            # Set the live signed LogReg slope before the final eligibility gate:
-            # the fixed RSI-cross evidence is checked against this current slope.
-            setup["logreg_slope_pct"] = float(current_slope)
-            # Ranking uses immutable discovery RSI/MACD evidence plus the
-            # still-aligned live LogReg slope; later oscillator wiggles do not erase the box.
-            if not candidate_report_eligible(setup):
-                return None
-            setup["rank_score"] = float(directional_slope)
-            reference_24h = day_low if side == "BUY" else day_high
-            distance_from_extreme_pct = (
-                max(0.0, (float(current_price) - day_low) / day_low * 100.0)
-                if side == "BUY"
-                else max(0.0, (day_high - float(current_price)) / day_high * 100.0)
-            )
-            setup["day_low_24h"] = day_low
-            setup["day_high_24h"] = day_high
-            setup["reference_24h_price"] = reference_24h
-            setup["distance_from_24h_extreme_pct"] = distance_from_extreme_pct
-            # Keep the legacy field populated for older report consumers.
-            setup["distance_from_day_low_pct"] = distance_from_extreme_pct
-            return {**setup, "symbol": symbol}
-        except Exception as exc:
-            logging.warning("1h %s: %s", symbol, exc)
-            return None
-
-
-def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
-    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
-    if not hourly_last10 or entry <= 0:
-        return None
-    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
-    risk = entry - stop if side == "BUY" else stop - entry
-    if risk <= 0:
-        return None
-    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
-    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
-        return None
-    risk_fraction = risk / entry
-    reward = tp - entry if side == "BUY" else entry - tp
-    return {
-        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
-        "stop_distance_pct": risk_fraction * 100.0,
-        "risk_reward": reward / risk,
-        "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
-    }
-
-
-async def check_entry(session, sem, candidate, market_prices=None):
-    symbol, side = candidate["symbol"], candidate["side"]
-    async with sem:
-        try:
-            frame1, frame15, frame5 = await asyncio.gather(
-                candles(session, symbol, "1h", LOOKBACK + 35),
-                candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
-            )
-            now = pd.Timestamp.now(tz="UTC")
-            frame1 = closed_candles(frame1, 60 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
-            if frame1 is None or len(frame1) < 10:
-                return None
-            # Preserve the actual latest CLOSED candle. Dropping NaN rows here
-            # would silently backfill RSI/MACD confirmation from an older candle.
-            latest_lr = indicators(frame1)
-            if latest_lr.empty:
-                return None
-            latest_row = latest_lr.iloc[-1]
-            required_latest = ("lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig")
-            if any(
-                col not in latest_row or not np.isfinite(float(latest_row[col]))
-                for col in required_latest
-            ):
-                return None
-            # NEXUS SMC directional fatigue guard: closed 1h candles only.
-            # Unknown fatigue data fails closed so no unchecked signal is emitted.
-            fatigue = evaluate_hourly_fatigue(
-                frame1.reset_index().to_dict("records"),
-                "bullish" if side == "BUY" else "bearish",
-            )
-            if not hourly_fatigue_allows_candidate(fatigue):
-                logging.info("%s %s entry rejected: 1h fatigue status=%s (%s)",
-                             symbol, side, fatigue.get("status", "unknown"), fatigue.get("reason"))
-                return None
-            # Recheck the original 1h RSI crossover candle against its own LogReg
-            # midline. BUY must have crossed below it; SELL must have crossed above it.
-            if not rsi_cross_axis_matches_side(candidate):
-                logging.info(
-                    "%s %s entry rejected: 1h RSI crossover candle is missing or on the wrong LogReg side",
-                    symbol, side,
-                )
-                return None
-            # Recheck the signed 1h LogReg slope at signal time. The stored
-            # RSI-cross/MACD discovery event remains valid while its fixed box lives;
-            # a later oscillator-line recross does not erase a return-to-box setup.
-            signal_indicators = indicator_line_snapshot(latest_lr)
-            latest_slope = float(latest_lr.lr_slope_pct.iloc[-1])
-            if not np.isfinite(latest_slope) or (
-                latest_slope <= 0 if side == "BUY" else latest_slope >= 0
-            ):
-                logging.info("%s %s entry rejected: 1h LogReg slope no longer aligned", symbol, side)
-                return None
-            t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
-            if not t15:
-                return None
-            t5 = trigger_5m(frame5, side)
-            if not t5:
-                return None
-            # Entry and zone eligibility use the fresh live Kraken ticker snapshot,
-            # never the last completed 10m candle close.
-            live_entry = (market_prices or {}).get(symbol)
-            if live_entry is None or not np.isfinite(float(live_entry)) or float(live_entry) <= 0:
-                logging.info("%s %s entry rejected: live market price unavailable", symbol, side)
-                return None
-            entry = float(live_entry)
-            # The live price must have touched the stored 10x1h support/resistance box;
-            # both touch and entry trigger must occur within 24h of box creation.
-            if not entry_zone_allowed(candidate, entry, now):
-                return None
-            signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
-            signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
-            last10 = frame1.iloc[-10:].to_dict("records")
-            # Project the next 24h from the regression state at signal time, not the old discovery candle.
-            plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
-            if not plan:
-                logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
-                return None
-            return {
-                "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
-                "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
-                "price": entry, **signal_indicators,
-                "hourly_fatigue_score": fatigue.get("score"),
-                "hourly_fatigue_status": fatigue.get("status"),
-                "hourly_fatigue_reason": fatigue.get("reason"),
-                "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
-                "technical_ratings_all": candidate.get("technical_ratings_all", {}),
-                "macd_setup_value": candidate.get("macd_setup_value", candidate.get("macd_value")),
-                "macd_setup_signal": candidate.get("macd_setup_signal", candidate.get("macd_signal")),
-                "macd_setup_hist_slope": candidate.get("macd_setup_hist_slope", candidate.get("macd_hist_slope")),
-                "macd_cross": candidate.get("macd_cross"),
-                "macd_cross_value": candidate.get("macd_cross_value"),
-                "macd_cross_signal": candidate.get("macd_cross_signal"),
-                "macd_cross_zero_position": candidate.get("macd_cross_zero_position"),
-                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
-                "rsi_cross": candidate.get("rsi_cross"),
-                "rsi_cross_price": candidate.get("rsi_cross_price"),
-                "rsi_cross_lr_mid": candidate.get("rsi_cross_lr_mid"),
-                "rsi_cross_axis_position": candidate.get("rsi_cross_axis_position"),
-                "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
-                "zone_source": candidate.get("zone_source", "unavailable_during_grace"),                "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
-            }
-        except Exception as exc:
-            logging.warning("Entry trigger %s: %s", symbol, exc)
-            return None
-
-
-def chart_keyboard(symbols):
-    rows = []
-    for i in range(0, len(symbols), 2):
-        rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
-    return {"inline_keyboard": rows}
-
-
-async def send_chart(session, symbol, state=None):
-    h1, m30, m15, btc = await asyncio.gather(
-        candles(session, symbol, "1h", 480), candles(session, symbol, "30m", 480),
-        candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480))
-    now = pd.Timestamp.now(tz="UTC")
-    def rows(frame, seconds):
-        frame = closed_candles(frame, seconds, now)
-        if frame is None: return []
-        data = frame.reset_index()
-        data["time"] = data["time"].astype("int64") // 10**6
-        return data.to_dict("records")
-    active = (state if state is not None else load_state()).get("active_setups", {}).get(symbol, {})
-    zone = None
-    if active.get("zone_low") is not None and active.get("zone_high") is not None:
-        zone = {
-            "side": active.get("side"), "low": float(active["zone_low"]),
-            "high": float(active["zone_high"]), "source": active.get("zone_source", "last_10x1h"),
-            "created_at": active.get("box_created_at") or active.get("zone_created_at"),
-            "valid_until": active.get("zone_valid_until", "34h from box creation"),
-        }
-    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
-    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
-    form = aiohttp.FormData()
-    form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
-    form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
-    current_symbols = [x.get("symbol") for x in load_candidates().get("candidates", []) if x.get("symbol")]
-    form.add_field("reply_markup", json.dumps(report_menu_keyboard(current_symbols), ensure_ascii=False))
-    async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
-                            timeout=aiohttp.ClientTimeout(total=90)) as response:
-        response.raise_for_status()
-        result = await response.json()
-        if not result.get("ok"): raise RuntimeError(f"Telegram sendPhoto failed: {result}")
-
-
-async def process_telegram_callbacks(session, state):
-    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), str(os.getenv("TELEGRAM_CHAT_ID", ""))
-    if not token or not chat:
-        return
-    try:
-        data = await get_json(
-            session, f"https://api.telegram.org/bot{token}/getUpdates",
-            {"offset": int(state.get("telegram_offset", 0)), "timeout": 0,
-             "allowed_updates": '["message","callback_query"]'}
-        )
-        for update in sorted(data.get("result", []), key=lambda x: x.get("update_id", 0)):
-            state["telegram_offset"] = int(update["update_id"]) + 1
-            callback = update.get("callback_query")
-            if callback:
-                message = callback.get("message") or {}
-                if str((message.get("chat") or {}).get("id", "")) != chat:
-                    continue
-                async with session.post(
-                    f"https://api.telegram.org/bot{token}/answerCallbackQuery",
-                    json={"callback_query_id": callback.get("id"), "text": "درخواست دریافت شد."},
-                    timeout=20
-                ) as response:
-                    response.raise_for_status()
-                action = str(callback.get("data") or "")
-                if action.startswith("asset|"):
-                    symbol = action.split("|", 1)[1]
-                    await handle_asset_callback(session, state, symbol)
-                elif action.startswith("chart|"):
-                    # Backward compatibility for already-delivered chart buttons.
-                    symbol = action.split("|", 1)[1]
-                    if symbol.startswith("PF_"):
-                        try:
-                            await send_chart(session, symbol, state)
-                        except Exception as exc:
-                            await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
-                elif action.startswith("report|"):
-                    await handle_report_callback(session, state, action.split("|", 1)[1])
-                continue
-
-    except Exception as exc:
-        logging.warning("Telegram update polling failed: %s", exc)
-
-async def dispatch_scanner_successor(session):
-    token = os.getenv("GITHUB_TOKEN")
-    repository = os.getenv("GITHUB_REPOSITORY")
-    if not token or not repository:
-        logging.error("Cannot chain scanner run: GITHUB_TOKEN or GITHUB_REPOSITORY is missing.")
-        return False
-    url = f"https://api.github.com/repos/{repository}/actions/workflows/scanner.yml/dispatches"
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    for attempt in range(5):
-        try:
-            async with session.post(
-                url, json={"ref": "main"}, headers=headers,
-                timeout=aiohttp.ClientTimeout(total=30),
-            ) as response:
-                if response.status in (201, 204):
-                    logging.info("Next continuous scanner run dispatched.")
-                    return True
-                body = await response.text()
-                raise RuntimeError(f"GitHub dispatch HTTP {response.status}: {body[:300]}")
-        except Exception as exc:
-            logging.warning("Scanner successor dispatch attempt %d/5 failed: %s", attempt + 1, exc)
-            if attempt < 4:
-                await asyncio.sleep(min(30, 2 ** (attempt + 1)))
-    logging.error("Scanner successor was not dispatched; guardian will recover it.")
-    return False
-
-
-def tehran_now():
-    return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
-
-
-async def main():
-    connector = aiohttp.TCPConnector(limit=WORKERS)
-    runtime = max(60, int(os.getenv("SCAN_RUNTIME_SECONDS", "210")))
-    deadline = time.monotonic() + runtime
-    async with aiohttp.ClientSession(connector=connector) as session:
-        symbols = await instruments(session)
-        logging.info("Loaded %d active PF futures contracts", len(symbols))
-        state = load_state()
-        # Telegram polling is owned by the independent long-poll listener workflow.
-        # The scanner only publishes snapshots and signal reports; it never competes for getUpdates.
-        sem = asyncio.Semaphore(WORKERS)
-        cycle = 0
-        last_top10_publish = 0.0
-        last_state_publish = 0.0
-        last_top10_signature = None
-        while time.monotonic() < deadline:
-            cycle += 1
-            # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
-            logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
-            market_prices = await current_market_prices(session)
-            logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
-            ratings = await fetch_technical_ratings(session, symbols)
-            rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
-            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))
-            btc_hourly = None
-            try:
-                btc_frame = await candles(session, 'PF_XBTUSD', '1h', LOOKBACK + 35)
-                btc_closed = closed_candles(btc_frame, 3600)
-                btc_data = indicators(btc_closed) if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
-                btc_hourly = build_btc_signal_context(btc_data, ratings.get('PF_XBTUSD', {}))
-            except Exception as exc:
-                logging.warning('BTC 1h signal context unavailable: %s', exc)
-                btc_hourly = build_btc_signal_context(None, ratings.get('PF_XBTUSD', {}))
-            state["filter_diagnostics"] = {}
-            hourly = await asyncio.gather(*(
-                scan_hourly_symbol(session, sem, s, state, market_prices, ratings) for s in symbols
-            ))
-            filter_summary = summarize_filter_diagnostics(state.get("filter_diagnostics", {}))
-            for side in ("BUY", "SELL"):
-                logging.info("1h FILTER %s: %s", side, json.dumps(filter_summary[side], ensure_ascii=False))
-            # Rank the complete eligible universe once; only the first ten are displayed.
-            # Former Top-10 members displaced by ranking may enter a separate signal-only reserve.
-            ranked_all = rank_candidates(hourly, limit=max(1, len(hourly)))
-            candidates = ranked_all[:TOP_N]
-            reserve_candidates = update_top10_reserve(
-                state, ranked_all, candidates
-            )
-            candidates = await refresh_candidate_triggers(session, sem, candidates)
-            save_candidates._diagnostics = filter_summary
-            save_candidates(candidates, btc_hourly)
-            snapshot = load_candidates()
-            snapshot_signature = "|".join(
-                f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
-                for c in candidates
-            )
-            publish_clock = time.monotonic()
-            if snapshot_signature != last_top10_signature or publish_clock - last_top10_publish >= 300:
-                try:
-                    published = await publish_repo_json(
-                        session, "top10.json", snapshot, "Refresh live top-10 scanner snapshot"
-                    )
-                    if published is not None:
-                        last_top10_signature = snapshot_signature
-                        last_top10_publish = time.monotonic()
-                except Exception as exc:
-                    logging.warning("Top-10 snapshot publish failed: %s", exc)
-            # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
-            signal_pool = list(candidates)
-            signal_symbols = {item.get("symbol") for item in signal_pool}
-            signal_pool.extend(
-                item for item in reserve_candidates
-                if item.get("symbol") not in signal_symbols
-            )
-            entries = await asyncio.gather(
-                *(check_entry(session, sem, c, market_prices) for c in signal_pool)
-            )
-            daily_top10_symbols = {
-                item.get("symbol") for item in candidates if item.get("symbol")
-            }
-            for entry in entries:
-                if not entry:
-                    continue
-                # Preserve the daily Top-10 marker in the archived report metadata.
-                entry["daily_top10"] = entry.get("symbol") in daily_top10_symbols
-                setup_identity = entry.get("setup_time") or entry.get("rsi_cross") or entry["hour_candle"]
-                key = f"{entry['symbol']}:{entry['side']}:{setup_identity}"
-                if signal_already_sent(
-                    state, entry["symbol"], key, entry["side"], setup_identity
-                ):
-                    continue
-                message = format_signal_message(entry, btc_hourly)
-                logging.info(message.replace("\n", " | "))
-                signal_symbols = list(dict.fromkeys(
-                    [x.get("symbol") for x in candidates if x.get("symbol")]
-                    + [entry.get("symbol")]
-                ))
-                delivered = await telegram(session, message, report_menu_keyboard(signal_symbols))
-                if delivered:
-                    archive_signal(state, entry, key, btc_hourly)
-                    state[entry["symbol"]] = key
-                    save_state(state)
-                    try:
-                        published_state = await publish_repo_json(
-                            session, "state.json", state, "Persist newly delivered scanner signal"
-                        )
-                        if published_state is not None:
-                            state = published_state
-                            save_state(state)
-                            last_state_publish = time.monotonic()
-                    except Exception as exc:
-                        logging.warning("Signal state publish failed: %s", exc)
-                    # Images are sent only when the user presses that asset's Telegram button.
-            save_state(state)
-            state_clock = time.monotonic()
-            if state_clock - last_state_publish >= 300:
-                try:
-                    published_state = await publish_repo_json(
-                        session, "state.json", state, "Refresh active scanner state and signal archive"
-                    )
-                    if published_state is not None:
-                        state = published_state
-                        save_state(state)
-                        last_state_publish = time.monotonic()
-                except Exception as exc:
-                    logging.warning("Scanner state publish failed: %s", exc)
-            remaining = deadline - time.monotonic()
-            if remaining > 0:
-                await asyncio.sleep(min(POLL_SECONDS, remaining))
-        # Queue the next bounded GitHub Actions run before this runner exits.
-        await dispatch_scanner_successor(session)
-
-
-
-def trigger_mark(value):
-    return "✓" if value else "✗"
-
-
-def _percentile_scores(values, higher_is_better):
-    """Map a metric to 0..100 percentile scores; tied values share their average rank."""
-    count = len(values)
-    if count <= 1:
-        return [100.0] * count
-    order = sorted(range(count), key=lambda i: values[i], reverse=higher_is_better)
-    scores = [0.0] * count
-    position = 0
-    while position < count:
-        end = position + 1
-        value = values[order[position]]
-        while end < count and values[order[end]] == value:
-            end += 1
-        average_rank = (position + end - 1) / 2.0
-        score = 100.0 - 100.0 * average_rank / (count - 1)
-        for offset in range(position, end):
-            scores[order[offset]] = score
-        position = end
-    return scores
-
-
-
-def rsi_position_matches_side(item):
-    """Fail closed unless the latest closed 1h RSI lines agree with the setup side."""
-    try:
-        value = float(item["rsi_value"])
-        signal = float(item["rsi_signal"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not (np.isfinite(value) and np.isfinite(signal)):
-        return False
-    if side == "BUY":
-        return value > signal
-    if side == "SELL":
-        return value < signal
-    return False
-
-
-def macd_position_matches_side(item):
-    """Require only the connected last-two histogram-tip slope to match BUY/SELL."""
-    side = item.get("side")
-    try:
-        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not np.isfinite(slope) or slope == 0:
-        return False
-    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
-
-
-def hourly_fatigue_allows_candidate(report):
-    """Only a positively confirmed healthy 1h fatigue state may pass selection or signal checks."""
-    return isinstance(report, dict) and report.get("status") == "healthy"
-
-
-def hourly_box_reentry_matches_side(setup, hourly):
-    """At the 1h box revisit, require live RSI ordering and the latest two histogram tips to align."""
-    if not isinstance(setup, dict) or hourly is None or len(hourly) < 2:
-        return False
-    side = setup.get("side")
-    if side not in ("BUY", "SELL") or "macd_hist" not in hourly:
-        return False
-    if not histogram_tip_slope_matches_side(hourly["macd_hist"].iloc[-2:].to_numpy(), side):
-        return False
-    live = indicator_line_snapshot(hourly)
-    return rsi_position_matches_side({**setup, **live})
-
-
-def rsi_cross_axis_matches_side(item):
-    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
-    try:
-        rsi = float(item["rsi_cross_rsi"])
-        slope = float(item["logreg_slope_pct"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
-        return False
-    if side == "BUY":
-        return rsi < 50 and slope > 0
-    if side == "SELL":
-        return rsi > 50 and slope < 0
-    return False
-
-
-def macd_cross_matches_side(item):
-    """Validate the immutable MACD cross direction and its location relative to zero."""
-    try:
-        value = float(item["macd_cross_value"])
-        signal = float(item["macd_cross_signal"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not item.get("macd_cross") or not (np.isfinite(value) and np.isfinite(signal)):
-        return False
-    if side == "BUY":
-        return value > signal and value < 0 and signal < 0
-    if side == "SELL":
-        return value < signal and value > 0 and signal > 0
-    return False
-
-
-def oscillator_positions_match_side(item):
-    return rsi_position_matches_side(item) and macd_position_matches_side(item)
-
-
-def candidate_report_eligible(item):
-    """Keep a setup eligible from its confirmed RSI cross + 1h histogram-tip slope.
-    Current oscillator movement does not erase the fixed box; the return-to-box
-    stage separately rechecks live RSI ordering and the current two-tip slope.
-    """
-    if not isinstance(item, dict):
-        return False
-    if item.get("side") not in ("BUY", "SELL"):
-        return False
-    # Legacy snapshots have no immutable RSI-cross candle fields; keep their
-    # previous strict live-oscillator validation during migration.
-    rsi_discovery_fields = (
-        "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
-        "rsi_cross_signal", "logreg_slope_pct", "zone_low", "zone_high",
-    )
-    if any(item.get(field) is None for field in rsi_discovery_fields):
-        return oscillator_positions_match_side(item)
-    try:
-        slope = float(item.get("logreg_slope_pct"))
-        low, high = float(item.get("zone_low")), float(item.get("zone_high"))
-    except (TypeError, ValueError):
-        return False
-    if not (np.isfinite(slope) and np.isfinite(low) and np.isfinite(high)
-            and low > 0 and high > low):
-        return False
-    if item["side"] == "BUY" and slope <= 0:
-        return False
-    if item["side"] == "SELL" and slope >= 0:
-        return False
-    return (
-        rsi_cross_axis_matches_side(item)
-        and macd_position_matches_side(item)
-    )
-
-
-def macd_position_description(item):
-    side = item.get("side")
-    try:
-        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
-    except (KeyError, TypeError, ValueError):
-        return "تأیید MACD نامشخص"
-    if not np.isfinite(slope) or slope == 0:
-        return "شیب خط اتصال دو نوک آخر هیستوگرام نامشخص یا صفر"
-    histogram_text = "صعودی" if slope > 0 else "نزولی"
-    aligned = (slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False)
-    return f"شیب خط اتصال دو نوک آخر هیستوگرام {histogram_text} ({'همسو' if aligned else 'خلاف جهت'} {side})"
-
-
-def rsi_position_description(item):
-    """Build the displayed RSI relationship from numeric values, never stale text fields."""
-    try:
-        value = float(item["rsi_value"])
-        signal = float(item["rsi_signal"])
-        side = item.get("side")
-    except (KeyError, TypeError, ValueError):
-        return "موقعیت RSI نامشخص"
-    if not np.isfinite(value) or not np.isfinite(signal):
-        return "موقعیت RSI نامشخص"
-    relation = "RSI بالاتر از Signal" if value > signal else (
-        "RSI پایین‌تر از Signal" if value < signal else "RSI برابر Signal"
-    )
-    if side in ("BUY", "SELL"):
-        aligned = (value > signal) if side == "BUY" else (value < signal)
-        return f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
-    return relation
-
-
-def update_top10_reserve(state, ranked_all, current_top10, now=None):
-    """Track up to ten recently displaced Top-10 setups without relaxing eligibility."""
-    now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
-    if now_value.tzinfo is None:
-        now_value = now_value.tz_localize("UTC")
-    now_text = now_value.tz_convert("UTC").isoformat()
-
-    def same_setup(left, right):
-        return (
-            left.get("symbol") == right.get("symbol")
-            and left.get("side") == right.get("side")
-            and left.get("setup_time") == right.get("setup_time")
-        )
-
-    ranked_by_symbol = {
-        item.get("symbol"): item for item in ranked_all
-        if isinstance(item, dict) and item.get("symbol")
-    }
-    current_by_symbol = {
-        item.get("symbol"): item for item in current_top10
-        if isinstance(item, dict) and item.get("symbol")
-    }
-    previous_main = state.get("top10_members", [])
-    previous_reserve = state.get("top10_reserve", [])
-    reserve_by_symbol = {}
-
-    # Retain reserve members only while their exact setup remains eligible.
-    for previous in previous_reserve:
-        symbol = previous.get("symbol")
-        latest = ranked_by_symbol.get(symbol)
-        if latest and same_setup(previous, latest) and symbol not in current_by_symbol:
-            reserve_by_symbol[symbol] = {
-                **latest,
-                "last_top10_at": previous.get("last_top10_at"),
-                "displaced_at": previous.get("displaced_at") or now_text,
-            }
-
-    # A former Top-10 member enters reserve only when still eligible but displaced.
-    for previous in previous_main:
-        symbol = previous.get("symbol")
-        latest = ranked_by_symbol.get(symbol)
-        if (symbol and symbol not in current_by_symbol and latest
-                and same_setup(previous, latest) and symbol not in reserve_by_symbol):
-            reserve_by_symbol[symbol] = {
-                **latest,
-                "last_top10_at": previous.get("last_top10_at") or now_text,
-                "displaced_at": now_text,
-            }
-
-    reserve = sorted(
-        reserve_by_symbol.values(),
-        key=lambda item: (
-            item.get("displaced_at") or "",
-            item.get("last_top10_at") or "",
-        ),
-        reverse=True,
-    )[:TOP_N]
-
-    next_members = []
-    previous_by_symbol = {
-        item.get("symbol"): item for item in previous_main
-        if isinstance(item, dict) and item.get("symbol")
-    }
-    for item in current_top10:
-        symbol = item.get("symbol")
-        previous = previous_by_symbol.get(symbol, {})
-        last_top10_at = (
-            previous.get("last_top10_at")
-            if same_setup(previous, item) else now_text
-        )
-        next_members.append({
-            "symbol": symbol,
-            "side": item.get("side"),
-            "setup_time": item.get("setup_time"),
-            "last_top10_at": last_top10_at or now_text,
-        })
-
-    state["top10_members"] = next_members
-    state["top10_reserve"] = reserve
-    return reserve
-
-
-def rank_candidates(items, limit=TOP_N):
-    """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
-    valid = []
-    for item in items:
-        if not item:
-            continue
-        # The original RSI cross and MACD histogram-tip confirmation establish
-        # the setup. Do not discard its fixed box when live oscillator lines move.
-        if not candidate_report_eligible(item):
-            continue
-        distance = item.get("distance_from_24h_extreme_pct")
-        if distance is None:
-            # Backward compatibility for existing BUY-only snapshots/tests.
-            distance = item.get("distance_from_day_low_pct")
-        try:
-            distance = float(distance)
-            slope_strength = float(item.get("rank_score", 0) or 0)
-        except (TypeError, ValueError):
-            continue
-        if not np.isfinite(distance) or distance < 0 or not np.isfinite(slope_strength) or slope_strength <= 0:
-            continue
-        item["distance_from_24h_extreme_pct"] = distance
-        valid.append(item)
-    if not valid:
-        return []
-    proximity_scores = _percentile_scores(
-        [float(x["distance_from_24h_extreme_pct"]) for x in valid],
-        higher_is_better=False,
-    )
-    slope_scores = _percentile_scores(
-        [float(x["rank_score"]) for x in valid],
-        higher_is_better=True,
-    )
-    for item, proximity, slope in zip(valid, proximity_scores, slope_scores):
-        item["proximity_score"] = proximity
-        item["slope_score"] = slope
-        item["average_score"] = (proximity + slope) / 2.0
-    ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
-    for rank, item in enumerate(ranked, 1):
-        item["rank"] = rank
-    return ranked
-
-
-async def get_json(session, url, params=None):
-    async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=20)) as response:
-        response.raise_for_status()
-        return await response.json()
-
-
-async def instruments(session):
-    data = await get_json(session, BASE + "/derivatives/api/v3/instruments")
-    return sorted({
-        item.get("symbol") for item in data.get("instruments", [])
-        if item.get("symbol", "").startswith("PF_")
-        and item.get("tradeable", True)
-        and item.get("suspended", False) is False
-    })
-
-
-def ticker_market_price(ticker, now=None):
-    """Use a fresh last fill; fall back to the live bid/ask midpoint or mark price."""
-    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
-    if now.tzinfo is None:
-        now = now.tz_localize("UTC")
-    last = pd.to_numeric(ticker.get("last"), errors="coerce")
-    stamp = pd.to_datetime(ticker.get("lastTime"), utc=True, errors="coerce")
-    if pd.notna(last) and float(last) > 0 and pd.notna(stamp):
-        age = (now.tz_convert("UTC") - stamp).total_seconds()
-        if -30 <= age <= 120:
-            return float(last)
-    bid = pd.to_numeric(ticker.get("bid"), errors="coerce")
-    ask = pd.to_numeric(ticker.get("ask"), errors="coerce")
-    if pd.notna(bid) and pd.notna(ask) and 0 < float(bid) <= float(ask):
-        return (float(bid) + float(ask)) / 2.0
-    mark = pd.to_numeric(ticker.get("markPrice"), errors="coerce")
-    return float(mark) if pd.notna(mark) and float(mark) > 0 else None
-
-
-async def current_market_prices(session):
-    """Fetch one batch of live Kraken Futures prices for all PF contracts."""
-    try:
-        data = await get_json(session, BASE + "/derivatives/api/v3/tickers")
-    except Exception as exc:
-        logging.warning("Live ticker snapshot unavailable: %s", exc)
-        return {}
-    prices = {}
-    for ticker in data.get("tickers", []):
-        symbol = str(ticker.get("symbol") or "").upper()
-        if not symbol.startswith("PF_"):
-            continue
-        price = ticker_market_price(ticker)
-        if price is not None:
-            prices[symbol] = price
-    return prices
-
-
-async def candles(session, symbol, timeframe, count):
-    data = await get_json(
-        session, f"{BASE}/api/charts/v1/trade/{symbol}/{timeframe}", {"count": count}
-    )
-    rows = data.get("candles", [])
-    if not rows:
-        return None
-    df = pd.DataFrame(rows)
-    df["time"] = pd.to_datetime(df["time"], unit="ms", utc=True)
-    df = df.set_index("time").sort_index()
-    for col in ("open", "high", "low", "close", "volume"):
-        if col in df:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-    return df.dropna(subset=["close"])
-
-
-async def telegram(session, message, reply_markup=None):
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
-    chat = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat:
-        logging.warning("Telegram secrets are not configured; message not delivered.")
-        return False
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {"chat_id": chat, "text": message}
-    # Inline controls are attached to this message, so the latest bot message owns the buttons.
-    payload["reply_markup"] = reply_markup or report_menu_keyboard()
-    # Telegram can reset transient connections; never let a report outage stop Kraken scanning.
-    for attempt in range(1, 4):
-        try:
-            async with session.post(url, json=payload, timeout=20) as response:
-                response.raise_for_status()
-                result = await response.json()
-                if not result.get("ok"):
-                    logging.warning("Telegram rejected message: %s", result)
-                    return False
-                return True
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            logging.warning("Telegram send attempt %d/3 failed: %s", attempt, exc)
-            if attempt < 3:
-                await asyncio.sleep(attempt)
-    return False
-
-
-def load_state():
-    try:
-        state = json.loads(STATE.read_text())
-        if not isinstance(state, dict):
-            return {}
-    except (OSError, ValueError):
-        return {}
-    # Migrate historical delivered-signal identities to the original 1h setup
-    # timestamp. This keeps deduplication intact even after the archive is cleared.
-    stable_keys = set(state.get("sent_setup_keys", []))
-    for item in state.get("saved_signals", []):
-        if not isinstance(item, dict):
-            continue
-        stamp = item.get("setup_time") or item.get("rsi_cross")
-        if item.get("symbol") and item.get("side") and stamp:
-            stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
-    state["sent_setup_keys"] = sorted(stable_keys)
-    return state
-
-
-def save_state(state):
-    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2))
-
-
-def save_candidates(candidates, btc_context=None):
-    # Last persistence boundary: never write a row whose current RSI ordering
-    # contradicts its BUY/SELL direction (including old in-memory rows).
-    valid = [
-        item for item in candidates
-        if isinstance(item, dict) and candidate_report_eligible(item)
-    ]
-    snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
-                "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
-                "btc_context": btc_context or {}}
-    CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
-
-
-def load_candidates():
-    try:
-        data = json.loads(CANDIDATES_FILE.read_text())
-        if isinstance(data, list):
-            snapshot = {"updated_at_tehran": "نامشخص", "candidates": data}
-        else:
-            snapshot = data if isinstance(data, dict) else {"candidates": []}
-        # Telegram reports must never expose stale/legacy rows whose RSI ordering
-        # is missing or now conflicts with their BUY/SELL direction.
-        snapshot["candidates"] = [
-            item for item in snapshot.get("candidates", [])
-            if isinstance(item, dict) and candidate_report_eligible(item)
-        ]
-        snapshot["count"] = len(snapshot["candidates"])
-        return snapshot
-    except (OSError, ValueError):
-        return {"candidates": []}
-
-
-def merge_persisted_state(local, remote):
-    """Merge scanner state with listener updates without undoing a user archive clear."""
-    merged = {**remote, **local}
-    local_clear = local.get("saved_signals_cleared_at")
-    remote_clear = remote.get("saved_signals_cleared_at")
-    clear_at = max((x for x in (local_clear, remote_clear) if x), default=None)
-    local_was_cleared = bool(remote_clear and (not local_clear or remote_clear > local_clear))
-
-    if local_was_cleared:
-        signals = list(remote.get("saved_signals", [])) + [
-            item for item in local.get("saved_signals", [])
-            if item.get("created_at_utc") and item["created_at_utc"] > remote_clear
-        ]
-    else:
-        signals = list(remote.get("saved_signals", [])) + list(local.get("saved_signals", []))
-        if clear_at:            signals = [
-                item for item in signals
-                if item.get("created_at_utc") and item["created_at_utc"] > clear_at
-            ]
-    unique = {}
-    for item in signals:
-        key = item.get("signal_key")
-        if key:
-            unique[key] = item
-    merged["saved_signals"] = list(unique.values())
-    merged["saved_signals_cleared_at"] = clear_at
-    merged["sent_signal_keys"] = sorted(
-        set(remote.get("sent_signal_keys", [])) | set(local.get("sent_signal_keys", []))
-    )
-    stable_keys = set(remote.get("sent_setup_keys", [])) | set(local.get("sent_setup_keys", []))
-    for item in merged.get("saved_signals", []):
-        if isinstance(item, dict):
-            stamp = item.get("setup_time") or item.get("rsi_cross")
-            if item.get("symbol") and item.get("side") and stamp:
-                stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
-    merged["sent_setup_keys"] = sorted(stable_keys)
-    if remote.get("telegram_offset") is not None or local.get("telegram_offset") is not None:
-        merged["telegram_offset"] = max(            int(remote.get("telegram_offset", 0) or 0),
-            int(local.get("telegram_offset", 0) or 0),
-        )
-    return merged
-
-
-async def publish_repo_json(session, path, value, message):
-    """Persist live snapshots/state to main through the GitHub contents API."""
-    token = os.getenv("GITHUB_TOKEN")
-    repository = os.getenv("GITHUB_REPOSITORY")
-    if not token or not repository:
-        logging.warning("Cannot publish %s: GitHub token/repository is missing", path)
-        return None
-    url = f"https://api.github.com/repos/{repository}/contents/{path}"
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    for attempt in range(4):
-        async with session.get(url, headers=headers, params={"ref": "main"},
-                               timeout=aiohttp.ClientTimeout(total=30)) as response:
-            if response.status == 404:
-                current = None
-            else:
-                response.raise_for_status()
-                current = await response.json()
-
-        outgoing = value
-        if path == "state.json" and current:
-            try:
-                remote_raw = base64.b64decode(current.get("content", "")).decode("utf-8")
-                remote_state = json.loads(remote_raw) if remote_raw else {}
-            except (ValueError, json.JSONDecodeError):
-                remote_state = {}
-            outgoing = merge_persisted_state(value, remote_state)
-
-        encoded = base64.b64encode(
-            json.dumps(outgoing, ensure_ascii=False, indent=2).encode("utf-8")
-        ).decode("ascii")
-        payload = {"message": message, "content": encoded, "branch": "main"}
-        if current and current.get("sha"):
-            payload["sha"] = current["sha"]
-        async with session.put(url, headers=headers, json=payload,
-                               timeout=aiohttp.ClientTimeout(total=30)) as response:
-            if response.status in (409, 422):
-                if attempt < 3:
-                    await asyncio.sleep(1 + attempt)
-                    continue
-                raise RuntimeError(f"GitHub write conflict for {path}")
-            response.raise_for_status()
-            await response.json()
-            return outgoing
-    return None
-
-
-def report_menu_keyboard(symbols=None):
-    """NEXUS-style inline controls: each asset opens its saved details and chart on demand."""
-    symbols = list(dict.fromkeys(str(s) for s in (symbols or []) if str(s).startswith("PF_")))
-    rows = []
-    for i in range(0, len(symbols), 2):
-        rows.append([
-            {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
-            for s in symbols[i:i+2]
-        ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
-    rows.append([
-        {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
-        {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
-    ])
-    rows.append([{"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}])
-    rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
-    return {"inline_keyboard": rows}
-
-
-def format_filter_report(snapshot):
-    """Show the latest scan's independent filter counts for BUY and SELL."""
-    diagnostics = snapshot.get("filter_diagnostics", {})
-    lines = [
-        "🧪 گزارش فیلترهای اسکن یک‌ساعته",
-        f"آخرین چرخه: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
-        f"تعداد ارزهای دارای جهت LogReg: {sum(int(v.get('logreg_direction', 0)) for v in diagnostics.values() if isinstance(v, dict))}",
-        "اعداد هر جهت مستقل هستند؛ هر مرحله تعداد عبور/رد/داده نامشخص را نشان می‌دهد.",
-    ]
-    for side, title in (("BUY", "🟢 BUY | شیب مثبت LogReg"), ("SELL", "🔴 SELL | شیب منفی LogReg")):
-        x = diagnostics.get(side, {})
-        lines.extend([
-            "",
-            f"{title}",
-            f"ارزهای دارای این جهت: {x.get('logreg_direction', 0)}",
-            f"RSI آخرین کندل همسو: {x.get('rsi_position_aligned', 0)} | مخالف: {x.get('rsi_position_opposed', 0)} | نامشخص: {x.get('rsi_position_unknown', 0)}",
-            f"شرط دو موقعیت RSI در چهار کندل و وضعیت نهایی: قبول {x.get('rsi_cross_formed', 0)} | رد {x.get('rsi_cross_not_formed', 0)} | نامشخص {x.get('rsi_cross_unknown', 0)}",
-            f"عبور از مرحله RSI: {x.get('rsi_passed', 0)}",
-            f"مرحله دوم MACD (فقط روی قبول‌شده‌های RSI) — همسو: {x.get('macd_aligned', 0)} | مخالف: {x.get('macd_opposed', 0)} | نامشخص: {x.get('macd_unknown', 0)}",
-            f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
-            f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
-        ])
-    if not diagnostics:
-        lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
-    return "\n".join(lines)
-
-
-def technical_rating_dot(value):
-    """Match NEXUS SMC: green bullish, red bearish, yellow neutral, white unavailable."""
-    return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}.get(value, "⚪")
-
-
-def format_candidate_report(snapshot, now=None):
-    candidates = [
-        item for item in snapshot.get("candidates", [])
-        if isinstance(item, dict) and candidate_report_eligible(item)
-    ]
-    lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
-             f"تعداد واجد شرایط: {len(candidates)}",
-             "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
-             format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
-    for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
-        fatigue = x.get("hourly_fatigue_score")
-        fatigue_text = f"{fatigue}/100" if fatigue is not None else (
-            f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
-        )
-        ratings = x.get("technical_ratings_all") or {}
-        rating_text = " | ".join(
-            f"{tf} {technical_rating_dot(ratings.get(tf))}"
-            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-        )
-        lines.append(
-            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
-            f"خستگی 1h: {fatigue_text}\n"
-            f"Technical Rating: {rating_text}\n"
-            f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
-            f"تریگر 5m: {trigger_mark(x.get('trigger_5m_pass', bool(x.get('trigger_5m'))))}"
-        )
-    if not candidates:
-        lines.append("در آخرین چرخه ارز واجد شرایطی پیدا نشد.")
-    return "\n".join(lines)
-
-
-def elapsed_duration(timestamp, now=None):
-    if not timestamp: return 'نامشخص'
-    try:
-        event = pd.Timestamp(timestamp)
-        event = event.tz_localize('UTC') if event.tzinfo is None else event.tz_convert('UTC')
-        current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz='UTC')
-        current = current.tz_localize('UTC') if current.tzinfo is None else current.tz_convert('UTC')
-        seconds = max(0, int((current - event).total_seconds()))
-    except (TypeError, ValueError, OverflowError): return 'نامشخص'
-    hours, remainder = divmod(seconds, 3600)
-    minutes = remainder // 60
-    return f'{hours} ساعت و {minutes} دقیقه' if hours else f'{minutes} دقیقه'
-
-def latest_rsi_cross_index(d):
-    """Return the positional index of the latest adjacent, valid RSI/Signal cross."""
-    if d is None or len(d) < 2 or not {'rsi', 'rsi_sig'}.issubset(d.columns):
-        return None
-    diff = (
-        pd.to_numeric(d['rsi'], errors='coerce')
-        - pd.to_numeric(d['rsi_sig'], errors='coerce')
-    ).to_numpy(dtype=float)
-    for i in range(len(diff) - 1, 0, -1):
-        previous, current = diff[i - 1], diff[i]
-        if not (np.isfinite(previous) and np.isfinite(current)):
-            continue
-        if previous == 0 or current == 0:
-            continue
-        if (previous < 0 < current) or (previous > 0 > current):
-            return i
-    return None
-
-
-def latest_rsi_cross_time(d):
-    index = latest_rsi_cross_index(d)
-    return d.index[index].isoformat() if index is not None else None
-
-
-def build_btc_signal_context(d, technical_rating=None):
-    result = {
-        'btc_rsi_direction': 'نامشخص',
-        'btc_rsi_relation': 'نامشخص',
-        'btc_rsi_value': None,
-        'btc_rsi_signal': None,
-        'btc_rsi_cross_time': None,
-        'btc_rsi_cross_axis_position': 'نامشخص',
-        'btc_rsi_cross_price': None,
-        'btc_rsi_cross_lr_mid': None,
-        'btc_lr_mid': None,
-        'btc_lr_slope_pct': None,
-        'btc_lr_slope_direction': 'نامشخص',
-        'btc_last_close': None,
-        'btc_last_close_lr_mid': None,
-        'btc_last_close_axis_position': 'نامشخص',
-        'btc_macd_value': None,
-        'btc_macd_signal': None,
-        'btc_macd_relation': 'نامشخص',
-        'btc_macd_hist': None,
-        'btc_macd_hist_slope': None,
-        'btc_macd_zero_position': 'نامشخص',
-        'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {},
-    }
-    if d is None or d.empty:
-        return result
-    try:
-        latest = d.iloc[-1]
-        rsi, signal = float(latest['rsi']), float(latest['rsi_sig'])
-        if np.isfinite(rsi) and np.isfinite(signal):
-            result['btc_rsi_value'] = rsi
-            result['btc_rsi_signal'] = signal
-            result['btc_rsi_relation'] = (
-                'RSI بالاتر از Signal' if rsi > signal
-                else 'RSI پایین‌تر از Signal' if rsi < signal
-                else 'RSI برابر Signal'
-            )
-            if rsi != signal:
-                result['btc_rsi_direction'] = 'صعودی' if rsi > signal else 'نزولی'
-    except (KeyError, TypeError, ValueError):
-        pass
-    try:
-        mid, slope = float(latest['lr_mid']), float(latest['lr_slope_pct'])
-        if np.isfinite(mid):
-            result['btc_lr_mid'] = mid
-        if np.isfinite(slope):
-            result['btc_lr_slope_pct'] = slope
-            result['btc_lr_slope_direction'] = (
-                'مثبت و رو به بالا' if slope > 0
-                else 'منفی و رو به پایین' if slope < 0
-                else 'تقریباً افقی'
-            )
-    except (KeyError, TypeError, ValueError):
-        pass
-    # Latest closed 1h candle position versus the current LogReg midline.
-    try:
-        last_close, last_mid = float(latest['close']), float(latest['lr_mid'])
-        if np.isfinite(last_close) and np.isfinite(last_mid):
-            result['btc_last_close'] = last_close
-            result['btc_last_close_lr_mid'] = last_mid
-            result['btc_last_close_axis_position'] = (
-                'بالاتر از خط میانی' if last_close > last_mid
-                else 'پایین‌تر از خط میانی' if last_close < last_mid
-                else 'روی خط میانی'
-            )
-    except (KeyError, TypeError, ValueError):
-        pass
-    try:
-        macd_value, macd_signal = float(latest['macd']), float(latest['macd_sig'])
-        hist = float(latest['macd_hist'])
-        previous_hist = float(d['macd_hist'].iloc[-2]) if len(d) >= 2 else float('nan')
-        if all(np.isfinite(v) for v in (macd_value, macd_signal, hist)):
-            result.update({
-                'btc_macd_value': macd_value,
-                'btc_macd_signal': macd_signal,
-                'btc_macd_relation': (
-                    'MACD بالاتر از Signal' if macd_value > macd_signal
-                    else 'MACD پایین‌تر از Signal' if macd_value < macd_signal
-                    else 'MACD برابر Signal'
-                ),
-                'btc_macd_hist': hist,
-                'btc_macd_zero_position': (
-                    'مثبت' if hist > 0 else 'منفی' if hist < 0 else 'صفر'
-                ),
-            })
-            if np.isfinite(previous_hist):
-                result['btc_macd_hist_slope'] = hist - previous_hist
-    except (KeyError, TypeError, ValueError):
-        pass
-    cross_index = latest_rsi_cross_index(d)
-    if cross_index is not None:
-        result['btc_rsi_cross_time'] = d.index[cross_index].isoformat()
-        try:
-            cross = d.iloc[cross_index]
-            price, mid = float(cross['close']), float(cross['lr_mid'])
-            if np.isfinite(price) and np.isfinite(mid):
-                result['btc_rsi_cross_price'] = price
-                result['btc_rsi_cross_lr_mid'] = mid
-                result['btc_rsi_cross_axis_position'] = (
-                    'بالای محور میانی' if price > mid
-                    else 'زیر محور میانی' if price < mid
-                    else 'روی محور میانی'
-                )
-        except (KeyError, TypeError, ValueError):
-            pass
-    return result
-
-
-def format_btc_signal_context(btc, now=None):
-    btc = btc or {}
-    slope = btc.get('btc_lr_slope_pct')
-    slope_text = (
-        f"{float(slope):+.5f}% ({btc.get('btc_lr_slope_direction', 'نامشخص')})"
-        if isinstance(slope, (int, float)) and np.isfinite(float(slope))
-        else "ناموجود"
-    )
-    cross_position = btc.get('btc_rsi_cross_axis_position', 'نامشخص')
-    cross_price = _display_number(btc.get('btc_rsi_cross_price'), 8)
-    cross_mid = _display_number(btc.get('btc_rsi_cross_lr_mid'), 8)
-    return (
-        "━━ وضعیت بیت‌کوین | 1h ━━\n"
-        f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
-        f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\n"
-        f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\n"
-        f"موقعیت آخرین کندل بسته‌شده 1h: قیمت {_display_number(btc.get('btc_last_close'), 8)} در برابر خط میانی LogReg {_display_number(btc.get('btc_last_close_lr_mid'), 8)}؛ {btc.get('btc_last_close_axis_position', 'نامشخص')}\n"
-        f"شیب محور میانی LogReg: {slope_text}\n"
-        f"━━ MACD بیت‌کوین | 1h ━━\n"
-        f"MACD: {_display_number(btc.get('btc_macd_value'), 8)} | Signal: {_display_number(btc.get('btc_macd_signal'), 8)}؛ {btc.get('btc_macd_relation', 'نامشخص')}\n"
-        f"هیستوگرام: {_display_number(btc.get('btc_macd_hist'), 8)} ({btc.get('btc_macd_zero_position', 'نامشخص')})"
-        + (
-            f" | تغییر نسبت به کندل قبل: {float(btc['btc_macd_hist_slope']):+.8g}"
-            if isinstance(btc.get('btc_macd_hist_slope'), (int, float))
-            and np.isfinite(float(btc['btc_macd_hist_slope'])) else ""
-        )
-    )
-
-async def send_btc_status(session, state=None):
-    """Send a fresh BTC 1h context report followed by the standard BTC chart."""
-    btc_frame = await candles(session, "PF_XBTUSD", "1h", LOOKBACK + 35)
-    btc_closed = closed_candles(btc_frame, 3600)
-    btc_data = (
-        indicators(btc_closed)
-        if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
-    )
-    try:
-        btc_ratings = await fetch_technical_ratings(session, ["PF_XBTUSD"])
-    except Exception as exc:
-        logging.warning("BTC Technical Rating unavailable for manual status: %s", exc)
-        btc_ratings = {}
-    context = build_btc_signal_context(
-        btc_data, btc_ratings.get("PF_XBTUSD", {})
-    )
-    message = (
-        "₿ آخرین وضعیت بیت‌کوین | PF_XBTUSD\n"
-        + format_btc_signal_context(context)
-        + "\nTechnical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): "
-        + " ".join(
-            technical_rating_dot((context.get("btc_technical_ratings_all") or {}).get(tf))
-            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-        )
-    )
-    delivered = await telegram(
-        session, message,
-        report_menu_keyboard([
-            item.get("symbol") for item in load_candidates().get("candidates", [])
-            if item.get("symbol")
-        ]),
-    )
-    if not delivered:
-        raise RuntimeError("ارسال گزارش وضعیت بیت‌کوین در تلگرام ناموفق بود.")
-    await send_chart(session, "PF_XBTUSD", state)
-    return context
-
-
-def format_signal_message(entry, btc_context=None, now=None):
-    btc = btc_context or {}
-    side = entry.get('side')
-    side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
-    ratings = entry.get('technical_ratings_all') or {}
-    rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    btc_ratings = btc.get('btc_technical_ratings_all') or {}
-    btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
-                 if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
-    return (
-        f'{side_emoji} سیگنال خودکار\n'
-        f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
-        f'قیمت ورود: {float(entry["price"]):.8g}\n'
-        f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
-        f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
-        f'اهرم محاسباتی: {float(entry["leverage"]):.2f}x (زیان مارجین در استاپ ≈ 30%)\n'
-        f'حد سود تخمینی 24h: {float(entry["tp_24h"]):.8g}\n'
-        f'نسبت سود به زیان: 1:{float(entry["risk_reward"]):.2f}\n'
-        f'شیب علامت‌دار محور میانی LogReg یک‌ساعته: {float(entry["logreg_slope_pct"]):+.5f}%\n'
-        f'باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n'
-        f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
-        f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
-        f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
-        f'تقاطع MACD 1h: {elapsed_duration(entry.get("macd_cross"), now)} قبل؛ محل تقاطع {entry.get("macd_cross_zero_position", "نامشخص")} (MACD { _display_number(entry.get("macd_cross_value"), 6)} / Signal {_display_number(entry.get("macd_cross_signal"), 6)})\n'
-        f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
-        f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
-        f'زمان تهران: {tehran_now()}\n'
-        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
-        f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
-        f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
-        f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
-    )
-
-def signal_already_sent(state, symbol, key, side=None, setup_time=None):
-    """Deduplicate by the original RSI-cross setup, not the changing scan candle."""
-    if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
-        return True
-    if setup_time and side:
-        stable_key = f"{symbol}:{side}:{setup_time}"
-        if stable_key in state.get("sent_setup_keys", []):
-            return True
-        if any(
-            isinstance(item, dict)
-            and item.get("symbol") == symbol
-            and item.get("side") == side
-            and (item.get("setup_time") or item.get("rsi_cross")) == setup_time
-            for item in state.get("saved_signals", [])
-        ):
-            return True
-    return any(
-        isinstance(item, dict) and item.get("signal_key") == key
-        for item in state.get("saved_signals", [])
-    )
-
-
-def archive_signal(state, entry, key, btc_context=None):
-    """Store an immutable copy of the exact trade plan and BTC context delivered."""
-    history = state.setdefault("saved_signals", [])
-    setup_time = entry.get("setup_time") or entry.get("rsi_cross")
-    stable_key = (
-        f"{entry.get('symbol')}:{entry.get('side')}:{setup_time}"
-        if entry.get("symbol") and entry.get("side") and setup_time else None
-    )
-    if any(x.get("signal_key") == key for x in history):
-        return False
-    if stable_key and stable_key in state.setdefault("sent_setup_keys", []):
-        return False
-    saved = dict(entry)
-    saved["btc_context"] = dict(btc_context or {})
-    saved["created_at_tehran"] = tehran_now()
-    saved["created_at_utc"] = datetime.now(timezone.utc).isoformat()
-    saved["signal_key"] = key
-    history.append(saved)
-    keys = state.setdefault("sent_signal_keys", [])
-    if key not in keys:
-        keys.append(key)
-    if stable_key:
-        stable_keys = state.setdefault("sent_setup_keys", [])
-        if stable_key not in stable_keys:
-            stable_keys.append(stable_key)
-    return True
-
-
-def _saved_checkpoint_price(signal, hours):
-    """Read an archived price checkpoint without deriving or fabricating missing data."""
-    checks = signal.get("price_checks") or signal.get("checkpoints") or {}
-    if isinstance(checks, dict):
-        for key in (f"{hours}h", str(hours), f"{hours}_hour"):
-            value = checks.get(key)
-            if isinstance(value, dict):
-                value = value.get("price")
-            if value is not None:
-                return value
-    for key in (
-        f"price_{hours}h", f"price_after_{hours}h",
-        f"price_at_{hours}h", f"price_{hours}_hours",
-    ):
-        if signal.get(key) is not None:
-            return signal[key]
-    return None
-
-
-def _saved_first_touch(signal):
-    value = (
-        signal.get("first_touch")
-        or signal.get("first_touch_result")
-        or signal.get("first_hit")
-        or signal.get("first_result")
-    )
-    if isinstance(value, dict):
-        value = value.get("type") or value.get("result") or value.get("status")
-    normalized = str(value or "").strip().upper()
-    if normalized in ("SL", "STOP", "STOP_LOSS", "STOPLOSS", "LOSS") or "🟥 SL" in normalized or normalized.startswith("SL "):
-        return "🟥 SL (حد ضرر زودتر لمس شد)"
-    if normalized in ("TP", "TAKE_PROFIT", "TAKEPROFIT", "PROFIT", "TARGET") or "🟩 TP" in normalized or normalized.startswith("TP "):
-        return "🟩 TP (حد سود زودتر لمس شد)"
-    return "⏳ هنوز هیچ‌کدام لمس نشده"
-
-
-def _saved_signal_marker(signal):
-    direction = "🟢🟢" if signal.get("side") == "BUY" else "🔴🔴"
-    if any(signal.get(key) is True for key in (
-        "daily_top10", "is_daily_top10", "daily_top10_member",
-    )):
-        direction += "🟣"
-    return direction
-
-
-def format_saved_signal(x, n=None, btc_fallback=None):
-    """NEXUS-style compact archived-signal line; keep missing checkpoints as dashes."""
-    checkpoints = []
-    for hours, label in ((1, "۱ساعت"), (6, "۶ساعت"), (12, "۱۲ساعت"), (24, "۲۴ساعت")):
-        value = _saved_checkpoint_price(x, hours)
-        price = "—" if value is None else _display_number(value, 8).rstrip("0").rstrip(".")
-        checkpoints.append(f"{label}: {price}")
-    return (
-        f"{_saved_signal_marker(x)} {x.get('symbol', '?')} | "
-        f"صدور: {_display_number(x.get('price'), 8).rstrip('0').rstrip('.')} | "
-        f"SL: {_display_number(x.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
-        f"TP: {_display_number(x.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
-        + " | ".join(checkpoints)
-        + f" | اولین برخورد: {_saved_first_touch(x)}"
-    )
-
-
-def format_latest_saved_signal(signal):
-    return (
-        f"آخرین سیگنال ذخیره‌شده:\n"
-        f"{_saved_signal_marker(signal)} {signal.get('symbol', '?')} | "
-        f"SL: {_display_number(signal.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
-        f"TP: {_display_number(signal.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
-        f"نتیجه اولین برخورد: "
-        f"{'🟩 TP' if '🟩 TP' in _saved_first_touch(signal) else '🟥 SL' if '🟥 SL' in _saved_first_touch(signal) else '⏳ باز'}"
-    )
-
-
-async def send_saved_signals(session, state):
-    saved = state.get("saved_signals", [])
-    snapshot = load_candidates()
-    current = snapshot.get("candidates", [])
-    current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
-    if not saved:
-        delivered = await telegram(
-            session, "🗂 هنوز سیگنالی ذخیره نشده است.",
-            report_menu_keyboard(current_symbols),
-        )
-        if not delivered:
-            raise RuntimeError("Saved-signal empty report was not delivered")
-        return
-    for start in range(0, len(saved), 12):
-        batch = saved[start:start+12]
-        batch_symbols = [
-            item.get("symbol") for item in batch
-            if isinstance(item, dict) and item.get("symbol")
-        ]
-        keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + batch_symbols)))
-        lines = [format_saved_signal(item) for item in batch]
-        if start + len(batch) >= len(saved):
-            lines.extend(["", format_latest_saved_signal(saved[-1])])
-        delivered = await telegram(
-            session, "\\n".join(lines), keyboard,
-        )
-        if not delivered:
-            raise RuntimeError(f"Saved-signal report batch {start//12 + 1} was not delivered")
-
-
-def format_candidate_detail(candidate, snapshot):
-    side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
-    low, high = candidate.get("zone_low"), candidate.get("zone_high")
-    zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "باکس حمایت/مقاومت در دسترس نیست"
-    live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
-    ratings = candidate.get("technical_ratings_all") or {}
-    rating_text = " ".join(
-        f"{tf} {technical_rating_dot(ratings.get(tf))}"
-        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
-    )
-    return (
-        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
-        f"Technical Rating: {rating_text}\n"
-        f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
-        f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
-        f"امتیاز نزدیکی به {'کف' if candidate.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
-        f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | قدرت شیب جهت‌دار: {float(candidate.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(candidate.get('logreg_slope_pct', 0)):.5f}%)\n"
-        f"کف/سقف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g} / {float(candidate.get('day_high_24h', 0)):.8g}\n"
-        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
-        f"قیمت زنده بازار: {live_price}\n"
-        f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
-        f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
-        f"تقاطع RSI: {candidate.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(candidate.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(candidate.get('rsi_cross_lr_mid'), 8)} ({candidate.get('rsi_cross_axis_position', 'نامشخص')})\n"
-        f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
-        f"تقاطع MACD 1h: {elapsed_duration(candidate.get('macd_cross'))} قبل؛ محل تقاطع {candidate.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(candidate.get('macd_cross_value'), 6)} / Signal {_display_number(candidate.get('macd_cross_signal'), 6)})\n"
-        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
-        f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
-        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
-        f"{format_btc_signal_context(snapshot.get('btc_context') or {})}\n"
-        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
-    )
-
-
-async def handle_asset_callback(session, state, symbol):
-    """NEXUS-style lazy detail action: read the saved top-10 row, then send its chart."""
-    if not symbol.startswith("PF_") or len(symbol) > 32:
-        await telegram(session, "⚠️ شناسه ارز معتبر نیست.")
-        return
-    snapshot = load_candidates()
-    candidates = snapshot.get("candidates", [])
-    candidate = next((item for item in candidates
-                      if item.get("symbol") == symbol and candidate_report_eligible(item)), None)
-    if candidate is not None:
-        await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
-    else:
-        archived = next((
-            item for item in state.get("saved_signals", [])
-            if isinstance(item, dict) and item.get("symbol") == symbol
-        ), None)
-        if archived is None:
-            await telegram(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
-        else:
-            await telegram(session, format_saved_signal(archived, 1, snapshot.get("btc_context") or {}), report_menu_keyboard([symbol]))
-    try:
-        await send_chart(session, symbol, state)
-    except Exception as exc:
-        await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
-
-
-async def handle_report_callback(session, state, action):
-    if action == "top10":
-        snap = load_candidates()
-        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
-        await telegram(session, format_candidate_report(snap), report_menu_keyboard(symbols))
-    elif action == "filters":
-        snap = load_candidates()
-        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
-        await telegram(session, format_filter_report(snap), report_menu_keyboard(symbols))
-    elif action == "signals":
-        await send_saved_signals(session, state)
-    elif action == "clear":
-        keyboard = {"inline_keyboard": [
-            [{"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
-             {"text": "انصراف", "callback_data": "report|clear_no"}],
-            [{"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
-             {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}],
-            [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}],
-        ]}
-        await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", keyboard)
-    elif action == "clear_yes":
-        removed = len(state.get("saved_signals", []))
-        state["saved_signals"] = []
-        await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.", report_menu_keyboard())
-    elif action == "clear_no":
-        await telegram(session, "عملیات پاک کردن لغو شد.", report_menu_keyboard())
-
-
-async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, technical_ratings=None):
-    async with sem:
-        try:
-            frame = await candles(session, symbol, "1h", LOOKBACK + 35)
-            if frame is None:
-                return None
-            closed = closed_candles(frame, 3600)
-            if closed is None or len(closed) < LOOKBACK:
-                return None
-            d = indicators(closed)
-            if d.empty or not np.isfinite(pd.to_numeric(pd.Series([d.lr_slope_pct.iloc[-1]]), errors="coerce").iloc[0]):
-                return None
-            rating = (technical_ratings or {}).get(symbol, {})
-            state.setdefault("filter_diagnostics", {})[symbol] = hourly_filter_diagnostic(d, rating)
-            # Keep the 1h close for signal math; use the live ticker only for zone eligibility.
-            current_price = (
-                (market_prices or {}).get(symbol)
-                if market_prices is not None else float(closed.close.iloc[-1])
-            )
-            current_slope = float(d.lr_slope_pct.iloc[-1])
-            # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
-            prior = state.setdefault("active_setups", {}).get(symbol)
-            if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
-                refreshed_zone = build_price_zone(closed, prior.get("side"), float(d.lr_mid.iloc[-1]))
-                if refreshed_zone:
-                    prior.update(refreshed_zone)
-                    prior["box_created_at"] = refreshed_zone["zone_created_at"]
-            detected = detect_hourly(closed, d)
-            setup = update_active_setups(
-                state, detected, symbol, current_price, current_slope,
-                require_rsi=False, require_macd=False,
-            )
-            if not setup or not setup.get("eligible"):
-                return None
-            # Keep the RSI-cross setup for three hours even before a box touch.
-            # Afterwards require a live box touch and both directional triggers
-            # on closed 15m/5m candles before it can remain in the ranked universe.
-            cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
-            if cross_age >= 3.0:
-                if not setup.get("in_zone"):
-                    return None
-                # On the later return to the fixed 1h box, re-check the same
-                # two-closed-bar histogram-tip slope and current RSI line order.
-                # This is separate from, and does not alter, the 15m/5m triggers.
-                if not hourly_box_reentry_matches_side(setup, d):
-                    return None
-                try:
-                    frame15, frame5 = await asyncio.gather(
-                        candles(session, symbol, "15m", 100),
-                        candles(session, symbol, "5m", 100),
-                    )
-                    trigger_now = pd.Timestamp.now(tz="UTC")
-                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
-                        return None
-                except Exception as exc:
-                    logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
-                    return None
-            # Technical Rating is report-only: retain its value and diagnostic
-            # classification, but never use it to include/exclude a candidate.
-            rating_1h = rating.get("ratings", {}).get("1h")
-            setup["technical_rating_1h"] = rating_1h
-            setup["technical_ratings_all"] = dict(rating.get("ratings", {}))
-            setup["technical_rating_source"] = rating.get("source", "TradingView Recommend.All")
-            setup["technical_rating_status"] = rating.get("status", "unavailable")
-            # Backfill cross-candle values for setups created before those report
-            # fields existed; recover only from the exact stored closed-candle timestamp.
-            if setup.get("rsi_cross") and not setup.get("rsi_cross_price"):
-                setup.update(cross_snapshot_from_indicators(
-                    d, setup.get("side"), setup.get("rsi_cross")
-                ))
-            # Refresh live oscillator values for display only. The original
-            # qualifying RSI cross and MACD histogram-tip evidence remain immutable;
-            # a later oscillator wiggle must not erase the stored support/resistance box.
-            live_rsi = indicator_line_snapshot(d)
-            for field in ("rsi_value", "rsi_signal", "macd_value", "macd_signal"):
-                if live_rsi.get(field) is not None:
-                    setup[field] = live_rsi[field]
-            # Compare BUYs with the 24h low and SELLs with the 24h high,
-            # using the last 24 CLOSED 1h candles and the live market price.
-            day_window = closed.iloc[-24:]
-            day_low = float(day_window.low.astype(float).min())
-            day_high = float(day_window.high.astype(float).max())
-            if (current_price is None or not np.isfinite(float(current_price))
-                    or float(current_price) <= 0 or day_low <= 0 or day_high <= 0):
-                return None
-            side = setup.get("side")
-            # Report the exact NEXUS SMC 1H fatigue score for this candidate.
-            # It is informational in top-10; the signal stage rechecks and blocks it.
-            fatigue_report = evaluate_hourly_fatigue(
-                closed.reset_index().to_dict("records"),
-                "bullish" if side == "BUY" else "bearish",
-            )
-            setup["hourly_fatigue_score"] = fatigue_report.get("score")
-            setup["hourly_fatigue_status"] = fatigue_report.get("status", "unknown")
-            if not hourly_fatigue_allows_candidate(fatigue_report):
-                logging.info("%s %s candidate rejected: 1h fatigue status=%s",
-                             symbol, side, fatigue_report.get("status", "unknown"))
-                return None
-            setup["hourly_fatigue_reason"] = fatigue_report.get("reason")
-            setup["hourly_fatigue_evidence_groups"] = fatigue_report.get("evidence_group_count")
-            if fatigue_report.get("status") == "unknown":
-                logging.warning("%s %s 1h fatigue unknown: %s (closed_candles=%d)",
-                                symbol, side, fatigue_report.get("reason"), len(closed))
-            # Convert signed LogReg slope into directional strength: positive BUY
-            # slope, or increasingly negative SELL slope, earns a higher score.
-            directional_slope = current_slope if side == "BUY" else -current_slope
-            if not np.isfinite(directional_slope) or directional_slope <= 0:
-                return None
-            # Set the live signed LogReg slope before the final eligibility gate:
-            # the fixed RSI-cross evidence is checked against this current slope.
-            setup["logreg_slope_pct"] = float(current_slope)
-            # Ranking uses immutable discovery RSI/MACD evidence plus the
-            # still-aligned live LogReg slope; later oscillator wiggles do not erase the box.
-            if not candidate_report_eligible(setup):
-                return None
-            setup["rank_score"] = float(directional_slope)
-            reference_24h = day_low if side == "BUY" else day_high
-            distance_from_extreme_pct = (
-                max(0.0, (float(current_price) - day_low) / day_low * 100.0)
-                if side == "BUY"
-                else max(0.0, (day_high - float(current_price)) / day_high * 100.0)
-            )
-            setup["day_low_24h"] = day_low
-            setup["day_high_24h"] = day_high
-            setup["reference_24h_price"] = reference_24h
-            setup["distance_from_24h_extreme_pct"] = distance_from_extreme_pct
-            # Keep the legacy field populated for older report consumers.
-            setup["distance_from_day_low_pct"] = distance_from_extreme_pct
-            return {**setup, "symbol": symbol}
-        except Exception as exc:
-            logging.warning("1h %s: %s", symbol, exc)
-            return None
-
-
-def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
-    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
-    if not hourly_last10 or entry <= 0:
-        return None
-    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
-    risk = entry - stop if side == "BUY" else stop - entry
-    if risk <= 0:
-        return None
-    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
-    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
-        return None
-    risk_fraction = risk / entry
-    reward = tp - entry if side == "BUY" else entry - tp
-    return {
-        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
-        "stop_distance_pct": risk_fraction * 100.0,
-        "risk_reward": reward / risk,
-        "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
-    }
-
-
-async def check_entry(session, sem, candidate, market_prices=None):
-    symbol, side = candidate["symbol"], candidate["side"]
-    async with sem:
-        try:
-            frame1, frame15, frame5 = await asyncio.gather(
-                candles(session, symbol, "1h", LOOKBACK + 35),
-                candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
-            )
-            now = pd.Timestamp.now(tz="UTC")
-            frame1 = closed_candles(frame1, 60 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
-            if frame1 is None or len(frame1) < 10:
-                return None
-            # Preserve the actual latest CLOSED candle. Dropping NaN rows here
-            # would silently backfill RSI/MACD confirmation from an older candle.
-            latest_lr = indicators(frame1)
-            if latest_lr.empty:
-                return None
-            latest_row = latest_lr.iloc[-1]
-            required_latest = ("lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig")
-            if any(
-                col not in latest_row or not np.isfinite(float(latest_row[col]))
-                for col in required_latest
-            ):
-                return None
-            # NEXUS SMC directional fatigue guard: closed 1h candles only.
-            # Unknown fatigue data fails closed so no unchecked signal is emitted.
-            fatigue = evaluate_hourly_fatigue(
-                frame1.reset_index().to_dict("records"),
-                "bullish" if side == "BUY" else "bearish",
-            )
-            if not hourly_fatigue_allows_candidate(fatigue):
-                logging.info("%s %s entry rejected: 1h fatigue status=%s (%s)",
-                             symbol, side, fatigue.get("status", "unknown"), fatigue.get("reason"))
-                return None
-            # Recheck the original 1h RSI crossover candle against its own LogReg
-            # midline. BUY must have crossed below it; SELL must have crossed above it.
-            if not rsi_cross_axis_matches_side(candidate):
-                logging.info(
-                    "%s %s entry rejected: 1h RSI crossover candle is missing or on the wrong LogReg side",
-                    symbol, side,
-                )
-                return None
-            # Recheck the signed 1h LogReg slope at signal time. The stored
-            # RSI-cross/MACD discovery event remains valid while its fixed box lives;
-            # a later oscillator-line recross does not erase a return-to-box setup.
-            signal_indicators = indicator_line_snapshot(latest_lr)
-            latest_slope = float(latest_lr.lr_slope_pct.iloc[-1])
-            if not np.isfinite(latest_slope) or (
-                latest_slope <= 0 if side == "BUY" else latest_slope >= 0
-            ):
-                logging.info("%s %s entry rejected: 1h LogReg slope no longer aligned", symbol, side)
-                return None
-            t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
-            if not t15:
-                return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
             t5 = trigger_5m(frame5, side)
             if not t5:
                 return None
@@ -10349,13 +7042,13 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 if not hourly_box_reentry_matches_side(setup, d):
                     return None
                 try:
-                    frame15, frame5 = await asyncio.gather(
-                        candles(session, symbol, "15m", 100),
-                        candles(session, symbol, "5m", 100),
-                    )
+                    frame15 = await candles(session, symbol, "15m", 100)
                     trigger_now = pd.Timestamp.now(tz="UTC")
-                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
+                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")):
+                        return None
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+                    if not trigger_5m(frame5, setup.get("side")):
                         return None
                 except Exception as exc:
                     logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
@@ -10462,14 +7155,12 @@ async def check_entry(session, sem, candidate, market_prices=None):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
-            frame1, frame15, frame5 = await asyncio.gather(
+            frame1, frame15 = await asyncio.gather(
                 candles(session, symbol, "1h", LOOKBACK + 35),
                 candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
             )
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -10515,6 +7206,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
             t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
             if not t15:
                 return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
             t5 = trigger_5m(frame5, side)
             if not t5:
                 return None
@@ -11982,13 +8675,13 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 if not hourly_box_reentry_matches_side(setup, d):
                     return None
                 try:
-                    frame15, frame5 = await asyncio.gather(
-                        candles(session, symbol, "15m", 100),
-                        candles(session, symbol, "5m", 100),
-                    )
+                    frame15 = await candles(session, symbol, "15m", 100)
                     trigger_now = pd.Timestamp.now(tz="UTC")
-                    frame5 = closed_candles(frame5, 5 * 60, trigger_now)
-                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")) or not trigger_5m(frame5, setup.get("side")):
+                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")):
+                        return None
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+                    if not trigger_5m(frame5, setup.get("side")):
                         return None
                 except Exception as exc:
                     logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
@@ -12095,14 +8788,12 @@ async def check_entry(session, sem, candidate, market_prices=None):
     symbol, side = candidate["symbol"], candidate["side"]
     async with sem:
         try:
-            frame1, frame15, frame5 = await asyncio.gather(
+            frame1, frame15 = await asyncio.gather(
                 candles(session, symbol, "1h", LOOKBACK + 35),
                 candles(session, symbol, "15m", 100),
-                candles(session, symbol, "5m", 100),
             )
             now = pd.Timestamp.now(tz="UTC")
             frame1 = closed_candles(frame1, 60 * 60, now)
-            frame5 = closed_candles(frame5, 5 * 60, now)
             if frame1 is None or len(frame1) < 10:
                 return None
             # Preserve the actual latest CLOSED candle. Dropping NaN rows here
@@ -12148,6 +8839,3315 @@ async def check_entry(session, sem, candidate, market_prices=None):
             t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
             if not t15:
                 return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+            t5 = trigger_5m(frame5, side)
+            if not t5:
+                return None
+            # Entry and zone eligibility use the fresh live Kraken ticker snapshot,
+            # never the last completed 10m candle close.
+            live_entry = (market_prices or {}).get(symbol)
+            if live_entry is None or not np.isfinite(float(live_entry)) or float(live_entry) <= 0:
+                logging.info("%s %s entry rejected: live market price unavailable", symbol, side)
+                return None
+            entry = float(live_entry)
+            # The live price must have touched the stored 10x1h support/resistance box;
+            # both touch and entry trigger must occur within 24h of box creation.
+            if not entry_zone_allowed(candidate, entry, now):
+                return None
+            signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
+            signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
+            last10 = frame1.iloc[-10:].to_dict("records")
+            # Project the next 24h from the regression state at signal time, not the old discovery candle.
+            plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
+            if not plan:
+                logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
+                return None
+            return {
+                "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
+                "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
+                "price": entry, **signal_indicators,
+                "hourly_fatigue_score": fatigue.get("score"),
+                "hourly_fatigue_status": fatigue.get("status"),
+                "hourly_fatigue_reason": fatigue.get("reason"),
+                "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
+                "technical_ratings_all": candidate.get("technical_ratings_all", {}),
+                "macd_setup_value": candidate.get("macd_setup_value", candidate.get("macd_value")),
+                "macd_setup_signal": candidate.get("macd_setup_signal", candidate.get("macd_signal")),
+                "macd_setup_hist_slope": candidate.get("macd_setup_hist_slope", candidate.get("macd_hist_slope")),
+                "macd_cross": candidate.get("macd_cross"),
+                "macd_cross_value": candidate.get("macd_cross_value"),
+                "macd_cross_signal": candidate.get("macd_cross_signal"),
+                "macd_cross_zero_position": candidate.get("macd_cross_zero_position"),
+                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
+                "rsi_cross": candidate.get("rsi_cross"),
+                "rsi_cross_price": candidate.get("rsi_cross_price"),
+                "rsi_cross_lr_mid": candidate.get("rsi_cross_lr_mid"),
+                "rsi_cross_axis_position": candidate.get("rsi_cross_axis_position"),
+                "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
+                "zone_source": candidate.get("zone_source", "unavailable_during_grace"),                "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
+            }
+        except Exception as exc:
+            logging.warning("Entry trigger %s: %s", symbol, exc)
+            return None
+
+
+def chart_keyboard(symbols):
+    rows = []
+    for i in range(0, len(symbols), 2):
+        rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
+    return {"inline_keyboard": rows}
+
+
+async def send_chart(session, symbol, state=None):
+    h1, m30, m15, btc = await asyncio.gather(
+        candles(session, symbol, "1h", 480), candles(session, symbol, "30m", 480),
+        candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480))
+    now = pd.Timestamp.now(tz="UTC")
+    def rows(frame, seconds):
+        frame = closed_candles(frame, seconds, now)
+        if frame is None: return []
+        data = frame.reset_index()
+        data["time"] = data["time"].astype("int64") // 10**6
+        return data.to_dict("records")
+    active = (state if state is not None else load_state()).get("active_setups", {}).get(symbol, {})
+    zone = None
+    if active.get("zone_low") is not None and active.get("zone_high") is not None:
+        zone = {
+            "side": active.get("side"), "low": float(active["zone_low"]),
+            "high": float(active["zone_high"]), "source": active.get("zone_source", "last_10x1h"),
+            "created_at": active.get("box_created_at") or active.get("zone_created_at"),
+            "valid_until": active.get("zone_valid_until", "34h from box creation"),
+        }
+    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    form = aiohttp.FormData()
+    form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
+    form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
+    current_symbols = [x.get("symbol") for x in load_candidates().get("candidates", []) if x.get("symbol")]
+    form.add_field("reply_markup", json.dumps(report_menu_keyboard(current_symbols), ensure_ascii=False))
+    async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
+                            timeout=aiohttp.ClientTimeout(total=90)) as response:
+        response.raise_for_status()
+        result = await response.json()
+        if not result.get("ok"): raise RuntimeError(f"Telegram sendPhoto failed: {result}")
+
+
+async def process_telegram_callbacks(session, state):
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), str(os.getenv("TELEGRAM_CHAT_ID", ""))
+    if not token or not chat:
+        return
+    try:
+        data = await get_json(
+            session, f"https://api.telegram.org/bot{token}/getUpdates",
+            {"offset": int(state.get("telegram_offset", 0)), "timeout": 0,
+             "allowed_updates": '["message","callback_query"]'}
+        )
+        for update in sorted(data.get("result", []), key=lambda x: x.get("update_id", 0)):
+            state["telegram_offset"] = int(update["update_id"]) + 1
+            callback = update.get("callback_query")
+            if callback:
+                message = callback.get("message") or {}
+                if str((message.get("chat") or {}).get("id", "")) != chat:
+                    continue
+                async with session.post(
+                    f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                    json={"callback_query_id": callback.get("id"), "text": "درخواست دریافت شد."},
+                    timeout=20
+                ) as response:
+                    response.raise_for_status()
+                action = str(callback.get("data") or "")
+                if action.startswith("asset|"):
+                    symbol = action.split("|", 1)[1]
+                    await handle_asset_callback(session, state, symbol)
+                elif action.startswith("chart|"):
+                    # Backward compatibility for already-delivered chart buttons.
+                    symbol = action.split("|", 1)[1]
+                    if symbol.startswith("PF_"):
+                        try:
+                            await send_chart(session, symbol, state)
+                        except Exception as exc:
+                            await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
+                elif action.startswith("report|"):
+                    await handle_report_callback(session, state, action.split("|", 1)[1])
+                continue
+
+    except Exception as exc:
+        logging.warning("Telegram update polling failed: %s", exc)
+
+async def dispatch_scanner_successor(session):
+    token = os.getenv("GITHUB_TOKEN")
+    repository = os.getenv("GITHUB_REPOSITORY")
+    if not token or not repository:
+        logging.error("Cannot chain scanner run: GITHUB_TOKEN or GITHUB_REPOSITORY is missing.")
+        return False
+    url = f"https://api.github.com/repos/{repository}/actions/workflows/scanner.yml/dispatches"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for attempt in range(5):
+        try:
+            async with session.post(
+                url, json={"ref": "main"}, headers=headers,
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as response:
+                if response.status in (201, 204):
+                    logging.info("Next continuous scanner run dispatched.")
+                    return True
+                body = await response.text()
+                raise RuntimeError(f"GitHub dispatch HTTP {response.status}: {body[:300]}")
+        except Exception as exc:
+            logging.warning("Scanner successor dispatch attempt %d/5 failed: %s", attempt + 1, exc)
+            if attempt < 4:
+                await asyncio.sleep(min(30, 2 ** (attempt + 1)))
+    logging.error("Scanner successor was not dispatched; guardian will recover it.")
+    return False
+
+
+def tehran_now():
+    return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+
+
+async def main():
+    connector = aiohttp.TCPConnector(limit=WORKERS)
+    runtime = max(60, int(os.getenv("SCAN_RUNTIME_SECONDS", "210")))
+    deadline = time.monotonic() + runtime
+    async with aiohttp.ClientSession(connector=connector) as session:
+        symbols = await instruments(session)
+        logging.info("Loaded %d active PF futures contracts", len(symbols))
+        state = load_state()
+        # Telegram polling is owned by the independent long-poll listener workflow.
+        # The scanner only publishes snapshots and signal reports; it never competes for getUpdates.
+        sem = asyncio.Semaphore(WORKERS)
+        cycle = 0
+        last_top10_publish = 0.0
+        last_state_publish = 0.0
+        last_top10_signature = None
+        while time.monotonic() < deadline:
+            cycle += 1
+            # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
+            logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
+            market_prices = await current_market_prices(session)
+            logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
+            ratings = await fetch_technical_ratings(session, symbols)
+            rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
+            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))
+            btc_hourly = None
+            try:
+                btc_frame = await candles(session, 'PF_XBTUSD', '1h', LOOKBACK + 35)
+                btc_closed = closed_candles(btc_frame, 3600)
+                btc_data = indicators(btc_closed) if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
+                btc_hourly = build_btc_signal_context(btc_data, ratings.get('PF_XBTUSD', {}))
+            except Exception as exc:
+                logging.warning('BTC 1h signal context unavailable: %s', exc)
+                btc_hourly = build_btc_signal_context(None, ratings.get('PF_XBTUSD', {}))
+            state["filter_diagnostics"] = {}
+            hourly = await asyncio.gather(*(
+                scan_hourly_symbol(session, sem, s, state, market_prices, ratings) for s in symbols
+            ))
+            filter_summary = summarize_filter_diagnostics(state.get("filter_diagnostics", {}))
+            for side in ("BUY", "SELL"):
+                logging.info("1h FILTER %s: %s", side, json.dumps(filter_summary[side], ensure_ascii=False))
+            # Rank the complete eligible universe once; only the first ten are displayed.
+            # Former Top-10 members displaced by ranking may enter a separate signal-only reserve.
+            ranked_all = rank_candidates(hourly, limit=max(1, len(hourly)))
+            candidates = ranked_all[:TOP_N]
+            reserve_candidates = update_top10_reserve(
+                state, ranked_all, candidates
+            )
+            candidates = await refresh_candidate_triggers(session, sem, candidates)
+            save_candidates._diagnostics = filter_summary
+            save_candidates(candidates, btc_hourly)
+            snapshot = load_candidates()
+            snapshot_signature = "|".join(
+                f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
+                for c in candidates
+            )
+            publish_clock = time.monotonic()
+            if snapshot_signature != last_top10_signature or publish_clock - last_top10_publish >= 300:
+                try:
+                    published = await publish_repo_json(
+                        session, "top10.json", snapshot, "Refresh live top-10 scanner snapshot"
+                    )
+                    if published is not None:
+                        last_top10_signature = snapshot_signature
+                        last_top10_publish = time.monotonic()
+                except Exception as exc:
+                    logging.warning("Top-10 snapshot publish failed: %s", exc)
+            # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
+            signal_pool = list(candidates)
+            signal_symbols = {item.get("symbol") for item in signal_pool}
+            signal_pool.extend(
+                item for item in reserve_candidates
+                if item.get("symbol") not in signal_symbols
+            )
+            entries = await asyncio.gather(
+                *(check_entry(session, sem, c, market_prices) for c in signal_pool)
+            )
+            daily_top10_symbols = {
+                item.get("symbol") for item in candidates if item.get("symbol")
+            }
+            for entry in entries:
+                if not entry:
+                    continue
+                # Preserve the daily Top-10 marker in the archived report metadata.
+                entry["daily_top10"] = entry.get("symbol") in daily_top10_symbols
+                setup_identity = entry.get("setup_time") or entry.get("rsi_cross") or entry["hour_candle"]
+                key = f"{entry['symbol']}:{entry['side']}:{setup_identity}"
+                if signal_already_sent(
+                    state, entry["symbol"], key, entry["side"], setup_identity
+                ):
+                    continue
+                message = format_signal_message(entry, btc_hourly)
+                logging.info(message.replace("\n", " | "))
+                signal_symbols = list(dict.fromkeys(
+                    [x.get("symbol") for x in candidates if x.get("symbol")]
+                    + [entry.get("symbol")]
+                ))
+                delivered = await telegram(session, message, report_menu_keyboard(signal_symbols))
+                if delivered:
+                    archive_signal(state, entry, key, btc_hourly)
+                    state[entry["symbol"]] = key
+                    save_state(state)
+                    try:
+                        published_state = await publish_repo_json(
+                            session, "state.json", state, "Persist newly delivered scanner signal"
+                        )
+                        if published_state is not None:
+                            state = published_state
+                            save_state(state)
+                            last_state_publish = time.monotonic()
+                    except Exception as exc:
+                        logging.warning("Signal state publish failed: %s", exc)
+                    # Images are sent only when the user presses that asset's Telegram button.
+            save_state(state)
+            state_clock = time.monotonic()
+            if state_clock - last_state_publish >= 300:
+                try:
+                    published_state = await publish_repo_json(
+                        session, "state.json", state, "Refresh active scanner state and signal archive"
+                    )
+                    if published_state is not None:
+                        state = published_state
+                        save_state(state)
+                        last_state_publish = time.monotonic()
+                except Exception as exc:
+                    logging.warning("Scanner state publish failed: %s", exc)
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                await asyncio.sleep(min(POLL_SECONDS, remaining))
+        # Queue the next bounded GitHub Actions run before this runner exits.
+        await dispatch_scanner_successor(session)
+
+
+
+def aggregate_10m_candles(frame5, now=None):
+    """Build complete 10m OHLCV bars from closed 5m Kraken candles."""
+    if frame5 is None or frame5.empty:
+        return None
+    now = now or pd.Timestamp.now(tz="UTC")
+    closed5 = closed_candles(frame5, 5 * 60, now)
+    if closed5 is None or closed5.empty:
+        return None
+    grouped = closed5.resample("10min", label="left", closed="left", origin="epoch").agg(
+        open=("open", "first"), high=("high", "max"), low=("low", "min"),
+        close=("close", "last"), volume=("volume", "sum"),
+        close_count=("close", "count"),
+    )
+    grouped = grouped[grouped["close_count"] == 2].drop(columns=["close_count"])
+    grouped = closed_candles(grouped, 10 * 60, now)
+    return grouped if grouped is not None and not grouped.empty else None
+
+
+def trigger_10m(frame, side):
+    """10m entry: close breaks the previous three-bar range with elevated volume and EMA alignment."""
+    if frame is None or len(frame) < 30:
+        return None
+    d = indicators(frame).dropna(subset=["ema20", "ema9", "ema21"])
+    if len(d) < 22:
+        return None
+    i = len(d) - 1
+    prior = d.iloc[i - 3:i]
+    baseline = float(d.volume.iloc[i - 20:i].mean())
+    volume_ok = baseline <= 0 or d.volume.iloc[i] >= 1.2 * baseline
+    if side == "BUY":
+        breakout = d.close.iloc[i] > prior.high.max()
+        trend = d.close.iloc[i] > d.ema20.iloc[i] and d.ema9.iloc[i] > d.ema21.iloc[i]
+    else:
+        breakout = d.close.iloc[i] < prior.low.min()
+        trend = d.close.iloc[i] < d.ema20.iloc[i] and d.ema9.iloc[i] < d.ema21.iloc[i]
+    if breakout and trend and volume_ok:
+        return d.index[i].isoformat()
+    return None
+
+
+
+def trigger_mark(value):
+    return "✓" if value else "✗"
+
+
+def _percentile_scores(values, higher_is_better):
+    """Map a metric to 0..100 percentile scores; tied values share their average rank."""
+    count = len(values)
+    if count <= 1:
+        return [100.0] * count
+    order = sorted(range(count), key=lambda i: values[i], reverse=higher_is_better)
+    scores = [0.0] * count
+    position = 0
+    while position < count:
+        end = position + 1
+        value = values[order[position]]
+        while end < count and values[order[end]] == value:
+            end += 1
+        average_rank = (position + end - 1) / 2.0
+        score = 100.0 - 100.0 * average_rank / (count - 1)
+        for offset in range(position, end):
+            scores[order[offset]] = score
+        position = end
+    return scores
+
+
+
+def rsi_position_matches_side(item):
+    """Fail closed unless the latest closed 1h RSI lines agree with the setup side."""
+    try:
+        value = float(item["rsi_value"])
+        signal = float(item["rsi_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    if side == "BUY":
+        return value > signal
+    if side == "SELL":
+        return value < signal
+    return False
+
+
+def macd_position_matches_side(item):
+    """Require only the connected last-two histogram-tip slope to match BUY/SELL."""
+    side = item.get("side")
+    try:
+        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not np.isfinite(slope) or slope == 0:
+        return False
+    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
+
+
+def hourly_fatigue_allows_candidate(report):
+    """Only a positively confirmed healthy 1h fatigue state may pass selection or signal checks."""
+    return isinstance(report, dict) and report.get("status") == "healthy"
+
+
+def hourly_box_reentry_matches_side(setup, hourly):
+    """At the 1h box revisit, require live RSI ordering and the latest two histogram tips to align."""
+    if not isinstance(setup, dict) or hourly is None or len(hourly) < 2:
+        return False
+    side = setup.get("side")
+    if side not in ("BUY", "SELL") or "macd_hist" not in hourly:
+        return False
+    if not histogram_tip_slope_matches_side(hourly["macd_hist"].iloc[-2:].to_numpy(), side):
+        return False
+    live = indicator_line_snapshot(hourly)
+    return rsi_position_matches_side({**setup, **live})
+
+
+def rsi_cross_axis_matches_side(item):
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
+    try:
+        rsi = float(item["rsi_cross_rsi"])
+        slope = float(item["logreg_slope_pct"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
+        return False
+    if side == "BUY":
+        return rsi < 50 and slope > 0
+    if side == "SELL":
+        return rsi > 50 and slope < 0
+    return False
+
+
+def macd_cross_matches_side(item):
+    """Validate the immutable MACD cross direction and its location relative to zero."""
+    try:
+        value = float(item["macd_cross_value"])
+        signal = float(item["macd_cross_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not item.get("macd_cross") or not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    if side == "BUY":
+        return value > signal and value < 0 and signal < 0
+    if side == "SELL":
+        return value < signal and value > 0 and signal > 0
+    return False
+
+
+def oscillator_positions_match_side(item):
+    return rsi_position_matches_side(item) and macd_position_matches_side(item)
+
+
+def candidate_report_eligible(item):
+    """Keep a setup eligible from its confirmed RSI cross + 1h histogram-tip slope.
+    Current oscillator movement does not erase the fixed box; the return-to-box
+    stage separately rechecks live RSI ordering and the current two-tip slope.
+    """
+    if not isinstance(item, dict):
+        return False
+    if item.get("side") not in ("BUY", "SELL"):
+        return False
+    # Legacy snapshots have no immutable RSI-cross candle fields; keep their
+    # previous strict live-oscillator validation during migration.
+    rsi_discovery_fields = (
+        "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
+        "rsi_cross_signal", "logreg_slope_pct", "zone_low", "zone_high",
+    )
+    if any(item.get(field) is None for field in rsi_discovery_fields):
+        return oscillator_positions_match_side(item)
+    try:
+        slope = float(item.get("logreg_slope_pct"))
+        low, high = float(item.get("zone_low")), float(item.get("zone_high"))
+    except (TypeError, ValueError):
+        return False
+    if not (np.isfinite(slope) and np.isfinite(low) and np.isfinite(high)
+            and low > 0 and high > low):
+        return False
+    if item["side"] == "BUY" and slope <= 0:
+        return False
+    if item["side"] == "SELL" and slope >= 0:
+        return False
+    return (
+        rsi_cross_axis_matches_side(item)
+        and macd_position_matches_side(item)
+    )
+
+
+def macd_position_description(item):
+    side = item.get("side")
+    try:
+        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
+    except (KeyError, TypeError, ValueError):
+        return "تأیید MACD نامشخص"
+    if not np.isfinite(slope) or slope == 0:
+        return "شیب خط اتصال دو نوک آخر هیستوگرام نامشخص یا صفر"
+    histogram_text = "صعودی" if slope > 0 else "نزولی"
+    aligned = (slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False)
+    return f"شیب خط اتصال دو نوک آخر هیستوگرام {histogram_text} ({'همسو' if aligned else 'خلاف جهت'} {side})"
+
+
+def rsi_position_description(item):
+    """Build the displayed RSI relationship from numeric values, never stale text fields."""
+    try:
+        value = float(item["rsi_value"])
+        signal = float(item["rsi_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return "موقعیت RSI نامشخص"
+    if not np.isfinite(value) or not np.isfinite(signal):
+        return "موقعیت RSI نامشخص"
+    relation = "RSI بالاتر از Signal" if value > signal else (
+        "RSI پایین‌تر از Signal" if value < signal else "RSI برابر Signal"
+    )
+    if side in ("BUY", "SELL"):
+        aligned = (value > signal) if side == "BUY" else (value < signal)
+        return f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
+    return relation
+
+
+def update_top10_reserve(state, ranked_all, current_top10, now=None):
+    """Track up to ten recently displaced Top-10 setups without relaxing eligibility."""
+    now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now_value.tzinfo is None:
+        now_value = now_value.tz_localize("UTC")
+    now_text = now_value.tz_convert("UTC").isoformat()
+
+    def same_setup(left, right):
+        return (
+            left.get("symbol") == right.get("symbol")
+            and left.get("side") == right.get("side")
+            and left.get("setup_time") == right.get("setup_time")
+        )
+
+    ranked_by_symbol = {
+        item.get("symbol"): item for item in ranked_all
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    current_by_symbol = {
+        item.get("symbol"): item for item in current_top10
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    previous_main = state.get("top10_members", [])
+    previous_reserve = state.get("top10_reserve", [])
+    reserve_by_symbol = {}
+
+    # Retain reserve members only while their exact setup remains eligible.
+    for previous in previous_reserve:
+        symbol = previous.get("symbol")
+        latest = ranked_by_symbol.get(symbol)
+        if latest and same_setup(previous, latest) and symbol not in current_by_symbol:
+            reserve_by_symbol[symbol] = {
+                **latest,
+                "last_top10_at": previous.get("last_top10_at"),
+                "displaced_at": previous.get("displaced_at") or now_text,
+            }
+
+    # A former Top-10 member enters reserve only when still eligible but displaced.
+    for previous in previous_main:
+        symbol = previous.get("symbol")
+        latest = ranked_by_symbol.get(symbol)
+        if (symbol and symbol not in current_by_symbol and latest
+                and same_setup(previous, latest) and symbol not in reserve_by_symbol):
+            reserve_by_symbol[symbol] = {
+                **latest,
+                "last_top10_at": previous.get("last_top10_at") or now_text,
+                "displaced_at": now_text,
+            }
+
+    reserve = sorted(
+        reserve_by_symbol.values(),
+        key=lambda item: (
+            item.get("displaced_at") or "",
+            item.get("last_top10_at") or "",
+        ),
+        reverse=True,
+    )[:TOP_N]
+
+    next_members = []
+    previous_by_symbol = {
+        item.get("symbol"): item for item in previous_main
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    for item in current_top10:
+        symbol = item.get("symbol")
+        previous = previous_by_symbol.get(symbol, {})
+        last_top10_at = (
+            previous.get("last_top10_at")
+            if same_setup(previous, item) else now_text
+        )
+        next_members.append({
+            "symbol": symbol,
+            "side": item.get("side"),
+            "setup_time": item.get("setup_time"),
+            "last_top10_at": last_top10_at or now_text,
+        })
+
+    state["top10_members"] = next_members
+    state["top10_reserve"] = reserve
+    return reserve
+
+
+def rank_candidates(items, limit=TOP_N):
+    """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
+    valid = []
+    for item in items:
+        if not item:
+            continue
+        # The original RSI cross and MACD histogram-tip confirmation establish
+        # the setup. Do not discard its fixed box when live oscillator lines move.
+        if not candidate_report_eligible(item):
+            continue
+        distance = item.get("distance_from_24h_extreme_pct")
+        if distance is None:
+            # Backward compatibility for existing BUY-only snapshots/tests.
+            distance = item.get("distance_from_day_low_pct")
+        try:
+            distance = float(distance)
+            slope_strength = float(item.get("rank_score", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if not np.isfinite(distance) or distance < 0 or not np.isfinite(slope_strength) or slope_strength <= 0:
+            continue
+        item["distance_from_24h_extreme_pct"] = distance
+        valid.append(item)
+    if not valid:
+        return []
+    proximity_scores = _percentile_scores(
+        [float(x["distance_from_24h_extreme_pct"]) for x in valid],
+        higher_is_better=False,
+    )
+    slope_scores = _percentile_scores(
+        [float(x["rank_score"]) for x in valid],
+        higher_is_better=True,
+    )
+    for item, proximity, slope in zip(valid, proximity_scores, slope_scores):
+        item["proximity_score"] = proximity
+        item["slope_score"] = slope
+        item["average_score"] = (proximity + slope) / 2.0
+    ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
+    for rank, item in enumerate(ranked, 1):
+        item["rank"] = rank
+    return ranked
+
+
+async def get_json(session, url, params=None):
+    async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=20)) as response:
+        response.raise_for_status()
+        return await response.json()
+
+
+async def instruments(session):
+    data = await get_json(session, BASE + "/derivatives/api/v3/instruments")
+    return sorted({
+        item.get("symbol") for item in data.get("instruments", [])
+        if item.get("symbol", "").startswith("PF_")
+        and item.get("tradeable", True)
+        and item.get("suspended", False) is False
+    })
+
+
+def ticker_market_price(ticker, now=None):
+    """Use a fresh last fill; fall back to the live bid/ask midpoint or mark price."""
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    last = pd.to_numeric(ticker.get("last"), errors="coerce")
+    stamp = pd.to_datetime(ticker.get("lastTime"), utc=True, errors="coerce")
+    if pd.notna(last) and float(last) > 0 and pd.notna(stamp):
+        age = (now.tz_convert("UTC") - stamp).total_seconds()
+        if -30 <= age <= 120:
+            return float(last)
+    bid = pd.to_numeric(ticker.get("bid"), errors="coerce")
+    ask = pd.to_numeric(ticker.get("ask"), errors="coerce")
+    if pd.notna(bid) and pd.notna(ask) and 0 < float(bid) <= float(ask):
+        return (float(bid) + float(ask)) / 2.0
+    mark = pd.to_numeric(ticker.get("markPrice"), errors="coerce")
+    return float(mark) if pd.notna(mark) and float(mark) > 0 else None
+
+
+async def current_market_prices(session):
+    """Fetch one batch of live Kraken Futures prices for all PF contracts."""
+    try:
+        data = await get_json(session, BASE + "/derivatives/api/v3/tickers")
+    except Exception as exc:
+        logging.warning("Live ticker snapshot unavailable: %s", exc)
+        return {}
+    prices = {}
+    for ticker in data.get("tickers", []):
+        symbol = str(ticker.get("symbol") or "").upper()
+        if not symbol.startswith("PF_"):
+            continue
+        price = ticker_market_price(ticker)
+        if price is not None:
+            prices[symbol] = price
+    return prices
+
+
+async def candles(session, symbol, timeframe, count):
+    data = await get_json(
+        session, f"{BASE}/api/charts/v1/trade/{symbol}/{timeframe}", {"count": count}
+    )
+    rows = data.get("candles", [])
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    df["time"] = pd.to_datetime(df["time"], unit="ms", utc=True)
+    df = df.set_index("time").sort_index()
+    for col in ("open", "high", "low", "close", "volume"):
+        if col in df:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df.dropna(subset=["close"])
+
+
+async def telegram(session, message, reply_markup=None):
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    chat = os.getenv("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        logging.warning("Telegram secrets are not configured; message not delivered.")
+        return False
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {"chat_id": chat, "text": message}
+    # Inline controls are attached to this message, so the latest bot message owns the buttons.
+    payload["reply_markup"] = reply_markup or report_menu_keyboard()
+    # Telegram can reset transient connections; never let a report outage stop Kraken scanning.
+    for attempt in range(1, 4):
+        try:
+            async with session.post(url, json=payload, timeout=20) as response:
+                response.raise_for_status()
+                result = await response.json()
+                if not result.get("ok"):
+                    logging.warning("Telegram rejected message: %s", result)
+                    return False
+                return True
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            logging.warning("Telegram send attempt %d/3 failed: %s", attempt, exc)
+            if attempt < 3:
+                await asyncio.sleep(attempt)
+    return False
+
+
+def load_state():
+    try:
+        state = json.loads(STATE.read_text())
+        if not isinstance(state, dict):
+            return {}
+    except (OSError, ValueError):
+        return {}
+    # Migrate historical delivered-signal identities to the original 1h setup
+    # timestamp. This keeps deduplication intact even after the archive is cleared.
+    stable_keys = set(state.get("sent_setup_keys", []))
+    for item in state.get("saved_signals", []):
+        if not isinstance(item, dict):
+            continue
+        stamp = item.get("setup_time") or item.get("rsi_cross")
+        if item.get("symbol") and item.get("side") and stamp:
+            stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
+    state["sent_setup_keys"] = sorted(stable_keys)
+    return state
+
+
+def save_state(state):
+    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def save_candidates(candidates, btc_context=None):
+    # Last persistence boundary: never write a row whose current RSI ordering
+    # contradicts its BUY/SELL direction (including old in-memory rows).
+    valid = [
+        item for item in candidates
+        if isinstance(item, dict) and candidate_report_eligible(item)
+    ]
+    snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
+                "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
+                "btc_context": btc_context or {}}
+    CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
+
+
+def load_candidates():
+    try:
+        data = json.loads(CANDIDATES_FILE.read_text())
+        if isinstance(data, list):
+            snapshot = {"updated_at_tehran": "نامشخص", "candidates": data}
+        else:
+            snapshot = data if isinstance(data, dict) else {"candidates": []}
+        # Telegram reports must never expose stale/legacy rows whose RSI ordering
+        # is missing or now conflicts with their BUY/SELL direction.
+        snapshot["candidates"] = [
+            item for item in snapshot.get("candidates", [])
+            if isinstance(item, dict) and candidate_report_eligible(item)
+        ]
+        snapshot["count"] = len(snapshot["candidates"])
+        return snapshot
+    except (OSError, ValueError):
+        return {"candidates": []}
+
+
+def merge_persisted_state(local, remote):
+    """Merge scanner state with listener updates without undoing a user archive clear."""
+    merged = {**remote, **local}
+    local_clear = local.get("saved_signals_cleared_at")
+    remote_clear = remote.get("saved_signals_cleared_at")
+    clear_at = max((x for x in (local_clear, remote_clear) if x), default=None)
+    local_was_cleared = bool(remote_clear and (not local_clear or remote_clear > local_clear))
+
+    if local_was_cleared:
+        signals = list(remote.get("saved_signals", [])) + [
+            item for item in local.get("saved_signals", [])
+            if item.get("created_at_utc") and item["created_at_utc"] > remote_clear
+        ]
+    else:
+        signals = list(remote.get("saved_signals", [])) + list(local.get("saved_signals", []))
+        if clear_at:            signals = [
+                item for item in signals
+                if item.get("created_at_utc") and item["created_at_utc"] > clear_at
+            ]
+    unique = {}
+    for item in signals:
+        key = item.get("signal_key")
+        if key:
+            unique[key] = item
+    merged["saved_signals"] = list(unique.values())
+    merged["saved_signals_cleared_at"] = clear_at
+    merged["sent_signal_keys"] = sorted(
+        set(remote.get("sent_signal_keys", [])) | set(local.get("sent_signal_keys", []))
+    )
+    stable_keys = set(remote.get("sent_setup_keys", [])) | set(local.get("sent_setup_keys", []))
+    for item in merged.get("saved_signals", []):
+        if isinstance(item, dict):
+            stamp = item.get("setup_time") or item.get("rsi_cross")
+            if item.get("symbol") and item.get("side") and stamp:
+                stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
+    merged["sent_setup_keys"] = sorted(stable_keys)
+    if remote.get("telegram_offset") is not None or local.get("telegram_offset") is not None:
+        merged["telegram_offset"] = max(            int(remote.get("telegram_offset", 0) or 0),
+            int(local.get("telegram_offset", 0) or 0),
+        )
+    return merged
+
+
+async def publish_repo_json(session, path, value, message):
+    """Persist live snapshots/state to main through the GitHub contents API."""
+    token = os.getenv("GITHUB_TOKEN")
+    repository = os.getenv("GITHUB_REPOSITORY")
+    if not token or not repository:
+        logging.warning("Cannot publish %s: GitHub token/repository is missing", path)
+        return None
+    url = f"https://api.github.com/repos/{repository}/contents/{path}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for attempt in range(4):
+        async with session.get(url, headers=headers, params={"ref": "main"},
+                               timeout=aiohttp.ClientTimeout(total=30)) as response:
+            if response.status == 404:
+                current = None
+            else:
+                response.raise_for_status()
+                current = await response.json()
+
+        outgoing = value
+        if path == "state.json" and current:
+            try:
+                remote_raw = base64.b64decode(current.get("content", "")).decode("utf-8")
+                remote_state = json.loads(remote_raw) if remote_raw else {}
+            except (ValueError, json.JSONDecodeError):
+                remote_state = {}
+            outgoing = merge_persisted_state(value, remote_state)
+
+        encoded = base64.b64encode(
+            json.dumps(outgoing, ensure_ascii=False, indent=2).encode("utf-8")
+        ).decode("ascii")
+        payload = {"message": message, "content": encoded, "branch": "main"}
+        if current and current.get("sha"):
+            payload["sha"] = current["sha"]
+        async with session.put(url, headers=headers, json=payload,
+                               timeout=aiohttp.ClientTimeout(total=30)) as response:
+            if response.status in (409, 422):
+                if attempt < 3:
+                    await asyncio.sleep(1 + attempt)
+                    continue
+                raise RuntimeError(f"GitHub write conflict for {path}")
+            response.raise_for_status()
+            await response.json()
+            return outgoing
+    return None
+
+
+def report_menu_keyboard(symbols=None):
+    """NEXUS-style inline controls: each asset opens its saved details and chart on demand."""
+    symbols = list(dict.fromkeys(str(s) for s in (symbols or []) if str(s).startswith("PF_")))
+    rows = []
+    for i in range(0, len(symbols), 2):
+        rows.append([
+            {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
+            for s in symbols[i:i+2]
+        ])
+    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+        {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
+    ])
+    rows.append([{"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}])
+    rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
+    return {"inline_keyboard": rows}
+
+
+def format_filter_report(snapshot):
+    """Show the latest scan's independent filter counts for BUY and SELL."""
+    diagnostics = snapshot.get("filter_diagnostics", {})
+    lines = [
+        "🧪 گزارش فیلترهای اسکن یک‌ساعته",
+        f"آخرین چرخه: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
+        f"تعداد ارزهای دارای جهت LogReg: {sum(int(v.get('logreg_direction', 0)) for v in diagnostics.values() if isinstance(v, dict))}",
+        "اعداد هر جهت مستقل هستند؛ هر مرحله تعداد عبور/رد/داده نامشخص را نشان می‌دهد.",
+    ]
+    for side, title in (("BUY", "🟢 BUY | شیب مثبت LogReg"), ("SELL", "🔴 SELL | شیب منفی LogReg")):
+        x = diagnostics.get(side, {})
+        lines.extend([
+            "",
+            f"{title}",
+            f"ارزهای دارای این جهت: {x.get('logreg_direction', 0)}",
+            f"RSI آخرین کندل همسو: {x.get('rsi_position_aligned', 0)} | مخالف: {x.get('rsi_position_opposed', 0)} | نامشخص: {x.get('rsi_position_unknown', 0)}",
+            f"شرط دو موقعیت RSI در چهار کندل و وضعیت نهایی: قبول {x.get('rsi_cross_formed', 0)} | رد {x.get('rsi_cross_not_formed', 0)} | نامشخص {x.get('rsi_cross_unknown', 0)}",
+            f"عبور از مرحله RSI: {x.get('rsi_passed', 0)}",
+            f"مرحله دوم MACD (فقط روی قبول‌شده‌های RSI) — همسو: {x.get('macd_aligned', 0)} | مخالف: {x.get('macd_opposed', 0)} | نامشخص: {x.get('macd_unknown', 0)}",
+            f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
+            f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
+        ])
+    if not diagnostics:
+        lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
+    return "\n".join(lines)
+
+
+def technical_rating_dot(value):
+    """Match NEXUS SMC: green bullish, red bearish, yellow neutral, white unavailable."""
+    return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}.get(value, "⚪")
+
+
+def format_candidate_report(snapshot, now=None):
+    candidates = [
+        item for item in snapshot.get("candidates", [])
+        if isinstance(item, dict) and candidate_report_eligible(item)
+    ]
+    lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
+             f"تعداد واجد شرایط: {len(candidates)}",
+             "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
+             format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
+    for n, x in enumerate(candidates, 1):
+        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        fatigue = x.get("hourly_fatigue_score")
+        fatigue_text = f"{fatigue}/100" if fatigue is not None else (
+            f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
+        )
+        ratings = x.get("technical_ratings_all") or {}
+        rating_text = " | ".join(
+            f"{tf} {technical_rating_dot(ratings.get(tf))}"
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        )
+        lines.append(
+            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
+            f"خستگی 1h: {fatigue_text}\n"
+            f"Technical Rating: {rating_text}\n"
+            f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
+            f"تریگر 5m: {trigger_mark(x.get('trigger_5m_pass', bool(x.get('trigger_5m'))))}"
+        )
+    if not candidates:
+        lines.append("در آخرین چرخه ارز واجد شرایطی پیدا نشد.")
+    return "\n".join(lines)
+
+
+def elapsed_duration(timestamp, now=None):
+    if not timestamp: return 'نامشخص'
+    try:
+        event = pd.Timestamp(timestamp)
+        event = event.tz_localize('UTC') if event.tzinfo is None else event.tz_convert('UTC')
+        current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz='UTC')
+        current = current.tz_localize('UTC') if current.tzinfo is None else current.tz_convert('UTC')
+        seconds = max(0, int((current - event).total_seconds()))
+    except (TypeError, ValueError, OverflowError): return 'نامشخص'
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    return f'{hours} ساعت و {minutes} دقیقه' if hours else f'{minutes} دقیقه'
+
+def latest_rsi_cross_index(d):
+    """Return the positional index of the latest adjacent, valid RSI/Signal cross."""
+    if d is None or len(d) < 2 or not {'rsi', 'rsi_sig'}.issubset(d.columns):
+        return None
+    diff = (
+        pd.to_numeric(d['rsi'], errors='coerce')
+        - pd.to_numeric(d['rsi_sig'], errors='coerce')
+    ).to_numpy(dtype=float)
+    for i in range(len(diff) - 1, 0, -1):
+        previous, current = diff[i - 1], diff[i]
+        if not (np.isfinite(previous) and np.isfinite(current)):
+            continue
+        if previous == 0 or current == 0:
+            continue
+        if (previous < 0 < current) or (previous > 0 > current):
+            return i
+    return None
+
+
+def latest_rsi_cross_time(d):
+    index = latest_rsi_cross_index(d)
+    return d.index[index].isoformat() if index is not None else None
+
+
+def build_btc_signal_context(d, technical_rating=None):
+    result = {
+        'btc_rsi_direction': 'نامشخص',
+        'btc_rsi_relation': 'نامشخص',
+        'btc_rsi_value': None,
+        'btc_rsi_signal': None,
+        'btc_rsi_cross_time': None,
+        'btc_rsi_cross_axis_position': 'نامشخص',
+        'btc_rsi_cross_price': None,
+        'btc_rsi_cross_lr_mid': None,
+        'btc_lr_mid': None,
+        'btc_lr_slope_pct': None,
+        'btc_lr_slope_direction': 'نامشخص',
+        'btc_last_close': None,
+        'btc_last_close_lr_mid': None,
+        'btc_last_close_axis_position': 'نامشخص',
+        'btc_macd_value': None,
+        'btc_macd_signal': None,
+        'btc_macd_relation': 'نامشخص',
+        'btc_macd_hist': None,
+        'btc_macd_hist_slope': None,
+        'btc_macd_zero_position': 'نامشخص',
+        'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {},
+    }
+    if d is None or d.empty:
+        return result
+    try:
+        latest = d.iloc[-1]
+        rsi, signal = float(latest['rsi']), float(latest['rsi_sig'])
+        if np.isfinite(rsi) and np.isfinite(signal):
+            result['btc_rsi_value'] = rsi
+            result['btc_rsi_signal'] = signal
+            result['btc_rsi_relation'] = (
+                'RSI بالاتر از Signal' if rsi > signal
+                else 'RSI پایین‌تر از Signal' if rsi < signal
+                else 'RSI برابر Signal'
+            )
+            if rsi != signal:
+                result['btc_rsi_direction'] = 'صعودی' if rsi > signal else 'نزولی'
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
+        mid, slope = float(latest['lr_mid']), float(latest['lr_slope_pct'])
+        if np.isfinite(mid):
+            result['btc_lr_mid'] = mid
+        if np.isfinite(slope):
+            result['btc_lr_slope_pct'] = slope
+            result['btc_lr_slope_direction'] = (
+                'مثبت و رو به بالا' if slope > 0
+                else 'منفی و رو به پایین' if slope < 0
+                else 'تقریباً افقی'
+            )
+    except (KeyError, TypeError, ValueError):
+        pass
+    # Latest closed 1h candle position versus the current LogReg midline.
+    try:
+        last_close, last_mid = float(latest['close']), float(latest['lr_mid'])
+        if np.isfinite(last_close) and np.isfinite(last_mid):
+            result['btc_last_close'] = last_close
+            result['btc_last_close_lr_mid'] = last_mid
+            result['btc_last_close_axis_position'] = (
+                'بالاتر از خط میانی' if last_close > last_mid
+                else 'پایین‌تر از خط میانی' if last_close < last_mid
+                else 'روی خط میانی'
+            )
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
+        macd_value, macd_signal = float(latest['macd']), float(latest['macd_sig'])
+        hist = float(latest['macd_hist'])
+        previous_hist = float(d['macd_hist'].iloc[-2]) if len(d) >= 2 else float('nan')
+        if all(np.isfinite(v) for v in (macd_value, macd_signal, hist)):
+            result.update({
+                'btc_macd_value': macd_value,
+                'btc_macd_signal': macd_signal,
+                'btc_macd_relation': (
+                    'MACD بالاتر از Signal' if macd_value > macd_signal
+                    else 'MACD پایین‌تر از Signal' if macd_value < macd_signal
+                    else 'MACD برابر Signal'
+                ),
+                'btc_macd_hist': hist,
+                'btc_macd_zero_position': (
+                    'مثبت' if hist > 0 else 'منفی' if hist < 0 else 'صفر'
+                ),
+            })
+            if np.isfinite(previous_hist):
+                result['btc_macd_hist_slope'] = hist - previous_hist
+    except (KeyError, TypeError, ValueError):
+        pass
+    cross_index = latest_rsi_cross_index(d)
+    if cross_index is not None:
+        result['btc_rsi_cross_time'] = d.index[cross_index].isoformat()
+        try:
+            cross = d.iloc[cross_index]
+            price, mid = float(cross['close']), float(cross['lr_mid'])
+            if np.isfinite(price) and np.isfinite(mid):
+                result['btc_rsi_cross_price'] = price
+                result['btc_rsi_cross_lr_mid'] = mid
+                result['btc_rsi_cross_axis_position'] = (
+                    'بالای محور میانی' if price > mid
+                    else 'زیر محور میانی' if price < mid
+                    else 'روی محور میانی'
+                )
+        except (KeyError, TypeError, ValueError):
+            pass
+    return result
+
+
+def format_btc_signal_context(btc, now=None):
+    btc = btc or {}
+    slope = btc.get('btc_lr_slope_pct')
+    slope_text = (
+        f"{float(slope):+.5f}% ({btc.get('btc_lr_slope_direction', 'نامشخص')})"
+        if isinstance(slope, (int, float)) and np.isfinite(float(slope))
+        else "ناموجود"
+    )
+    cross_position = btc.get('btc_rsi_cross_axis_position', 'نامشخص')
+    cross_price = _display_number(btc.get('btc_rsi_cross_price'), 8)
+    cross_mid = _display_number(btc.get('btc_rsi_cross_lr_mid'), 8)
+    return (
+        "━━ وضعیت بیت‌کوین | 1h ━━\n"
+        f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
+        f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\n"
+        f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\n"
+        f"موقعیت آخرین کندل بسته‌شده 1h: قیمت {_display_number(btc.get('btc_last_close'), 8)} در برابر خط میانی LogReg {_display_number(btc.get('btc_last_close_lr_mid'), 8)}؛ {btc.get('btc_last_close_axis_position', 'نامشخص')}\n"
+        f"شیب محور میانی LogReg: {slope_text}\n"
+        f"━━ MACD بیت‌کوین | 1h ━━\n"
+        f"MACD: {_display_number(btc.get('btc_macd_value'), 8)} | Signal: {_display_number(btc.get('btc_macd_signal'), 8)}؛ {btc.get('btc_macd_relation', 'نامشخص')}\n"
+        f"هیستوگرام: {_display_number(btc.get('btc_macd_hist'), 8)} ({btc.get('btc_macd_zero_position', 'نامشخص')})"
+        + (
+            f" | تغییر نسبت به کندل قبل: {float(btc['btc_macd_hist_slope']):+.8g}"
+            if isinstance(btc.get('btc_macd_hist_slope'), (int, float))
+            and np.isfinite(float(btc['btc_macd_hist_slope'])) else ""
+        )
+    )
+
+async def send_btc_status(session, state=None):
+    """Send a fresh BTC 1h context report followed by the standard BTC chart."""
+    btc_frame = await candles(session, "PF_XBTUSD", "1h", LOOKBACK + 35)
+    btc_closed = closed_candles(btc_frame, 3600)
+    btc_data = (
+        indicators(btc_closed)
+        if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
+    )
+    try:
+        btc_ratings = await fetch_technical_ratings(session, ["PF_XBTUSD"])
+    except Exception as exc:
+        logging.warning("BTC Technical Rating unavailable for manual status: %s", exc)
+        btc_ratings = {}
+    context = build_btc_signal_context(
+        btc_data, btc_ratings.get("PF_XBTUSD", {})
+    )
+    message = (
+        "₿ آخرین وضعیت بیت‌کوین | PF_XBTUSD\n"
+        + format_btc_signal_context(context)
+        + "\nTechnical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): "
+        + " ".join(
+            technical_rating_dot((context.get("btc_technical_ratings_all") or {}).get(tf))
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        )
+    )
+    delivered = await telegram(
+        session, message,
+        report_menu_keyboard([
+            item.get("symbol") for item in load_candidates().get("candidates", [])
+            if item.get("symbol")
+        ]),
+    )
+    if not delivered:
+        raise RuntimeError("ارسال گزارش وضعیت بیت‌کوین در تلگرام ناموفق بود.")
+    await send_chart(session, "PF_XBTUSD", state)
+    return context
+
+
+def format_signal_message(entry, btc_context=None, now=None):
+    btc = btc_context or {}
+    side = entry.get('side')
+    side_label = 'BUY' if side == 'BUY' else 'SELL'
+    side_emoji = '🟢' if side == 'BUY' else '🔴'
+    ratings = entry.get('technical_ratings_all') or {}
+    rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
+    btc_ratings = btc.get('btc_technical_ratings_all') or {}
+    btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
+    zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
+                 if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
+    return (
+        f'{side_emoji} سیگنال خودکار\n'
+        f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
+        f'قیمت ورود: {float(entry["price"]):.8g}\n'
+        f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
+        f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
+        f'اهرم محاسباتی: {float(entry["leverage"]):.2f}x (زیان مارجین در استاپ ≈ 30%)\n'
+        f'حد سود تخمینی 24h: {float(entry["tp_24h"]):.8g}\n'
+        f'نسبت سود به زیان: 1:{float(entry["risk_reward"]):.2f}\n'
+        f'شیب علامت‌دار محور میانی LogReg یک‌ساعته: {float(entry["logreg_slope_pct"]):+.5f}%\n'
+        f'باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n'
+        f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
+        f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
+        f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
+        f'تقاطع MACD 1h: {elapsed_duration(entry.get("macd_cross"), now)} قبل؛ محل تقاطع {entry.get("macd_cross_zero_position", "نامشخص")} (MACD { _display_number(entry.get("macd_cross_value"), 6)} / Signal {_display_number(entry.get("macd_cross_signal"), 6)})\n'
+        f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
+        f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
+        f'زمان تهران: {tehran_now()}\n'
+        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
+        f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
+        f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
+        f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
+        f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+    )
+
+def signal_already_sent(state, symbol, key, side=None, setup_time=None):
+    """Deduplicate by the original RSI-cross setup, not the changing scan candle."""
+    if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
+        return True
+    if setup_time and side:
+        stable_key = f"{symbol}:{side}:{setup_time}"
+        if stable_key in state.get("sent_setup_keys", []):
+            return True
+        if any(
+            isinstance(item, dict)
+            and item.get("symbol") == symbol
+            and item.get("side") == side
+            and (item.get("setup_time") or item.get("rsi_cross")) == setup_time
+            for item in state.get("saved_signals", [])
+        ):
+            return True
+    return any(
+        isinstance(item, dict) and item.get("signal_key") == key
+        for item in state.get("saved_signals", [])
+    )
+
+
+def archive_signal(state, entry, key, btc_context=None):
+    """Store an immutable copy of the exact trade plan and BTC context delivered."""
+    history = state.setdefault("saved_signals", [])
+    setup_time = entry.get("setup_time") or entry.get("rsi_cross")
+    stable_key = (
+        f"{entry.get('symbol')}:{entry.get('side')}:{setup_time}"
+        if entry.get("symbol") and entry.get("side") and setup_time else None
+    )
+    if any(x.get("signal_key") == key for x in history):
+        return False
+    if stable_key and stable_key in state.setdefault("sent_setup_keys", []):
+        return False
+    saved = dict(entry)
+    saved["btc_context"] = dict(btc_context or {})
+    saved["created_at_tehran"] = tehran_now()
+    saved["created_at_utc"] = datetime.now(timezone.utc).isoformat()
+    saved["signal_key"] = key
+    history.append(saved)
+    keys = state.setdefault("sent_signal_keys", [])
+    if key not in keys:
+        keys.append(key)
+    if stable_key:
+        stable_keys = state.setdefault("sent_setup_keys", [])
+        if stable_key not in stable_keys:
+            stable_keys.append(stable_key)
+    return True
+
+
+def _saved_checkpoint_price(signal, hours):
+    """Read an archived price checkpoint without deriving or fabricating missing data."""
+    checks = signal.get("price_checks") or signal.get("checkpoints") or {}
+    if isinstance(checks, dict):
+        for key in (f"{hours}h", str(hours), f"{hours}_hour"):
+            value = checks.get(key)
+            if isinstance(value, dict):
+                value = value.get("price")
+            if value is not None:
+                return value
+    for key in (
+        f"price_{hours}h", f"price_after_{hours}h",
+        f"price_at_{hours}h", f"price_{hours}_hours",
+    ):
+        if signal.get(key) is not None:
+            return signal[key]
+    return None
+
+
+def _saved_first_touch(signal):
+    value = (
+        signal.get("first_touch")
+        or signal.get("first_touch_result")
+        or signal.get("first_hit")
+        or signal.get("first_result")
+    )
+    if isinstance(value, dict):
+        value = value.get("type") or value.get("result") or value.get("status")
+    normalized = str(value or "").strip().upper()
+    if normalized in ("SL", "STOP", "STOP_LOSS", "STOPLOSS", "LOSS") or "🟥 SL" in normalized or normalized.startswith("SL "):
+        return "🟥 SL (حد ضرر زودتر لمس شد)"
+    if normalized in ("TP", "TAKE_PROFIT", "TAKEPROFIT", "PROFIT", "TARGET") or "🟩 TP" in normalized or normalized.startswith("TP "):
+        return "🟩 TP (حد سود زودتر لمس شد)"
+    return "⏳ هنوز هیچ‌کدام لمس نشده"
+
+
+def _saved_signal_marker(signal):
+    direction = "🟢🟢" if signal.get("side") == "BUY" else "🔴🔴"
+    if any(signal.get(key) is True for key in (
+        "daily_top10", "is_daily_top10", "daily_top10_member",
+    )):
+        direction += "🟣"
+    return direction
+
+
+def format_saved_signal(x, n=None, btc_fallback=None):
+    """NEXUS-style compact archived-signal line; keep missing checkpoints as dashes."""
+    checkpoints = []
+    for hours, label in ((1, "۱ساعت"), (6, "۶ساعت"), (12, "۱۲ساعت"), (24, "۲۴ساعت")):
+        value = _saved_checkpoint_price(x, hours)
+        price = "—" if value is None else _display_number(value, 8).rstrip("0").rstrip(".")
+        checkpoints.append(f"{label}: {price}")
+    return (
+        f"{_saved_signal_marker(x)} {x.get('symbol', '?')} | "
+        f"صدور: {_display_number(x.get('price'), 8).rstrip('0').rstrip('.')} | "
+        f"SL: {_display_number(x.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
+        f"TP: {_display_number(x.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
+        + " | ".join(checkpoints)
+        + f" | اولین برخورد: {_saved_first_touch(x)}"
+    )
+
+
+def format_latest_saved_signal(signal):
+    return (
+        f"آخرین سیگنال ذخیره‌شده:\n"
+        f"{_saved_signal_marker(signal)} {signal.get('symbol', '?')} | "
+        f"SL: {_display_number(signal.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
+        f"TP: {_display_number(signal.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
+        f"نتیجه اولین برخورد: "
+        f"{'🟩 TP' if '🟩 TP' in _saved_first_touch(signal) else '🟥 SL' if '🟥 SL' in _saved_first_touch(signal) else '⏳ باز'}"
+    )
+
+
+async def send_saved_signals(session, state):
+    saved = state.get("saved_signals", [])
+    snapshot = load_candidates()
+    current = snapshot.get("candidates", [])
+    current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
+    if not saved:
+        delivered = await telegram(
+            session, "🗂 هنوز سیگنالی ذخیره نشده است.",
+            report_menu_keyboard(current_symbols),
+        )
+        if not delivered:
+            raise RuntimeError("Saved-signal empty report was not delivered")
+        return
+    for start in range(0, len(saved), 12):
+        batch = saved[start:start+12]
+        batch_symbols = [
+            item.get("symbol") for item in batch
+            if isinstance(item, dict) and item.get("symbol")
+        ]
+        keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + batch_symbols)))
+        lines = [format_saved_signal(item) for item in batch]
+        if start + len(batch) >= len(saved):
+            lines.extend(["", format_latest_saved_signal(saved[-1])])
+        delivered = await telegram(
+            session, "\\n".join(lines), keyboard,
+        )
+        if not delivered:
+            raise RuntimeError(f"Saved-signal report batch {start//12 + 1} was not delivered")
+
+
+def format_candidate_detail(candidate, snapshot):
+    side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
+    low, high = candidate.get("zone_low"), candidate.get("zone_high")
+    zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "باکس حمایت/مقاومت در دسترس نیست"
+    live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
+    ratings = candidate.get("technical_ratings_all") or {}
+    rating_text = " ".join(
+        f"{tf} {technical_rating_dot(ratings.get(tf))}"
+        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+    )
+    return (
+        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
+        f"Technical Rating: {rating_text}\n"
+        f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
+        f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
+        f"امتیاز نزدیکی به {'کف' if candidate.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
+        f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | قدرت شیب جهت‌دار: {float(candidate.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(candidate.get('logreg_slope_pct', 0)):.5f}%)\n"
+        f"کف/سقف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g} / {float(candidate.get('day_high_24h', 0)):.8g}\n"
+        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
+        f"قیمت زنده بازار: {live_price}\n"
+        f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
+        f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
+        f"تقاطع RSI: {candidate.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(candidate.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(candidate.get('rsi_cross_lr_mid'), 8)} ({candidate.get('rsi_cross_axis_position', 'نامشخص')})\n"
+        f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
+        f"تقاطع MACD 1h: {elapsed_duration(candidate.get('macd_cross'))} قبل؛ محل تقاطع {candidate.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(candidate.get('macd_cross_value'), 6)} / Signal {_display_number(candidate.get('macd_cross_signal'), 6)})\n"
+        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
+        f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
+        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
+        f"{format_btc_signal_context(snapshot.get('btc_context') or {})}\n"
+        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
+    )
+
+
+async def handle_asset_callback(session, state, symbol):
+    """NEXUS-style lazy detail action: read the saved top-10 row, then send its chart."""
+    if not symbol.startswith("PF_") or len(symbol) > 32:
+        await telegram(session, "⚠️ شناسه ارز معتبر نیست.")
+        return
+    snapshot = load_candidates()
+    candidates = snapshot.get("candidates", [])
+    candidate = next((item for item in candidates
+                      if item.get("symbol") == symbol and candidate_report_eligible(item)), None)
+    if candidate is not None:
+        await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
+    else:
+        archived = next((
+            item for item in state.get("saved_signals", [])
+            if isinstance(item, dict) and item.get("symbol") == symbol
+        ), None)
+        if archived is None:
+            await telegram(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
+        else:
+            await telegram(session, format_saved_signal(archived, 1, snapshot.get("btc_context") or {}), report_menu_keyboard([symbol]))
+    try:
+        await send_chart(session, symbol, state)
+    except Exception as exc:
+        await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
+
+
+async def handle_report_callback(session, state, action):
+    if action == "top10":
+        snap = load_candidates()
+        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
+        await telegram(session, format_candidate_report(snap), report_menu_keyboard(symbols))
+    elif action == "filters":
+        snap = load_candidates()
+        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
+        await telegram(session, format_filter_report(snap), report_menu_keyboard(symbols))
+    elif action == "signals":
+        await send_saved_signals(session, state)
+    elif action == "clear":
+        keyboard = {"inline_keyboard": [
+            [{"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
+             {"text": "انصراف", "callback_data": "report|clear_no"}],
+            [{"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+             {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}],
+            [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}],
+        ]}
+        await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", keyboard)
+    elif action == "clear_yes":
+        removed = len(state.get("saved_signals", []))
+        state["saved_signals"] = []
+        await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.", report_menu_keyboard())
+    elif action == "clear_no":
+        await telegram(session, "عملیات پاک کردن لغو شد.", report_menu_keyboard())
+
+
+async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, technical_ratings=None):
+    async with sem:
+        try:
+            frame = await candles(session, symbol, "1h", LOOKBACK + 35)
+            if frame is None:
+                return None
+            closed = closed_candles(frame, 3600)
+            if closed is None or len(closed) < LOOKBACK:
+                return None
+            d = indicators(closed)
+            if d.empty or not np.isfinite(pd.to_numeric(pd.Series([d.lr_slope_pct.iloc[-1]]), errors="coerce").iloc[0]):
+                return None
+            rating = (technical_ratings or {}).get(symbol, {})
+            state.setdefault("filter_diagnostics", {})[symbol] = hourly_filter_diagnostic(d, rating)
+            # Keep the 1h close for signal math; use the live ticker only for zone eligibility.
+            current_price = (
+                (market_prices or {}).get(symbol)
+                if market_prices is not None else float(closed.close.iloc[-1])
+            )
+            current_slope = float(d.lr_slope_pct.iloc[-1])
+            # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
+            prior = state.setdefault("active_setups", {}).get(symbol)
+            if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
+                refreshed_zone = build_price_zone(closed, prior.get("side"), float(d.lr_mid.iloc[-1]))
+                if refreshed_zone:
+                    prior.update(refreshed_zone)
+                    prior["box_created_at"] = refreshed_zone["zone_created_at"]
+            detected = detect_hourly(closed, d)
+            setup = update_active_setups(
+                state, detected, symbol, current_price, current_slope,
+                require_rsi=False, require_macd=False,
+            )
+            if not setup or not setup.get("eligible"):
+                return None
+            # Keep the RSI-cross setup for three hours even before a box touch.
+            # Afterwards require a live box touch and both directional triggers
+            # on closed 15m/5m candles before it can remain in the ranked universe.
+            cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
+            if cross_age >= 3.0:
+                if not setup.get("in_zone"):
+                    return None
+                # On the later return to the fixed 1h box, re-check the same
+                # two-closed-bar histogram-tip slope and current RSI line order.
+                # This is separate from, and does not alter, the 15m/5m triggers.
+                if not hourly_box_reentry_matches_side(setup, d):
+                    return None
+                try:
+                    frame15 = await candles(session, symbol, "15m", 100)
+                    trigger_now = pd.Timestamp.now(tz="UTC")
+                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")):
+                        return None
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+                    if not trigger_5m(frame5, setup.get("side")):
+                        return None
+                except Exception as exc:
+                    logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
+                    return None
+            # Technical Rating is report-only: retain its value and diagnostic
+            # classification, but never use it to include/exclude a candidate.
+            rating_1h = rating.get("ratings", {}).get("1h")
+            setup["technical_rating_1h"] = rating_1h
+            setup["technical_ratings_all"] = dict(rating.get("ratings", {}))
+            setup["technical_rating_source"] = rating.get("source", "TradingView Recommend.All")
+            setup["technical_rating_status"] = rating.get("status", "unavailable")
+            # Backfill cross-candle values for setups created before those report
+            # fields existed; recover only from the exact stored closed-candle timestamp.
+            if setup.get("rsi_cross") and not setup.get("rsi_cross_price"):
+                setup.update(cross_snapshot_from_indicators(
+                    d, setup.get("side"), setup.get("rsi_cross")
+                ))
+            # Refresh live oscillator values for display only. The original
+            # qualifying RSI cross and MACD histogram-tip evidence remain immutable;
+            # a later oscillator wiggle must not erase the stored support/resistance box.
+            live_rsi = indicator_line_snapshot(d)
+            for field in ("rsi_value", "rsi_signal", "macd_value", "macd_signal"):
+                if live_rsi.get(field) is not None:
+                    setup[field] = live_rsi[field]
+            # Compare BUYs with the 24h low and SELLs with the 24h high,
+            # using the last 24 CLOSED 1h candles and the live market price.
+            day_window = closed.iloc[-24:]
+            day_low = float(day_window.low.astype(float).min())
+            day_high = float(day_window.high.astype(float).max())
+            if (current_price is None or not np.isfinite(float(current_price))
+                    or float(current_price) <= 0 or day_low <= 0 or day_high <= 0):
+                return None
+            side = setup.get("side")
+            # Report the exact NEXUS SMC 1H fatigue score for this candidate.
+            # It is informational in top-10; the signal stage rechecks and blocks it.
+            fatigue_report = evaluate_hourly_fatigue(
+                closed.reset_index().to_dict("records"),
+                "bullish" if side == "BUY" else "bearish",
+            )
+            setup["hourly_fatigue_score"] = fatigue_report.get("score")
+            setup["hourly_fatigue_status"] = fatigue_report.get("status", "unknown")
+            if not hourly_fatigue_allows_candidate(fatigue_report):
+                logging.info("%s %s candidate rejected: 1h fatigue status=%s",
+                             symbol, side, fatigue_report.get("status", "unknown"))
+                return None
+            setup["hourly_fatigue_reason"] = fatigue_report.get("reason")
+            setup["hourly_fatigue_evidence_groups"] = fatigue_report.get("evidence_group_count")
+            if fatigue_report.get("status") == "unknown":
+                logging.warning("%s %s 1h fatigue unknown: %s (closed_candles=%d)",
+                                symbol, side, fatigue_report.get("reason"), len(closed))
+            # Convert signed LogReg slope into directional strength: positive BUY
+            # slope, or increasingly negative SELL slope, earns a higher score.
+            directional_slope = current_slope if side == "BUY" else -current_slope
+            if not np.isfinite(directional_slope) or directional_slope <= 0:
+                return None
+            # Set the live signed LogReg slope before the final eligibility gate:
+            # the fixed RSI-cross evidence is checked against this current slope.
+            setup["logreg_slope_pct"] = float(current_slope)
+            # Ranking uses immutable discovery RSI/MACD evidence plus the
+            # still-aligned live LogReg slope; later oscillator wiggles do not erase the box.
+            if not candidate_report_eligible(setup):
+                return None
+            setup["rank_score"] = float(directional_slope)
+            reference_24h = day_low if side == "BUY" else day_high
+            distance_from_extreme_pct = (
+                max(0.0, (float(current_price) - day_low) / day_low * 100.0)
+                if side == "BUY"
+                else max(0.0, (day_high - float(current_price)) / day_high * 100.0)
+            )
+            setup["day_low_24h"] = day_low
+            setup["day_high_24h"] = day_high
+            setup["reference_24h_price"] = reference_24h
+            setup["distance_from_24h_extreme_pct"] = distance_from_extreme_pct
+            # Keep the legacy field populated for older report consumers.
+            setup["distance_from_day_low_pct"] = distance_from_extreme_pct
+            return {**setup, "symbol": symbol}
+        except Exception as exc:
+            logging.warning("1h %s: %s", symbol, exc)
+            return None
+
+
+def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
+    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
+    if not hourly_last10 or entry <= 0:
+        return None
+    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
+    risk = entry - stop if side == "BUY" else stop - entry
+    if risk <= 0:
+        return None
+    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
+    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
+        return None
+    risk_fraction = risk / entry
+    reward = tp - entry if side == "BUY" else entry - tp
+    return {
+        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
+        "stop_distance_pct": risk_fraction * 100.0,
+        "risk_reward": reward / risk,
+        "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
+    }
+
+
+async def check_entry(session, sem, candidate, market_prices=None):
+    symbol, side = candidate["symbol"], candidate["side"]
+    async with sem:
+        try:
+            frame1, frame15 = await asyncio.gather(
+                candles(session, symbol, "1h", LOOKBACK + 35),
+                candles(session, symbol, "15m", 100),
+            )
+            now = pd.Timestamp.now(tz="UTC")
+            frame1 = closed_candles(frame1, 60 * 60, now)
+            if frame1 is None or len(frame1) < 10:
+                return None
+            # Preserve the actual latest CLOSED candle. Dropping NaN rows here
+            # would silently backfill RSI/MACD confirmation from an older candle.
+            latest_lr = indicators(frame1)
+            if latest_lr.empty:
+                return None
+            latest_row = latest_lr.iloc[-1]
+            required_latest = ("lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig")
+            if any(
+                col not in latest_row or not np.isfinite(float(latest_row[col]))
+                for col in required_latest
+            ):
+                return None
+            # NEXUS SMC directional fatigue guard: closed 1h candles only.
+            # Unknown fatigue data fails closed so no unchecked signal is emitted.
+            fatigue = evaluate_hourly_fatigue(
+                frame1.reset_index().to_dict("records"),
+                "bullish" if side == "BUY" else "bearish",
+            )
+            if not hourly_fatigue_allows_candidate(fatigue):
+                logging.info("%s %s entry rejected: 1h fatigue status=%s (%s)",
+                             symbol, side, fatigue.get("status", "unknown"), fatigue.get("reason"))
+                return None
+            # Recheck the original 1h RSI crossover candle against its own LogReg
+            # midline. BUY must have crossed below it; SELL must have crossed above it.
+            if not rsi_cross_axis_matches_side(candidate):
+                logging.info(
+                    "%s %s entry rejected: 1h RSI crossover candle is missing or on the wrong LogReg side",
+                    symbol, side,
+                )
+                return None
+            # Recheck the signed 1h LogReg slope at signal time. The stored
+            # RSI-cross/MACD discovery event remains valid while its fixed box lives;
+            # a later oscillator-line recross does not erase a return-to-box setup.
+            signal_indicators = indicator_line_snapshot(latest_lr)
+            latest_slope = float(latest_lr.lr_slope_pct.iloc[-1])
+            if not np.isfinite(latest_slope) or (
+                latest_slope <= 0 if side == "BUY" else latest_slope >= 0
+            ):
+                logging.info("%s %s entry rejected: 1h LogReg slope no longer aligned", symbol, side)
+                return None
+            t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
+            if not t15:
+                return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+            t5 = trigger_5m(frame5, side)
+            if not t5:
+                return None
+            # Entry and zone eligibility use the fresh live Kraken ticker snapshot,
+            # never the last completed 10m candle close.
+            live_entry = (market_prices or {}).get(symbol)
+            if live_entry is None or not np.isfinite(float(live_entry)) or float(live_entry) <= 0:
+                logging.info("%s %s entry rejected: live market price unavailable", symbol, side)
+                return None
+            entry = float(live_entry)
+            # The live price must have touched the stored 10x1h support/resistance box;
+            # both touch and entry trigger must occur within 24h of box creation.
+            if not entry_zone_allowed(candidate, entry, now):
+                return None
+            signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
+            signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
+            last10 = frame1.iloc[-10:].to_dict("records")
+            # Project the next 24h from the regression state at signal time, not the old discovery candle.
+            plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
+            if not plan:
+                logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
+                return None
+            return {
+                "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
+                "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
+                "price": entry, **signal_indicators,
+                "hourly_fatigue_score": fatigue.get("score"),
+                "hourly_fatigue_status": fatigue.get("status"),
+                "hourly_fatigue_reason": fatigue.get("reason"),
+                "hourly_fatigue_evidence_groups": fatigue.get("evidence_group_count"),
+                "technical_ratings_all": candidate.get("technical_ratings_all", {}),
+                "macd_setup_value": candidate.get("macd_setup_value", candidate.get("macd_value")),
+                "macd_setup_signal": candidate.get("macd_setup_signal", candidate.get("macd_signal")),
+                "macd_setup_hist_slope": candidate.get("macd_setup_hist_slope", candidate.get("macd_hist_slope")),
+                "macd_cross": candidate.get("macd_cross"),
+                "macd_cross_value": candidate.get("macd_cross_value"),
+                "macd_cross_signal": candidate.get("macd_cross_signal"),
+                "macd_cross_zero_position": candidate.get("macd_cross_zero_position"),
+                "lr_mid": signal_lr_mid, "trigger_15m": t15, "trigger_5m": t5,
+                "rsi_cross": candidate.get("rsi_cross"),
+                "rsi_cross_price": candidate.get("rsi_cross_price"),
+                "rsi_cross_lr_mid": candidate.get("rsi_cross_lr_mid"),
+                "rsi_cross_axis_position": candidate.get("rsi_cross_axis_position"),
+                "zone_low": candidate.get("zone_low"), "zone_high": candidate.get("zone_high"),
+                "zone_source": candidate.get("zone_source", "unavailable_during_grace"),                "setup_time": candidate.get("setup_time"), "margin_loss_pct": 30.0, **plan,
+            }
+        except Exception as exc:
+            logging.warning("Entry trigger %s: %s", symbol, exc)
+            return None
+
+
+def chart_keyboard(symbols):
+    rows = []
+    for i in range(0, len(symbols), 2):
+        rows.append([{"text": f"📊 {s.replace('PF_', '')}", "callback_data": f"chart|{s}"} for s in symbols[i:i+2]])
+    return {"inline_keyboard": rows}
+
+
+async def send_chart(session, symbol, state=None):
+    h1, m30, m15, btc = await asyncio.gather(
+        candles(session, symbol, "1h", 480), candles(session, symbol, "30m", 480),
+        candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480))
+    now = pd.Timestamp.now(tz="UTC")
+    def rows(frame, seconds):
+        frame = closed_candles(frame, seconds, now)
+        if frame is None: return []
+        data = frame.reset_index()
+        data["time"] = data["time"].astype("int64") // 10**6
+        return data.to_dict("records")
+    active = (state if state is not None else load_state()).get("active_setups", {}).get(symbol, {})
+    zone = None
+    if active.get("zone_low") is not None and active.get("zone_high") is not None:
+        zone = {
+            "side": active.get("side"), "low": float(active["zone_low"]),
+            "high": float(active["zone_high"]), "source": active.get("zone_source", "last_10x1h"),
+            "created_at": active.get("box_created_at") or active.get("zone_created_at"),
+            "valid_until": active.get("zone_valid_until", "34h from box creation"),
+        }
+    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    form = aiohttp.FormData()
+    form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
+    form.add_field("photo", png, filename=f"{symbol}.png", content_type="image/png")
+    current_symbols = [x.get("symbol") for x in load_candidates().get("candidates", []) if x.get("symbol")]
+    form.add_field("reply_markup", json.dumps(report_menu_keyboard(current_symbols), ensure_ascii=False))
+    async with session.post(f"https://api.telegram.org/bot{token}/sendPhoto", data=form,
+                            timeout=aiohttp.ClientTimeout(total=90)) as response:
+        response.raise_for_status()
+        result = await response.json()
+        if not result.get("ok"): raise RuntimeError(f"Telegram sendPhoto failed: {result}")
+
+
+async def process_telegram_callbacks(session, state):
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), str(os.getenv("TELEGRAM_CHAT_ID", ""))
+    if not token or not chat:
+        return
+    try:
+        data = await get_json(
+            session, f"https://api.telegram.org/bot{token}/getUpdates",
+            {"offset": int(state.get("telegram_offset", 0)), "timeout": 0,
+             "allowed_updates": '["message","callback_query"]'}
+        )
+        for update in sorted(data.get("result", []), key=lambda x: x.get("update_id", 0)):
+            state["telegram_offset"] = int(update["update_id"]) + 1
+            callback = update.get("callback_query")
+            if callback:
+                message = callback.get("message") or {}
+                if str((message.get("chat") or {}).get("id", "")) != chat:
+                    continue
+                async with session.post(
+                    f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                    json={"callback_query_id": callback.get("id"), "text": "درخواست دریافت شد."},
+                    timeout=20
+                ) as response:
+                    response.raise_for_status()
+                action = str(callback.get("data") or "")
+                if action.startswith("asset|"):
+                    symbol = action.split("|", 1)[1]
+                    await handle_asset_callback(session, state, symbol)
+                elif action.startswith("chart|"):
+                    # Backward compatibility for already-delivered chart buttons.
+                    symbol = action.split("|", 1)[1]
+                    if symbol.startswith("PF_"):
+                        try:
+                            await send_chart(session, symbol, state)
+                        except Exception as exc:
+                            await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
+                elif action.startswith("report|"):
+                    await handle_report_callback(session, state, action.split("|", 1)[1])
+                continue
+
+    except Exception as exc:
+        logging.warning("Telegram update polling failed: %s", exc)
+
+async def dispatch_scanner_successor(session):
+    token = os.getenv("GITHUB_TOKEN")
+    repository = os.getenv("GITHUB_REPOSITORY")
+    if not token or not repository:
+        logging.error("Cannot chain scanner run: GITHUB_TOKEN or GITHUB_REPOSITORY is missing.")
+        return False
+    url = f"https://api.github.com/repos/{repository}/actions/workflows/scanner.yml/dispatches"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for attempt in range(5):
+        try:
+            async with session.post(
+                url, json={"ref": "main"}, headers=headers,
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as response:
+                if response.status in (201, 204):
+                    logging.info("Next continuous scanner run dispatched.")
+                    return True
+                body = await response.text()
+                raise RuntimeError(f"GitHub dispatch HTTP {response.status}: {body[:300]}")
+        except Exception as exc:
+            logging.warning("Scanner successor dispatch attempt %d/5 failed: %s", attempt + 1, exc)
+            if attempt < 4:
+                await asyncio.sleep(min(30, 2 ** (attempt + 1)))
+    logging.error("Scanner successor was not dispatched; guardian will recover it.")
+    return False
+
+
+def tehran_now():
+    return datetime.now(timezone.utc).astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+
+
+async def main():
+    connector = aiohttp.TCPConnector(limit=WORKERS)
+    runtime = max(60, int(os.getenv("SCAN_RUNTIME_SECONDS", "210")))
+    deadline = time.monotonic() + runtime
+    async with aiohttp.ClientSession(connector=connector) as session:
+        symbols = await instruments(session)
+        logging.info("Loaded %d active PF futures contracts", len(symbols))
+        state = load_state()
+        # Telegram polling is owned by the independent long-poll listener workflow.
+        # The scanner only publishes snapshots and signal reports; it never competes for getUpdates.
+        sem = asyncio.Semaphore(WORKERS)
+        cycle = 0
+        last_top10_publish = 0.0
+        last_state_publish = 0.0
+        last_top10_signature = None
+        while time.monotonic() < deadline:
+            cycle += 1
+            # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
+            logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
+            market_prices = await current_market_prices(session)
+            logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
+            ratings = await fetch_technical_ratings(session, symbols)
+            rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
+            logging.info("TradingView Technical Rating 1h available: %d/%d", rating_ok, len(symbols))
+            btc_hourly = None
+            try:
+                btc_frame = await candles(session, 'PF_XBTUSD', '1h', LOOKBACK + 35)
+                btc_closed = closed_candles(btc_frame, 3600)
+                btc_data = indicators(btc_closed) if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
+                btc_hourly = build_btc_signal_context(btc_data, ratings.get('PF_XBTUSD', {}))
+            except Exception as exc:
+                logging.warning('BTC 1h signal context unavailable: %s', exc)
+                btc_hourly = build_btc_signal_context(None, ratings.get('PF_XBTUSD', {}))
+            state["filter_diagnostics"] = {}
+            hourly = await asyncio.gather(*(
+                scan_hourly_symbol(session, sem, s, state, market_prices, ratings) for s in symbols
+            ))
+            filter_summary = summarize_filter_diagnostics(state.get("filter_diagnostics", {}))
+            for side in ("BUY", "SELL"):
+                logging.info("1h FILTER %s: %s", side, json.dumps(filter_summary[side], ensure_ascii=False))
+            # Rank the complete eligible universe once; only the first ten are displayed.
+            # Former Top-10 members displaced by ranking may enter a separate signal-only reserve.
+            ranked_all = rank_candidates(hourly, limit=max(1, len(hourly)))
+            candidates = ranked_all[:TOP_N]
+            reserve_candidates = update_top10_reserve(
+                state, ranked_all, candidates
+            )
+            candidates = await refresh_candidate_triggers(session, sem, candidates)
+            save_candidates._diagnostics = filter_summary
+            save_candidates(candidates, btc_hourly)
+            snapshot = load_candidates()
+            snapshot_signature = "|".join(
+                f"{c.get('symbol')}:{c.get('side')}:{c.get('setup_time')}:{c.get('zone_low')}:{c.get('zone_high')}"
+                for c in candidates
+            )
+            publish_clock = time.monotonic()
+            if snapshot_signature != last_top10_signature or publish_clock - last_top10_publish >= 300:
+                try:
+                    published = await publish_repo_json(
+                        session, "top10.json", snapshot, "Refresh live top-10 scanner snapshot"
+                    )
+                    if published is not None:
+                        last_top10_signature = snapshot_signature
+                        last_top10_publish = time.monotonic()
+                except Exception as exc:
+                    logging.warning("Top-10 snapshot publish failed: %s", exc)
+            # The latest top-10 snapshot is stored silently; the user requests its report from the Telegram button.
+            signal_pool = list(candidates)
+            signal_symbols = {item.get("symbol") for item in signal_pool}
+            signal_pool.extend(
+                item for item in reserve_candidates
+                if item.get("symbol") not in signal_symbols
+            )
+            entries = await asyncio.gather(
+                *(check_entry(session, sem, c, market_prices) for c in signal_pool)
+            )
+            daily_top10_symbols = {
+                item.get("symbol") for item in candidates if item.get("symbol")
+            }
+            for entry in entries:
+                if not entry:
+                    continue
+                # Preserve the daily Top-10 marker in the archived report metadata.
+                entry["daily_top10"] = entry.get("symbol") in daily_top10_symbols
+                setup_identity = entry.get("setup_time") or entry.get("rsi_cross") or entry["hour_candle"]
+                key = f"{entry['symbol']}:{entry['side']}:{setup_identity}"
+                if signal_already_sent(
+                    state, entry["symbol"], key, entry["side"], setup_identity
+                ):
+                    continue
+                message = format_signal_message(entry, btc_hourly)
+                logging.info(message.replace("\n", " | "))
+                signal_symbols = list(dict.fromkeys(
+                    [x.get("symbol") for x in candidates if x.get("symbol")]
+                    + [entry.get("symbol")]
+                ))
+                delivered = await telegram(session, message, report_menu_keyboard(signal_symbols))
+                if delivered:
+                    archive_signal(state, entry, key, btc_hourly)
+                    state[entry["symbol"]] = key
+                    save_state(state)
+                    try:
+                        published_state = await publish_repo_json(
+                            session, "state.json", state, "Persist newly delivered scanner signal"
+                        )
+                        if published_state is not None:
+                            state = published_state
+                            save_state(state)
+                            last_state_publish = time.monotonic()
+                    except Exception as exc:
+                        logging.warning("Signal state publish failed: %s", exc)
+                    # Images are sent only when the user presses that asset's Telegram button.
+            save_state(state)
+            state_clock = time.monotonic()
+            if state_clock - last_state_publish >= 300:
+                try:
+                    published_state = await publish_repo_json(
+                        session, "state.json", state, "Refresh active scanner state and signal archive"
+                    )
+                    if published_state is not None:
+                        state = published_state
+                        save_state(state)
+                        last_state_publish = time.monotonic()
+                except Exception as exc:
+                    logging.warning("Scanner state publish failed: %s", exc)
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                await asyncio.sleep(min(POLL_SECONDS, remaining))
+        # Queue the next bounded GitHub Actions run before this runner exits.
+        await dispatch_scanner_successor(session)
+
+
+
+def trigger_mark(value):
+    return "✓" if value else "✗"
+
+
+def _percentile_scores(values, higher_is_better):
+    """Map a metric to 0..100 percentile scores; tied values share their average rank."""
+    count = len(values)
+    if count <= 1:
+        return [100.0] * count
+    order = sorted(range(count), key=lambda i: values[i], reverse=higher_is_better)
+    scores = [0.0] * count
+    position = 0
+    while position < count:
+        end = position + 1
+        value = values[order[position]]
+        while end < count and values[order[end]] == value:
+            end += 1
+        average_rank = (position + end - 1) / 2.0
+        score = 100.0 - 100.0 * average_rank / (count - 1)
+        for offset in range(position, end):
+            scores[order[offset]] = score
+        position = end
+    return scores
+
+
+
+def rsi_position_matches_side(item):
+    """Fail closed unless the latest closed 1h RSI lines agree with the setup side."""
+    try:
+        value = float(item["rsi_value"])
+        signal = float(item["rsi_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    if side == "BUY":
+        return value > signal
+    if side == "SELL":
+        return value < signal
+    return False
+
+
+def macd_position_matches_side(item):
+    """Require only the connected last-two histogram-tip slope to match BUY/SELL."""
+    side = item.get("side")
+    try:
+        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not np.isfinite(slope) or slope == 0:
+        return False
+    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
+
+
+def hourly_fatigue_allows_candidate(report):
+    """Only a positively confirmed healthy 1h fatigue state may pass selection or signal checks."""
+    return isinstance(report, dict) and report.get("status") == "healthy"
+
+
+def hourly_box_reentry_matches_side(setup, hourly):
+    """At the 1h box revisit, require live RSI ordering and the latest two histogram tips to align."""
+    if not isinstance(setup, dict) or hourly is None or len(hourly) < 2:
+        return False
+    side = setup.get("side")
+    if side not in ("BUY", "SELL") or "macd_hist" not in hourly:
+        return False
+    if not histogram_tip_slope_matches_side(hourly["macd_hist"].iloc[-2:].to_numpy(), side):
+        return False
+    live = indicator_line_snapshot(hourly)
+    return rsi_position_matches_side({**setup, **live})
+
+
+def rsi_cross_axis_matches_side(item):
+    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
+    try:
+        rsi = float(item["rsi_cross_rsi"])
+        slope = float(item["logreg_slope_pct"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (np.isfinite(rsi) and np.isfinite(slope)):
+        return False
+    if side == "BUY":
+        return rsi < 50 and slope > 0
+    if side == "SELL":
+        return rsi > 50 and slope < 0
+    return False
+
+
+def macd_cross_matches_side(item):
+    """Validate the immutable MACD cross direction and its location relative to zero."""
+    try:
+        value = float(item["macd_cross_value"])
+        signal = float(item["macd_cross_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not item.get("macd_cross") or not (np.isfinite(value) and np.isfinite(signal)):
+        return False
+    if side == "BUY":
+        return value > signal and value < 0 and signal < 0
+    if side == "SELL":
+        return value < signal and value > 0 and signal > 0
+    return False
+
+
+def oscillator_positions_match_side(item):
+    return rsi_position_matches_side(item) and macd_position_matches_side(item)
+
+
+def candidate_report_eligible(item):
+    """Keep a setup eligible from its confirmed RSI cross + 1h histogram-tip slope.
+    Current oscillator movement does not erase the fixed box; the return-to-box
+    stage separately rechecks live RSI ordering and the current two-tip slope.
+    """
+    if not isinstance(item, dict):
+        return False
+    if item.get("side") not in ("BUY", "SELL"):
+        return False
+    # Legacy snapshots have no immutable RSI-cross candle fields; keep their
+    # previous strict live-oscillator validation during migration.
+    rsi_discovery_fields = (
+        "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
+        "rsi_cross_signal", "logreg_slope_pct", "zone_low", "zone_high",
+    )
+    if any(item.get(field) is None for field in rsi_discovery_fields):
+        return oscillator_positions_match_side(item)
+    try:
+        slope = float(item.get("logreg_slope_pct"))
+        low, high = float(item.get("zone_low")), float(item.get("zone_high"))
+    except (TypeError, ValueError):
+        return False
+    if not (np.isfinite(slope) and np.isfinite(low) and np.isfinite(high)
+            and low > 0 and high > low):
+        return False
+    if item["side"] == "BUY" and slope <= 0:
+        return False
+    if item["side"] == "SELL" and slope >= 0:
+        return False
+    return (
+        rsi_cross_axis_matches_side(item)
+        and macd_position_matches_side(item)
+    )
+
+
+def macd_position_description(item):
+    side = item.get("side")
+    try:
+        slope = float(item.get("macd_setup_hist_slope", item.get("macd_hist_slope")))
+    except (KeyError, TypeError, ValueError):
+        return "تأیید MACD نامشخص"
+    if not np.isfinite(slope) or slope == 0:
+        return "شیب خط اتصال دو نوک آخر هیستوگرام نامشخص یا صفر"
+    histogram_text = "صعودی" if slope > 0 else "نزولی"
+    aligned = (slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False)
+    return f"شیب خط اتصال دو نوک آخر هیستوگرام {histogram_text} ({'همسو' if aligned else 'خلاف جهت'} {side})"
+
+
+def rsi_position_description(item):
+    """Build the displayed RSI relationship from numeric values, never stale text fields."""
+    try:
+        value = float(item["rsi_value"])
+        signal = float(item["rsi_signal"])
+        side = item.get("side")
+    except (KeyError, TypeError, ValueError):
+        return "موقعیت RSI نامشخص"
+    if not np.isfinite(value) or not np.isfinite(signal):
+        return "موقعیت RSI نامشخص"
+    relation = "RSI بالاتر از Signal" if value > signal else (
+        "RSI پایین‌تر از Signal" if value < signal else "RSI برابر Signal"
+    )
+    if side in ("BUY", "SELL"):
+        aligned = (value > signal) if side == "BUY" else (value < signal)
+        return f"{relation} ({'همسو' if aligned else 'خلاف جهت'} {side})"
+    return relation
+
+
+def update_top10_reserve(state, ranked_all, current_top10, now=None):
+    """Track up to ten recently displaced Top-10 setups without relaxing eligibility."""
+    now_value = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now_value.tzinfo is None:
+        now_value = now_value.tz_localize("UTC")
+    now_text = now_value.tz_convert("UTC").isoformat()
+
+    def same_setup(left, right):
+        return (
+            left.get("symbol") == right.get("symbol")
+            and left.get("side") == right.get("side")
+            and left.get("setup_time") == right.get("setup_time")
+        )
+
+    ranked_by_symbol = {
+        item.get("symbol"): item for item in ranked_all
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    current_by_symbol = {
+        item.get("symbol"): item for item in current_top10
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    previous_main = state.get("top10_members", [])
+    previous_reserve = state.get("top10_reserve", [])
+    reserve_by_symbol = {}
+
+    # Retain reserve members only while their exact setup remains eligible.
+    for previous in previous_reserve:
+        symbol = previous.get("symbol")
+        latest = ranked_by_symbol.get(symbol)
+        if latest and same_setup(previous, latest) and symbol not in current_by_symbol:
+            reserve_by_symbol[symbol] = {
+                **latest,
+                "last_top10_at": previous.get("last_top10_at"),
+                "displaced_at": previous.get("displaced_at") or now_text,
+            }
+
+    # A former Top-10 member enters reserve only when still eligible but displaced.
+    for previous in previous_main:
+        symbol = previous.get("symbol")
+        latest = ranked_by_symbol.get(symbol)
+        if (symbol and symbol not in current_by_symbol and latest
+                and same_setup(previous, latest) and symbol not in reserve_by_symbol):
+            reserve_by_symbol[symbol] = {
+                **latest,
+                "last_top10_at": previous.get("last_top10_at") or now_text,
+                "displaced_at": now_text,
+            }
+
+    reserve = sorted(
+        reserve_by_symbol.values(),
+        key=lambda item: (
+            item.get("displaced_at") or "",
+            item.get("last_top10_at") or "",
+        ),
+        reverse=True,
+    )[:TOP_N]
+
+    next_members = []
+    previous_by_symbol = {
+        item.get("symbol"): item for item in previous_main
+        if isinstance(item, dict) and item.get("symbol")
+    }
+    for item in current_top10:
+        symbol = item.get("symbol")
+        previous = previous_by_symbol.get(symbol, {})
+        last_top10_at = (
+            previous.get("last_top10_at")
+            if same_setup(previous, item) else now_text
+        )
+        next_members.append({
+            "symbol": symbol,
+            "side": item.get("side"),
+            "setup_time": item.get("setup_time"),
+            "last_top10_at": last_top10_at or now_text,
+        })
+
+    state["top10_members"] = next_members
+    state["top10_reserve"] = reserve
+    return reserve
+
+
+def rank_candidates(items, limit=TOP_N):
+    """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
+    valid = []
+    for item in items:
+        if not item:
+            continue
+        # The original RSI cross and MACD histogram-tip confirmation establish
+        # the setup. Do not discard its fixed box when live oscillator lines move.
+        if not candidate_report_eligible(item):
+            continue
+        distance = item.get("distance_from_24h_extreme_pct")
+        if distance is None:
+            # Backward compatibility for existing BUY-only snapshots/tests.
+            distance = item.get("distance_from_day_low_pct")
+        try:
+            distance = float(distance)
+            slope_strength = float(item.get("rank_score", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if not np.isfinite(distance) or distance < 0 or not np.isfinite(slope_strength) or slope_strength <= 0:
+            continue
+        item["distance_from_24h_extreme_pct"] = distance
+        valid.append(item)
+    if not valid:
+        return []
+    proximity_scores = _percentile_scores(
+        [float(x["distance_from_24h_extreme_pct"]) for x in valid],
+        higher_is_better=False,
+    )
+    slope_scores = _percentile_scores(
+        [float(x["rank_score"]) for x in valid],
+        higher_is_better=True,
+    )
+    for item, proximity, slope in zip(valid, proximity_scores, slope_scores):
+        item["proximity_score"] = proximity
+        item["slope_score"] = slope
+        item["average_score"] = (proximity + slope) / 2.0
+    ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
+    for rank, item in enumerate(ranked, 1):
+        item["rank"] = rank
+    return ranked
+
+
+async def get_json(session, url, params=None):
+    async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=20)) as response:
+        response.raise_for_status()
+        return await response.json()
+
+
+async def instruments(session):
+    data = await get_json(session, BASE + "/derivatives/api/v3/instruments")
+    return sorted({
+        item.get("symbol") for item in data.get("instruments", [])
+        if item.get("symbol", "").startswith("PF_")
+        and item.get("tradeable", True)
+        and item.get("suspended", False) is False
+    })
+
+
+def ticker_market_price(ticker, now=None):
+    """Use a fresh last fill; fall back to the live bid/ask midpoint or mark price."""
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    if now.tzinfo is None:
+        now = now.tz_localize("UTC")
+    last = pd.to_numeric(ticker.get("last"), errors="coerce")
+    stamp = pd.to_datetime(ticker.get("lastTime"), utc=True, errors="coerce")
+    if pd.notna(last) and float(last) > 0 and pd.notna(stamp):
+        age = (now.tz_convert("UTC") - stamp).total_seconds()
+        if -30 <= age <= 120:
+            return float(last)
+    bid = pd.to_numeric(ticker.get("bid"), errors="coerce")
+    ask = pd.to_numeric(ticker.get("ask"), errors="coerce")
+    if pd.notna(bid) and pd.notna(ask) and 0 < float(bid) <= float(ask):
+        return (float(bid) + float(ask)) / 2.0
+    mark = pd.to_numeric(ticker.get("markPrice"), errors="coerce")
+    return float(mark) if pd.notna(mark) and float(mark) > 0 else None
+
+
+async def current_market_prices(session):
+    """Fetch one batch of live Kraken Futures prices for all PF contracts."""
+    try:
+        data = await get_json(session, BASE + "/derivatives/api/v3/tickers")
+    except Exception as exc:
+        logging.warning("Live ticker snapshot unavailable: %s", exc)
+        return {}
+    prices = {}
+    for ticker in data.get("tickers", []):
+        symbol = str(ticker.get("symbol") or "").upper()
+        if not symbol.startswith("PF_"):
+            continue
+        price = ticker_market_price(ticker)
+        if price is not None:
+            prices[symbol] = price
+    return prices
+
+
+async def candles(session, symbol, timeframe, count):
+    data = await get_json(
+        session, f"{BASE}/api/charts/v1/trade/{symbol}/{timeframe}", {"count": count}
+    )
+    rows = data.get("candles", [])
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    df["time"] = pd.to_datetime(df["time"], unit="ms", utc=True)
+    df = df.set_index("time").sort_index()
+    for col in ("open", "high", "low", "close", "volume"):
+        if col in df:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df.dropna(subset=["close"])
+
+
+async def telegram(session, message, reply_markup=None):
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+    chat = os.getenv("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        logging.warning("Telegram secrets are not configured; message not delivered.")
+        return False
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {"chat_id": chat, "text": message}
+    # Inline controls are attached to this message, so the latest bot message owns the buttons.
+    payload["reply_markup"] = reply_markup or report_menu_keyboard()
+    # Telegram can reset transient connections; never let a report outage stop Kraken scanning.
+    for attempt in range(1, 4):
+        try:
+            async with session.post(url, json=payload, timeout=20) as response:
+                response.raise_for_status()
+                result = await response.json()
+                if not result.get("ok"):
+                    logging.warning("Telegram rejected message: %s", result)
+                    return False
+                return True
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            logging.warning("Telegram send attempt %d/3 failed: %s", attempt, exc)
+            if attempt < 3:
+                await asyncio.sleep(attempt)
+    return False
+
+
+def load_state():
+    try:
+        state = json.loads(STATE.read_text())
+        if not isinstance(state, dict):
+            return {}
+    except (OSError, ValueError):
+        return {}
+    # Migrate historical delivered-signal identities to the original 1h setup
+    # timestamp. This keeps deduplication intact even after the archive is cleared.
+    stable_keys = set(state.get("sent_setup_keys", []))
+    for item in state.get("saved_signals", []):
+        if not isinstance(item, dict):
+            continue
+        stamp = item.get("setup_time") or item.get("rsi_cross")
+        if item.get("symbol") and item.get("side") and stamp:
+            stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
+    state["sent_setup_keys"] = sorted(stable_keys)
+    return state
+
+
+def save_state(state):
+    STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def save_candidates(candidates, btc_context=None):
+    # Last persistence boundary: never write a row whose current RSI ordering
+    # contradicts its BUY/SELL direction (including old in-memory rows).
+    valid = [
+        item for item in candidates
+        if isinstance(item, dict) and candidate_report_eligible(item)
+    ]
+    snapshot = {"updated_at_tehran": tehran_now(), "count": len(valid), "candidates": valid,
+                "filter_diagnostics": getattr(save_candidates, "_diagnostics", {}),
+                "btc_context": btc_context or {}}
+    CANDIDATES_FILE.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2))
+
+
+def load_candidates():
+    try:
+        data = json.loads(CANDIDATES_FILE.read_text())
+        if isinstance(data, list):
+            snapshot = {"updated_at_tehran": "نامشخص", "candidates": data}
+        else:
+            snapshot = data if isinstance(data, dict) else {"candidates": []}
+        # Telegram reports must never expose stale/legacy rows whose RSI ordering
+        # is missing or now conflicts with their BUY/SELL direction.
+        snapshot["candidates"] = [
+            item for item in snapshot.get("candidates", [])
+            if isinstance(item, dict) and candidate_report_eligible(item)
+        ]
+        snapshot["count"] = len(snapshot["candidates"])
+        return snapshot
+    except (OSError, ValueError):
+        return {"candidates": []}
+
+
+def merge_persisted_state(local, remote):
+    """Merge scanner state with listener updates without undoing a user archive clear."""
+    merged = {**remote, **local}
+    local_clear = local.get("saved_signals_cleared_at")
+    remote_clear = remote.get("saved_signals_cleared_at")
+    clear_at = max((x for x in (local_clear, remote_clear) if x), default=None)
+    local_was_cleared = bool(remote_clear and (not local_clear or remote_clear > local_clear))
+
+    if local_was_cleared:
+        signals = list(remote.get("saved_signals", [])) + [
+            item for item in local.get("saved_signals", [])
+            if item.get("created_at_utc") and item["created_at_utc"] > remote_clear
+        ]
+    else:
+        signals = list(remote.get("saved_signals", [])) + list(local.get("saved_signals", []))
+        if clear_at:            signals = [
+                item for item in signals
+                if item.get("created_at_utc") and item["created_at_utc"] > clear_at
+            ]
+    unique = {}
+    for item in signals:
+        key = item.get("signal_key")
+        if key:
+            unique[key] = item
+    merged["saved_signals"] = list(unique.values())
+    merged["saved_signals_cleared_at"] = clear_at
+    merged["sent_signal_keys"] = sorted(
+        set(remote.get("sent_signal_keys", [])) | set(local.get("sent_signal_keys", []))
+    )
+    stable_keys = set(remote.get("sent_setup_keys", [])) | set(local.get("sent_setup_keys", []))
+    for item in merged.get("saved_signals", []):
+        if isinstance(item, dict):
+            stamp = item.get("setup_time") or item.get("rsi_cross")
+            if item.get("symbol") and item.get("side") and stamp:
+                stable_keys.add(f"{item['symbol']}:{item['side']}:{stamp}")
+    merged["sent_setup_keys"] = sorted(stable_keys)
+    if remote.get("telegram_offset") is not None or local.get("telegram_offset") is not None:
+        merged["telegram_offset"] = max(            int(remote.get("telegram_offset", 0) or 0),
+            int(local.get("telegram_offset", 0) or 0),
+        )
+    return merged
+
+
+async def publish_repo_json(session, path, value, message):
+    """Persist live snapshots/state to main through the GitHub contents API."""
+    token = os.getenv("GITHUB_TOKEN")
+    repository = os.getenv("GITHUB_REPOSITORY")
+    if not token or not repository:
+        logging.warning("Cannot publish %s: GitHub token/repository is missing", path)
+        return None
+    url = f"https://api.github.com/repos/{repository}/contents/{path}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for attempt in range(4):
+        async with session.get(url, headers=headers, params={"ref": "main"},
+                               timeout=aiohttp.ClientTimeout(total=30)) as response:
+            if response.status == 404:
+                current = None
+            else:
+                response.raise_for_status()
+                current = await response.json()
+
+        outgoing = value
+        if path == "state.json" and current:
+            try:
+                remote_raw = base64.b64decode(current.get("content", "")).decode("utf-8")
+                remote_state = json.loads(remote_raw) if remote_raw else {}
+            except (ValueError, json.JSONDecodeError):
+                remote_state = {}
+            outgoing = merge_persisted_state(value, remote_state)
+
+        encoded = base64.b64encode(
+            json.dumps(outgoing, ensure_ascii=False, indent=2).encode("utf-8")
+        ).decode("ascii")
+        payload = {"message": message, "content": encoded, "branch": "main"}
+        if current and current.get("sha"):
+            payload["sha"] = current["sha"]
+        async with session.put(url, headers=headers, json=payload,
+                               timeout=aiohttp.ClientTimeout(total=30)) as response:
+            if response.status in (409, 422):
+                if attempt < 3:
+                    await asyncio.sleep(1 + attempt)
+                    continue
+                raise RuntimeError(f"GitHub write conflict for {path}")
+            response.raise_for_status()
+            await response.json()
+            return outgoing
+    return None
+
+
+def report_menu_keyboard(symbols=None):
+    """NEXUS-style inline controls: each asset opens its saved details and chart on demand."""
+    symbols = list(dict.fromkeys(str(s) for s in (symbols or []) if str(s).startswith("PF_")))
+    rows = []
+    for i in range(0, len(symbols), 2):
+        rows.append([
+            {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
+            for s in symbols[i:i+2]
+        ])
+    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+        {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
+    ])
+    rows.append([{"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}])
+    rows.append([{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}])
+    return {"inline_keyboard": rows}
+
+
+def format_filter_report(snapshot):
+    """Show the latest scan's independent filter counts for BUY and SELL."""
+    diagnostics = snapshot.get("filter_diagnostics", {})
+    lines = [
+        "🧪 گزارش فیلترهای اسکن یک‌ساعته",
+        f"آخرین چرخه: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
+        f"تعداد ارزهای دارای جهت LogReg: {sum(int(v.get('logreg_direction', 0)) for v in diagnostics.values() if isinstance(v, dict))}",
+        "اعداد هر جهت مستقل هستند؛ هر مرحله تعداد عبور/رد/داده نامشخص را نشان می‌دهد.",
+    ]
+    for side, title in (("BUY", "🟢 BUY | شیب مثبت LogReg"), ("SELL", "🔴 SELL | شیب منفی LogReg")):
+        x = diagnostics.get(side, {})
+        lines.extend([
+            "",
+            f"{title}",
+            f"ارزهای دارای این جهت: {x.get('logreg_direction', 0)}",
+            f"RSI آخرین کندل همسو: {x.get('rsi_position_aligned', 0)} | مخالف: {x.get('rsi_position_opposed', 0)} | نامشخص: {x.get('rsi_position_unknown', 0)}",
+            f"شرط دو موقعیت RSI در چهار کندل و وضعیت نهایی: قبول {x.get('rsi_cross_formed', 0)} | رد {x.get('rsi_cross_not_formed', 0)} | نامشخص {x.get('rsi_cross_unknown', 0)}",
+            f"عبور از مرحله RSI: {x.get('rsi_passed', 0)}",
+            f"مرحله دوم MACD (فقط روی قبول‌شده‌های RSI) — همسو: {x.get('macd_aligned', 0)} | مخالف: {x.get('macd_opposed', 0)} | نامشخص: {x.get('macd_unknown', 0)}",
+            f"Technical Rating همسو: {x.get('technical_rating_aligned', 0)} | مخالف: {x.get('technical_rating_opposed', 0)} | نامشخص: {x.get('technical_rating_unknown', 0)}",
+            f"عبور از تمام فیلترهای 1h: {x.get('all_oscillator_filters_pass', 0)}",
+        ])
+    if not diagnostics:
+        lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
+    return "\n".join(lines)
+
+
+def technical_rating_dot(value):
+    """Match NEXUS SMC: green bullish, red bearish, yellow neutral, white unavailable."""
+    return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}.get(value, "⚪")
+
+
+def format_candidate_report(snapshot, now=None):
+    candidates = [
+        item for item in snapshot.get("candidates", [])
+        if isinstance(item, dict) and candidate_report_eligible(item)
+    ]
+    lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
+             f"تعداد واجد شرایط: {len(candidates)}",
+             "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
+             format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
+    for n, x in enumerate(candidates, 1):
+        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        fatigue = x.get("hourly_fatigue_score")
+        fatigue_text = f"{fatigue}/100" if fatigue is not None else (
+            f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
+        )
+        ratings = x.get("technical_ratings_all") or {}
+        rating_text = " | ".join(
+            f"{tf} {technical_rating_dot(ratings.get(tf))}"
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        )
+        lines.append(
+            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
+            f"خستگی 1h: {fatigue_text}\n"
+            f"Technical Rating: {rating_text}\n"
+            f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
+            f"تریگر 5m: {trigger_mark(x.get('trigger_5m_pass', bool(x.get('trigger_5m'))))}"
+        )
+    if not candidates:
+        lines.append("در آخرین چرخه ارز واجد شرایطی پیدا نشد.")
+    return "\n".join(lines)
+
+
+def elapsed_duration(timestamp, now=None):
+    if not timestamp: return 'نامشخص'
+    try:
+        event = pd.Timestamp(timestamp)
+        event = event.tz_localize('UTC') if event.tzinfo is None else event.tz_convert('UTC')
+        current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz='UTC')
+        current = current.tz_localize('UTC') if current.tzinfo is None else current.tz_convert('UTC')
+        seconds = max(0, int((current - event).total_seconds()))
+    except (TypeError, ValueError, OverflowError): return 'نامشخص'
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    return f'{hours} ساعت و {minutes} دقیقه' if hours else f'{minutes} دقیقه'
+
+def latest_rsi_cross_index(d):
+    """Return the positional index of the latest adjacent, valid RSI/Signal cross."""
+    if d is None or len(d) < 2 or not {'rsi', 'rsi_sig'}.issubset(d.columns):
+        return None
+    diff = (
+        pd.to_numeric(d['rsi'], errors='coerce')
+        - pd.to_numeric(d['rsi_sig'], errors='coerce')
+    ).to_numpy(dtype=float)
+    for i in range(len(diff) - 1, 0, -1):
+        previous, current = diff[i - 1], diff[i]
+        if not (np.isfinite(previous) and np.isfinite(current)):
+            continue
+        if previous == 0 or current == 0:
+            continue
+        if (previous < 0 < current) or (previous > 0 > current):
+            return i
+    return None
+
+
+def latest_rsi_cross_time(d):
+    index = latest_rsi_cross_index(d)
+    return d.index[index].isoformat() if index is not None else None
+
+
+def build_btc_signal_context(d, technical_rating=None):
+    result = {
+        'btc_rsi_direction': 'نامشخص',
+        'btc_rsi_relation': 'نامشخص',
+        'btc_rsi_value': None,
+        'btc_rsi_signal': None,
+        'btc_rsi_cross_time': None,
+        'btc_rsi_cross_axis_position': 'نامشخص',
+        'btc_rsi_cross_price': None,
+        'btc_rsi_cross_lr_mid': None,
+        'btc_lr_mid': None,
+        'btc_lr_slope_pct': None,
+        'btc_lr_slope_direction': 'نامشخص',
+        'btc_last_close': None,
+        'btc_last_close_lr_mid': None,
+        'btc_last_close_axis_position': 'نامشخص',
+        'btc_macd_value': None,
+        'btc_macd_signal': None,
+        'btc_macd_relation': 'نامشخص',
+        'btc_macd_hist': None,
+        'btc_macd_hist_slope': None,
+        'btc_macd_zero_position': 'نامشخص',
+        'btc_technical_ratings_all': (technical_rating or {}).get('ratings', {}) or {},
+    }
+    if d is None or d.empty:
+        return result
+    try:
+        latest = d.iloc[-1]
+        rsi, signal = float(latest['rsi']), float(latest['rsi_sig'])
+        if np.isfinite(rsi) and np.isfinite(signal):
+            result['btc_rsi_value'] = rsi
+            result['btc_rsi_signal'] = signal
+            result['btc_rsi_relation'] = (
+                'RSI بالاتر از Signal' if rsi > signal
+                else 'RSI پایین‌تر از Signal' if rsi < signal
+                else 'RSI برابر Signal'
+            )
+            if rsi != signal:
+                result['btc_rsi_direction'] = 'صعودی' if rsi > signal else 'نزولی'
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
+        mid, slope = float(latest['lr_mid']), float(latest['lr_slope_pct'])
+        if np.isfinite(mid):
+            result['btc_lr_mid'] = mid
+        if np.isfinite(slope):
+            result['btc_lr_slope_pct'] = slope
+            result['btc_lr_slope_direction'] = (
+                'مثبت و رو به بالا' if slope > 0
+                else 'منفی و رو به پایین' if slope < 0
+                else 'تقریباً افقی'
+            )
+    except (KeyError, TypeError, ValueError):
+        pass
+    # Latest closed 1h candle position versus the current LogReg midline.
+    try:
+        last_close, last_mid = float(latest['close']), float(latest['lr_mid'])
+        if np.isfinite(last_close) and np.isfinite(last_mid):
+            result['btc_last_close'] = last_close
+            result['btc_last_close_lr_mid'] = last_mid
+            result['btc_last_close_axis_position'] = (
+                'بالاتر از خط میانی' if last_close > last_mid
+                else 'پایین‌تر از خط میانی' if last_close < last_mid
+                else 'روی خط میانی'
+            )
+    except (KeyError, TypeError, ValueError):
+        pass
+    try:
+        macd_value, macd_signal = float(latest['macd']), float(latest['macd_sig'])
+        hist = float(latest['macd_hist'])
+        previous_hist = float(d['macd_hist'].iloc[-2]) if len(d) >= 2 else float('nan')
+        if all(np.isfinite(v) for v in (macd_value, macd_signal, hist)):
+            result.update({
+                'btc_macd_value': macd_value,
+                'btc_macd_signal': macd_signal,
+                'btc_macd_relation': (
+                    'MACD بالاتر از Signal' if macd_value > macd_signal
+                    else 'MACD پایین‌تر از Signal' if macd_value < macd_signal
+                    else 'MACD برابر Signal'
+                ),
+                'btc_macd_hist': hist,
+                'btc_macd_zero_position': (
+                    'مثبت' if hist > 0 else 'منفی' if hist < 0 else 'صفر'
+                ),
+            })
+            if np.isfinite(previous_hist):
+                result['btc_macd_hist_slope'] = hist - previous_hist
+    except (KeyError, TypeError, ValueError):
+        pass
+    cross_index = latest_rsi_cross_index(d)
+    if cross_index is not None:
+        result['btc_rsi_cross_time'] = d.index[cross_index].isoformat()
+        try:
+            cross = d.iloc[cross_index]
+            price, mid = float(cross['close']), float(cross['lr_mid'])
+            if np.isfinite(price) and np.isfinite(mid):
+                result['btc_rsi_cross_price'] = price
+                result['btc_rsi_cross_lr_mid'] = mid
+                result['btc_rsi_cross_axis_position'] = (
+                    'بالای محور میانی' if price > mid
+                    else 'زیر محور میانی' if price < mid
+                    else 'روی محور میانی'
+                )
+        except (KeyError, TypeError, ValueError):
+            pass
+    return result
+
+
+def format_btc_signal_context(btc, now=None):
+    btc = btc or {}
+    slope = btc.get('btc_lr_slope_pct')
+    slope_text = (
+        f"{float(slope):+.5f}% ({btc.get('btc_lr_slope_direction', 'نامشخص')})"
+        if isinstance(slope, (int, float)) and np.isfinite(float(slope))
+        else "ناموجود"
+    )
+    cross_position = btc.get('btc_rsi_cross_axis_position', 'نامشخص')
+    cross_price = _display_number(btc.get('btc_rsi_cross_price'), 8)
+    cross_mid = _display_number(btc.get('btc_rsi_cross_lr_mid'), 8)
+    return (
+        "━━ وضعیت بیت‌کوین | 1h ━━\n"
+        f"آخرین تقاطع RSI: {elapsed_duration(btc.get('btc_rsi_cross_time'), now)} قبل"
+        f" | محل تقاطع: {cross_position} (قیمت {cross_price} / محور {cross_mid})\n"
+        f"وضعیت فعلی دو خط RSI: RSI {_display_number(btc.get('btc_rsi_value'), 2)} در برابر Signal {_display_number(btc.get('btc_rsi_signal'), 2)}؛ {btc.get('btc_rsi_relation', btc.get('btc_rsi_direction', 'نامشخص'))}\n"
+        f"موقعیت آخرین کندل بسته‌شده 1h: قیمت {_display_number(btc.get('btc_last_close'), 8)} در برابر خط میانی LogReg {_display_number(btc.get('btc_last_close_lr_mid'), 8)}؛ {btc.get('btc_last_close_axis_position', 'نامشخص')}\n"
+        f"شیب محور میانی LogReg: {slope_text}\n"
+        f"━━ MACD بیت‌کوین | 1h ━━\n"
+        f"MACD: {_display_number(btc.get('btc_macd_value'), 8)} | Signal: {_display_number(btc.get('btc_macd_signal'), 8)}؛ {btc.get('btc_macd_relation', 'نامشخص')}\n"
+        f"هیستوگرام: {_display_number(btc.get('btc_macd_hist'), 8)} ({btc.get('btc_macd_zero_position', 'نامشخص')})"
+        + (
+            f" | تغییر نسبت به کندل قبل: {float(btc['btc_macd_hist_slope']):+.8g}"
+            if isinstance(btc.get('btc_macd_hist_slope'), (int, float))
+            and np.isfinite(float(btc['btc_macd_hist_slope'])) else ""
+        )
+    )
+
+async def send_btc_status(session, state=None):
+    """Send a fresh BTC 1h context report followed by the standard BTC chart."""
+    btc_frame = await candles(session, "PF_XBTUSD", "1h", LOOKBACK + 35)
+    btc_closed = closed_candles(btc_frame, 3600)
+    btc_data = (
+        indicators(btc_closed)
+        if btc_closed is not None and len(btc_closed) >= LOOKBACK else None
+    )
+    try:
+        btc_ratings = await fetch_technical_ratings(session, ["PF_XBTUSD"])
+    except Exception as exc:
+        logging.warning("BTC Technical Rating unavailable for manual status: %s", exc)
+        btc_ratings = {}
+    context = build_btc_signal_context(
+        btc_data, btc_ratings.get("PF_XBTUSD", {})
+    )
+    message = (
+        "₿ آخرین وضعیت بیت‌کوین | PF_XBTUSD\n"
+        + format_btc_signal_context(context)
+        + "\nTechnical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): "
+        + " ".join(
+            technical_rating_dot((context.get("btc_technical_ratings_all") or {}).get(tf))
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        )
+    )
+    delivered = await telegram(
+        session, message,
+        report_menu_keyboard([
+            item.get("symbol") for item in load_candidates().get("candidates", [])
+            if item.get("symbol")
+        ]),
+    )
+    if not delivered:
+        raise RuntimeError("ارسال گزارش وضعیت بیت‌کوین در تلگرام ناموفق بود.")
+    await send_chart(session, "PF_XBTUSD", state)
+    return context
+
+
+def format_signal_message(entry, btc_context=None, now=None):
+    btc = btc_context or {}
+    side = entry.get('side')
+    side_label = 'BUY' if side == 'BUY' else 'SELL'
+    side_emoji = '🟢' if side == 'BUY' else '🔴'
+    ratings = entry.get('technical_ratings_all') or {}
+    rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
+    btc_ratings = btc.get('btc_technical_ratings_all') or {}
+    btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
+    zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
+                 if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
+    return (
+        f'{side_emoji} سیگنال خودکار\n'
+        f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
+        f'قیمت ورود: {float(entry["price"]):.8g}\n'
+        f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
+        f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
+        f'اهرم محاسباتی: {float(entry["leverage"]):.2f}x (زیان مارجین در استاپ ≈ 30%)\n'
+        f'حد سود تخمینی 24h: {float(entry["tp_24h"]):.8g}\n'
+        f'نسبت سود به زیان: 1:{float(entry["risk_reward"]):.2f}\n'
+        f'شیب علامت‌دار محور میانی LogReg یک‌ساعته: {float(entry["logreg_slope_pct"]):+.5f}%\n'
+        f'باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n'
+        f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
+        f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
+        f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
+        f'تقاطع MACD 1h: {elapsed_duration(entry.get("macd_cross"), now)} قبل؛ محل تقاطع {entry.get("macd_cross_zero_position", "نامشخص")} (MACD { _display_number(entry.get("macd_cross_value"), 6)} / Signal {_display_number(entry.get("macd_cross_signal"), 6)})\n'
+        f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
+        f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
+        f'زمان تهران: {tehran_now()}\n'
+        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
+        f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
+        f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
+        f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
+        f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+    )
+
+def signal_already_sent(state, symbol, key, side=None, setup_time=None):
+    """Deduplicate by the original RSI-cross setup, not the changing scan candle."""
+    if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
+        return True
+    if setup_time and side:
+        stable_key = f"{symbol}:{side}:{setup_time}"
+        if stable_key in state.get("sent_setup_keys", []):
+            return True
+        if any(
+            isinstance(item, dict)
+            and item.get("symbol") == symbol
+            and item.get("side") == side
+            and (item.get("setup_time") or item.get("rsi_cross")) == setup_time
+            for item in state.get("saved_signals", [])
+        ):
+            return True
+    return any(
+        isinstance(item, dict) and item.get("signal_key") == key
+        for item in state.get("saved_signals", [])
+    )
+
+
+def archive_signal(state, entry, key, btc_context=None):
+    """Store an immutable copy of the exact trade plan and BTC context delivered."""
+    history = state.setdefault("saved_signals", [])
+    setup_time = entry.get("setup_time") or entry.get("rsi_cross")
+    stable_key = (
+        f"{entry.get('symbol')}:{entry.get('side')}:{setup_time}"
+        if entry.get("symbol") and entry.get("side") and setup_time else None
+    )
+    if any(x.get("signal_key") == key for x in history):
+        return False
+    if stable_key and stable_key in state.setdefault("sent_setup_keys", []):
+        return False
+    saved = dict(entry)
+    saved["btc_context"] = dict(btc_context or {})
+    saved["created_at_tehran"] = tehran_now()
+    saved["created_at_utc"] = datetime.now(timezone.utc).isoformat()
+    saved["signal_key"] = key
+    history.append(saved)
+    keys = state.setdefault("sent_signal_keys", [])
+    if key not in keys:
+        keys.append(key)
+    if stable_key:
+        stable_keys = state.setdefault("sent_setup_keys", [])
+        if stable_key not in stable_keys:
+            stable_keys.append(stable_key)
+    return True
+
+
+def _saved_checkpoint_price(signal, hours):
+    """Read an archived price checkpoint without deriving or fabricating missing data."""
+    checks = signal.get("price_checks") or signal.get("checkpoints") or {}
+    if isinstance(checks, dict):
+        for key in (f"{hours}h", str(hours), f"{hours}_hour"):
+            value = checks.get(key)
+            if isinstance(value, dict):
+                value = value.get("price")
+            if value is not None:
+                return value
+    for key in (
+        f"price_{hours}h", f"price_after_{hours}h",
+        f"price_at_{hours}h", f"price_{hours}_hours",
+    ):
+        if signal.get(key) is not None:
+            return signal[key]
+    return None
+
+
+def _saved_first_touch(signal):
+    value = (
+        signal.get("first_touch")
+        or signal.get("first_touch_result")
+        or signal.get("first_hit")
+        or signal.get("first_result")
+    )
+    if isinstance(value, dict):
+        value = value.get("type") or value.get("result") or value.get("status")
+    normalized = str(value or "").strip().upper()
+    if normalized in ("SL", "STOP", "STOP_LOSS", "STOPLOSS", "LOSS") or "🟥 SL" in normalized or normalized.startswith("SL "):
+        return "🟥 SL (حد ضرر زودتر لمس شد)"
+    if normalized in ("TP", "TAKE_PROFIT", "TAKEPROFIT", "PROFIT", "TARGET") or "🟩 TP" in normalized or normalized.startswith("TP "):
+        return "🟩 TP (حد سود زودتر لمس شد)"
+    return "⏳ هنوز هیچ‌کدام لمس نشده"
+
+
+def _saved_signal_marker(signal):
+    direction = "🟢🟢" if signal.get("side") == "BUY" else "🔴🔴"
+    if any(signal.get(key) is True for key in (
+        "daily_top10", "is_daily_top10", "daily_top10_member",
+    )):
+        direction += "🟣"
+    return direction
+
+
+def format_saved_signal(x, n=None, btc_fallback=None):
+    """NEXUS-style compact archived-signal line; keep missing checkpoints as dashes."""
+    checkpoints = []
+    for hours, label in ((1, "۱ساعت"), (6, "۶ساعت"), (12, "۱۲ساعت"), (24, "۲۴ساعت")):
+        value = _saved_checkpoint_price(x, hours)
+        price = "—" if value is None else _display_number(value, 8).rstrip("0").rstrip(".")
+        checkpoints.append(f"{label}: {price}")
+    return (
+        f"{_saved_signal_marker(x)} {x.get('symbol', '?')} | "
+        f"صدور: {_display_number(x.get('price'), 8).rstrip('0').rstrip('.')} | "
+        f"SL: {_display_number(x.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
+        f"TP: {_display_number(x.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
+        + " | ".join(checkpoints)
+        + f" | اولین برخورد: {_saved_first_touch(x)}"
+    )
+
+
+def format_latest_saved_signal(signal):
+    return (
+        f"آخرین سیگنال ذخیره‌شده:\n"
+        f"{_saved_signal_marker(signal)} {signal.get('symbol', '?')} | "
+        f"SL: {_display_number(signal.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
+        f"TP: {_display_number(signal.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
+        f"نتیجه اولین برخورد: "
+        f"{'🟩 TP' if '🟩 TP' in _saved_first_touch(signal) else '🟥 SL' if '🟥 SL' in _saved_first_touch(signal) else '⏳ باز'}"
+    )
+
+
+async def send_saved_signals(session, state):
+    saved = state.get("saved_signals", [])
+    snapshot = load_candidates()
+    current = snapshot.get("candidates", [])
+    current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
+    if not saved:
+        delivered = await telegram(
+            session, "🗂 هنوز سیگنالی ذخیره نشده است.",
+            report_menu_keyboard(current_symbols),
+        )
+        if not delivered:
+            raise RuntimeError("Saved-signal empty report was not delivered")
+        return
+    for start in range(0, len(saved), 12):
+        batch = saved[start:start+12]
+        batch_symbols = [
+            item.get("symbol") for item in batch
+            if isinstance(item, dict) and item.get("symbol")
+        ]
+        keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + batch_symbols)))
+        lines = [format_saved_signal(item) for item in batch]
+        if start + len(batch) >= len(saved):
+            lines.extend(["", format_latest_saved_signal(saved[-1])])
+        delivered = await telegram(
+            session, "\\n".join(lines), keyboard,
+        )
+        if not delivered:
+            raise RuntimeError(f"Saved-signal report batch {start//12 + 1} was not delivered")
+
+
+def format_candidate_detail(candidate, snapshot):
+    side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
+    low, high = candidate.get("zone_low"), candidate.get("zone_high")
+    zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "باکس حمایت/مقاومت در دسترس نیست"
+    live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
+    ratings = candidate.get("technical_ratings_all") or {}
+    rating_text = " ".join(
+        f"{tf} {technical_rating_dot(ratings.get(tf))}"
+        for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+    )
+    return (
+        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
+        f"Technical Rating: {rating_text}\n"
+        f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
+        f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
+        f"امتیاز نزدیکی به {'کف' if candidate.get('side') == 'BUY' else 'سقف'} ۲۴ساعت: {float(candidate.get('proximity_score', 0)):.1f}/100 | فاصله: {float(candidate.get('distance_from_24h_extreme_pct', candidate.get('distance_from_day_low_pct', 0))):.3f}%\n"
+        f"امتیاز شیب LogReg: {float(candidate.get('slope_score', 0)):.1f}/100 | قدرت شیب جهت‌دار: {float(candidate.get('rank_score', 0)):.5f}% (شیب علامت‌دار: {float(candidate.get('logreg_slope_pct', 0)):.5f}%)\n"
+        f"کف/سقف قیمت ۲۴ساعت: {float(candidate.get('day_low_24h', 0)):.8g} / {float(candidate.get('day_high_24h', 0)):.8g}\n"
+        f"قیمت آخرین کندل بسته‌شده: {float(candidate.get('price', 0)):.8g}\n"
+        f"قیمت زنده بازار: {live_price}\n"
+        f"محور میانی LogReg: {float(candidate.get('lr_mid', 0)):.8g}\n"
+        f"موقعیت RSI 1h: RSI {_display_number(candidate.get('rsi_value'), 2)} در برابر Signal {_display_number(candidate.get('rsi_signal'), 2)}؛ {rsi_position_description(candidate)}\n"
+        f"تقاطع RSI: {candidate.get('rsi_cross', '?')} | قیمت تقاطع: {_display_number(candidate.get('rsi_cross_price'), 8)} | محور میانی همان لحظه: {_display_number(candidate.get('rsi_cross_lr_mid'), 8)} ({candidate.get('rsi_cross_axis_position', 'نامشخص')})\n"
+        f"RSI/Signal لحظه تقاطع: {_display_number(candidate.get('rsi_cross_rsi'), 2)} / {_display_number(candidate.get('rsi_cross_signal'), 2)}\n"
+        f"تقاطع MACD 1h: {elapsed_duration(candidate.get('macd_cross'))} قبل؛ محل تقاطع {candidate.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(candidate.get('macd_cross_value'), 6)} / Signal {_display_number(candidate.get('macd_cross_signal'), 6)})\n"
+        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(candidate.get('macd_hist_slope'), 6)}؛ {macd_position_description(candidate)}\n"
+        f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone}\n"
+        f"نمایش باکس تا: {candidate.get('zone_valid_until', 'نامشخص')} | اعتبار ورود تا: {candidate.get('signal_valid_until', 'نامشخص')}\n"
+        f"{format_btc_signal_context(snapshot.get('btc_context') or {})}\n"
+        f"آخرین ذخیره فهرست: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران"
+    )
+
+
+async def handle_asset_callback(session, state, symbol):
+    """NEXUS-style lazy detail action: read the saved top-10 row, then send its chart."""
+    if not symbol.startswith("PF_") or len(symbol) > 32:
+        await telegram(session, "⚠️ شناسه ارز معتبر نیست.")
+        return
+    snapshot = load_candidates()
+    candidates = snapshot.get("candidates", [])
+    candidate = next((item for item in candidates
+                      if item.get("symbol") == symbol and candidate_report_eligible(item)), None)
+    if candidate is not None:
+        await telegram(session, format_candidate_detail(candidate, snapshot), report_menu_keyboard([symbol]))
+    else:
+        archived = next((
+            item for item in state.get("saved_signals", [])
+            if isinstance(item, dict) and item.get("symbol") == symbol
+        ), None)
+        if archived is None:
+            await telegram(session, f"ℹ️ {symbol} از فهرست فعلی خارج شده است؛ تصویر بر اساس داده‌های جاری بازار ارسال می‌شود.")
+        else:
+            await telegram(session, format_saved_signal(archived, 1, snapshot.get("btc_context") or {}), report_menu_keyboard([symbol]))
+    try:
+        await send_chart(session, symbol, state)
+    except Exception as exc:
+        await telegram(session, f"⚠️ ساخت تصویر {symbol} ناموفق بود: {type(exc).__name__}: {str(exc)[:250]}")
+
+
+async def handle_report_callback(session, state, action):
+    if action == "top10":
+        snap = load_candidates()
+        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
+        await telegram(session, format_candidate_report(snap), report_menu_keyboard(symbols))
+    elif action == "filters":
+        snap = load_candidates()
+        symbols = [x.get("symbol") for x in snap.get("candidates", []) if x.get("symbol")]
+        await telegram(session, format_filter_report(snap), report_menu_keyboard(symbols))
+    elif action == "signals":
+        await send_saved_signals(session, state)
+    elif action == "clear":
+        keyboard = {"inline_keyboard": [
+            [{"text": "بله، پاک شود", "callback_data": "report|clear_yes"},
+             {"text": "انصراف", "callback_data": "report|clear_no"}],
+            [{"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
+             {"text": "🗂 سیگنال‌های ذخیره‌شده", "callback_data": "report|signals"}],
+            [{"text": "🧹 پاک کردن سیگنال‌های ذخیره‌شده", "callback_data": "report|clear"}],
+        ]}
+        await telegram(session, "⚠️ آیا تمام سوابق سیگنال‌های ذخیره‌شده پاک شوند؟ فهرست ده ارز و ستاپ‌های فعال حفظ می‌شوند.", keyboard)
+    elif action == "clear_yes":
+        removed = len(state.get("saved_signals", []))
+        state["saved_signals"] = []
+        await telegram(session, f"✅ سوابق {removed} سیگنال پاک شد. فهرست ده ارز و ستاپ‌های فعال حفظ شدند.", report_menu_keyboard())
+    elif action == "clear_no":
+        await telegram(session, "عملیات پاک کردن لغو شد.", report_menu_keyboard())
+
+
+async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, technical_ratings=None):
+    async with sem:
+        try:
+            frame = await candles(session, symbol, "1h", LOOKBACK + 35)
+            if frame is None:
+                return None
+            closed = closed_candles(frame, 3600)
+            if closed is None or len(closed) < LOOKBACK:
+                return None
+            d = indicators(closed)
+            if d.empty or not np.isfinite(pd.to_numeric(pd.Series([d.lr_slope_pct.iloc[-1]]), errors="coerce").iloc[0]):
+                return None
+            rating = (technical_ratings or {}).get(symbol, {})
+            state.setdefault("filter_diagnostics", {})[symbol] = hourly_filter_diagnostic(d, rating)
+            # Keep the 1h close for signal math; use the live ticker only for zone eligibility.
+            current_price = (
+                (market_prices or {}).get(symbol)
+                if market_prices is not None else float(closed.close.iloc[-1])
+            )
+            current_slope = float(d.lr_slope_pct.iloc[-1])
+            # One-time migration of older SMC/pivot boxes to the fixed 10x1h candle box.
+            prior = state.setdefault("active_setups", {}).get(symbol)
+            if prior and not str(prior.get("zone_source", "")).startswith("last_10x1h_"):
+                refreshed_zone = build_price_zone(closed, prior.get("side"), float(d.lr_mid.iloc[-1]))
+                if refreshed_zone:
+                    prior.update(refreshed_zone)
+                    prior["box_created_at"] = refreshed_zone["zone_created_at"]
+            detected = detect_hourly(closed, d)
+            setup = update_active_setups(
+                state, detected, symbol, current_price, current_slope,
+                require_rsi=False, require_macd=False,
+            )
+            if not setup or not setup.get("eligible"):
+                return None
+            # Keep the RSI-cross setup for three hours even before a box touch.
+            # Afterwards require a live box touch and both directional triggers
+            # on closed 15m/5m candles before it can remain in the ranked universe.
+            cross_age = setup_timestamp_age_hours(setup.get("setup_time"))
+            if cross_age >= 3.0:
+                if not setup.get("in_zone"):
+                    return None
+                # On the later return to the fixed 1h box, re-check the same
+                # two-closed-bar histogram-tip slope and current RSI line order.
+                # This is separate from, and does not alter, the 15m/5m triggers.
+                if not hourly_box_reentry_matches_side(setup, d):
+                    return None
+                try:
+                    frame15 = await candles(session, symbol, "15m", 100)
+                    trigger_now = pd.Timestamp.now(tz="UTC")
+                    if not trigger_15m(frame15, setup.get("side"), rsi_cross_time=setup.get("rsi_cross")):
+                        return None
+                    frame5 = await candles(session, symbol, "5m", 100)
+                    frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
+                    if not trigger_5m(frame5, setup.get("side")):
+                        return None
+                except Exception as exc:
+                    logging.warning("%s retained setup box-trigger check failed: %s", symbol, exc)
+                    return None
+            # Technical Rating is report-only: retain its value and diagnostic
+            # classification, but never use it to include/exclude a candidate.
+            rating_1h = rating.get("ratings", {}).get("1h")
+            setup["technical_rating_1h"] = rating_1h
+            setup["technical_ratings_all"] = dict(rating.get("ratings", {}))
+            setup["technical_rating_source"] = rating.get("source", "TradingView Recommend.All")
+            setup["technical_rating_status"] = rating.get("status", "unavailable")
+            # Backfill cross-candle values for setups created before those report
+            # fields existed; recover only from the exact stored closed-candle timestamp.
+            if setup.get("rsi_cross") and not setup.get("rsi_cross_price"):
+                setup.update(cross_snapshot_from_indicators(
+                    d, setup.get("side"), setup.get("rsi_cross")
+                ))
+            # Refresh live oscillator values for display only. The original
+            # qualifying RSI cross and MACD histogram-tip evidence remain immutable;
+            # a later oscillator wiggle must not erase the stored support/resistance box.
+            live_rsi = indicator_line_snapshot(d)
+            for field in ("rsi_value", "rsi_signal", "macd_value", "macd_signal"):
+                if live_rsi.get(field) is not None:
+                    setup[field] = live_rsi[field]
+            # Compare BUYs with the 24h low and SELLs with the 24h high,
+            # using the last 24 CLOSED 1h candles and the live market price.
+            day_window = closed.iloc[-24:]
+            day_low = float(day_window.low.astype(float).min())
+            day_high = float(day_window.high.astype(float).max())
+            if (current_price is None or not np.isfinite(float(current_price))
+                    or float(current_price) <= 0 or day_low <= 0 or day_high <= 0):
+                return None
+            side = setup.get("side")
+            # Report the exact NEXUS SMC 1H fatigue score for this candidate.
+            # It is informational in top-10; the signal stage rechecks and blocks it.
+            fatigue_report = evaluate_hourly_fatigue(
+                closed.reset_index().to_dict("records"),
+                "bullish" if side == "BUY" else "bearish",
+            )
+            setup["hourly_fatigue_score"] = fatigue_report.get("score")
+            setup["hourly_fatigue_status"] = fatigue_report.get("status", "unknown")
+            if not hourly_fatigue_allows_candidate(fatigue_report):
+                logging.info("%s %s candidate rejected: 1h fatigue status=%s",
+                             symbol, side, fatigue_report.get("status", "unknown"))
+                return None
+            setup["hourly_fatigue_reason"] = fatigue_report.get("reason")
+            setup["hourly_fatigue_evidence_groups"] = fatigue_report.get("evidence_group_count")
+            if fatigue_report.get("status") == "unknown":
+                logging.warning("%s %s 1h fatigue unknown: %s (closed_candles=%d)",
+                                symbol, side, fatigue_report.get("reason"), len(closed))
+            # Convert signed LogReg slope into directional strength: positive BUY
+            # slope, or increasingly negative SELL slope, earns a higher score.
+            directional_slope = current_slope if side == "BUY" else -current_slope
+            if not np.isfinite(directional_slope) or directional_slope <= 0:
+                return None
+            # Set the live signed LogReg slope before the final eligibility gate:
+            # the fixed RSI-cross evidence is checked against this current slope.
+            setup["logreg_slope_pct"] = float(current_slope)
+            # Ranking uses immutable discovery RSI/MACD evidence plus the
+            # still-aligned live LogReg slope; later oscillator wiggles do not erase the box.
+            if not candidate_report_eligible(setup):
+                return None
+            setup["rank_score"] = float(directional_slope)
+            reference_24h = day_low if side == "BUY" else day_high
+            distance_from_extreme_pct = (
+                max(0.0, (float(current_price) - day_low) / day_low * 100.0)
+                if side == "BUY"
+                else max(0.0, (day_high - float(current_price)) / day_high * 100.0)
+            )
+            setup["day_low_24h"] = day_low
+            setup["day_high_24h"] = day_high
+            setup["reference_24h_price"] = reference_24h
+            setup["distance_from_24h_extreme_pct"] = distance_from_extreme_pct
+            # Keep the legacy field populated for older report consumers.
+            setup["distance_from_day_low_pct"] = distance_from_extreme_pct
+            return {**setup, "symbol": symbol}
+        except Exception as exc:
+            logging.warning("1h %s: %s", symbol, exc)
+            return None
+
+
+def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
+    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
+    if not hourly_last10 or entry <= 0:
+        return None
+    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
+    risk = entry - stop if side == "BUY" else stop - entry
+    if risk <= 0:
+        return None
+    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
+    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
+        return None
+    risk_fraction = risk / entry
+    reward = tp - entry if side == "BUY" else entry - tp
+    return {
+        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
+        "stop_distance_pct": risk_fraction * 100.0,
+        "risk_reward": reward / risk,
+        "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
+    }
+
+
+async def check_entry(session, sem, candidate, market_prices=None):
+    symbol, side = candidate["symbol"], candidate["side"]
+    async with sem:
+        try:
+            frame1, frame15 = await asyncio.gather(
+                candles(session, symbol, "1h", LOOKBACK + 35),
+                candles(session, symbol, "15m", 100),
+            )
+            now = pd.Timestamp.now(tz="UTC")
+            frame1 = closed_candles(frame1, 60 * 60, now)
+            if frame1 is None or len(frame1) < 10:
+                return None
+            # Preserve the actual latest CLOSED candle. Dropping NaN rows here
+            # would silently backfill RSI/MACD confirmation from an older candle.
+            latest_lr = indicators(frame1)
+            if latest_lr.empty:
+                return None
+            latest_row = latest_lr.iloc[-1]
+            required_latest = ("lr_mid", "lr_slope_pct", "rsi_sig", "macd_sig")
+            if any(
+                col not in latest_row or not np.isfinite(float(latest_row[col]))
+                for col in required_latest
+            ):
+                return None
+            # NEXUS SMC directional fatigue guard: closed 1h candles only.
+            # Unknown fatigue data fails closed so no unchecked signal is emitted.
+            fatigue = evaluate_hourly_fatigue(
+                frame1.reset_index().to_dict("records"),
+                "bullish" if side == "BUY" else "bearish",
+            )
+            if not hourly_fatigue_allows_candidate(fatigue):
+                logging.info("%s %s entry rejected: 1h fatigue status=%s (%s)",
+                             symbol, side, fatigue.get("status", "unknown"), fatigue.get("reason"))
+                return None
+            # Recheck the original 1h RSI crossover candle against its own LogReg
+            # midline. BUY must have crossed below it; SELL must have crossed above it.
+            if not rsi_cross_axis_matches_side(candidate):
+                logging.info(
+                    "%s %s entry rejected: 1h RSI crossover candle is missing or on the wrong LogReg side",
+                    symbol, side,
+                )
+                return None
+            # Recheck the signed 1h LogReg slope at signal time. The stored
+            # RSI-cross/MACD discovery event remains valid while its fixed box lives;
+            # a later oscillator-line recross does not erase a return-to-box setup.
+            signal_indicators = indicator_line_snapshot(latest_lr)
+            latest_slope = float(latest_lr.lr_slope_pct.iloc[-1])
+            if not np.isfinite(latest_slope) or (
+                latest_slope <= 0 if side == "BUY" else latest_slope >= 0
+            ):
+                logging.info("%s %s entry rejected: 1h LogReg slope no longer aligned", symbol, side)
+                return None
+            t15 = trigger_15m(frame15, side, rsi_cross_time=candidate.get("rsi_cross"))
+            if not t15:
+                return None
+            frame5 = await candles(session, symbol, "5m", 100)
+            frame5 = closed_candles(frame5, 5 * 60, pd.Timestamp.now(tz="UTC"))
             t5 = trigger_5m(frame5, side)
             if not t5:
                 return None
