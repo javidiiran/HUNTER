@@ -121,12 +121,11 @@ def split_telegram_text(text, limit=3800):
 async def latest_report_keyboard(session, extra_markup=None):
     """Build every report menu from the current persisted top-10, never stale symbols."""
     snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
-    symbols = [
-        item.get("symbol") for item in snapshot.get("candidates", [])
-        if isinstance(item, dict) and item.get("symbol")
-        and scanner.candidate_report_eligible(item)
-    ]
-    menu = scanner.report_menu_keyboard(symbols)
+    basket = scanner.build_signal_basket(
+        snapshot.get("candidates", []), snapshot.get("reserve_candidates", [])
+    )
+    symbols = [item.get("symbol") for item in basket]
+    menu = scanner.report_menu_keyboard(symbols, snapshot.get("market_window"))
     # Preserve confirmation controls (e.g. clear/cancel), then append the live menu.
     if extra_markup and extra_markup.get("inline_keyboard"):
         rows = extra_markup["inline_keyboard"]
@@ -168,10 +167,10 @@ async def handle_update(session, update):
         command = (message.get("text") or "").strip().split(" ", 1)[0].lower()
         if chat == CHAT_ID and command in ("/start", "/menu"):
             snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
-            symbols = [
-                x.get("symbol") for x in snapshot.get("candidates", [])
-                if x.get("symbol") and scanner.candidate_report_eligible(x)
-            ]
+            basket = scanner.build_signal_basket(
+                snapshot.get("candidates", []), snapshot.get("reserve_candidates", [])
+            )
+            symbols = [item.get("symbol") for item in basket]
             await send_text(session, "XAUT DIRECTION | منوی کنترل ربات\nگزارش‌ها از آخرین داده ذخیره‌شده خوانده می‌شوند.", scanner.report_menu_keyboard(symbols))
         return
 
@@ -187,7 +186,7 @@ async def handle_update(session, update):
 
     action = str(callback.get("data") or "")
     notice = "گزارش ذخیره‌شده در حال ارسال است." if action in (
-        "report|top10", "report|filters", "report|signals", "report|clear", "report|btc"
+        "report|top10", "report|basket", "report|filters", "report|signals", "report|clear", "report|btc"
     ) else "جزئیات و نمودار ارز در حال آماده‌سازی است." if action.startswith("asset|") or action.startswith("chart|") else "درخواست دریافت شد."
     await telegram_api(session, "answerCallbackQuery", {
         "callback_query_id": callback["id"], "text": notice
@@ -196,12 +195,20 @@ async def handle_update(session, update):
     if action == "report|btc":
         state = await read_repo_json(session, "state.json", {})
         await scanner.send_btc_status(session, state)
+    elif action == "report|basket":
+        snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
+        basket = scanner.build_signal_basket(
+            snapshot.get("candidates", []), snapshot.get("reserve_candidates", [])
+        )
+        symbols = [item.get("symbol") for item in basket]
+        await send_text(session, scanner.format_basket_report(snapshot),
+                        scanner.report_menu_keyboard(symbols, snapshot.get("market_window")))
     elif action == "report|top10":
         snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
-        symbols = [
-            x.get("symbol") for x in snapshot.get("candidates", [])
-            if x.get("symbol") and scanner.candidate_report_eligible(x)
-        ]
+        basket = scanner.build_signal_basket(
+            snapshot.get("candidates", []), snapshot.get("reserve_candidates", [])
+        )
+        symbols = [item.get("symbol") for item in basket]
         await send_text(session, scanner.format_candidate_report(snapshot), scanner.report_menu_keyboard(symbols))
     elif action == "report|filters":
         snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
@@ -238,7 +245,7 @@ async def handle_update(session, update):
         if action.startswith("asset|"):
             snapshot = await read_repo_json(session, "top10.json", {"candidates": []})
             candidate = next((
-                x for x in snapshot.get("candidates", [])
+                x for x in snapshot.get("candidates", []) + snapshot.get("reserve_candidates", [])
                 if x.get("symbol") == symbol and scanner.candidate_report_eligible(x)
             ), None)
             if candidate is not None:
