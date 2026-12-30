@@ -2299,7 +2299,7 @@ class MacdHistogramTurningPointTriggerTests(unittest.TestCase):
         self.assertIsNotNone(self._run_trigger("BUY", [0.4, 0.1, 0.2, 0.3, 0.4, 0.5]))
 
     def test_sell_inverted_v(self):
-        self.assertIsNotNone(self._run_trigger("SELL", [0.5, 0.4, 0.3, 0.2, 0.1, 0.0]))
+        self.assertIsNotNone(self._run_trigger("SELL", [0.1, 0.4, 0.8, 0.6, 0.3, 0.1]))
 
     def test_zero_cross_does_not_matter(self):
         self.assertIsNotNone(self._run_trigger("BUY", [0.2, 0.1, -0.2, -0.1, 0.1, 0.2]))
