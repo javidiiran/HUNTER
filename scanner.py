@@ -13387,8 +13387,8 @@ def format_filter_report(snapshot):
             f"۵m | عبور EMA9/EMA21: {x.get('5m_ema9_21_pass', 0)} | رد: {x.get('5m_ema9_21_fail', 0)} | عبور نهایی: {x.get('5m_final_pass', 0)}",
         ])
     if not diagnostics and not trigger_diagnostics:
-        lines.append("\\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
-    return "\\n".join(lines)
+        lines.append("\n⚠️ هنوز گزارش تشخیصی معتبری در snapshot ذخیره نشده است.")
+    return "\n".join(lines)
 
 def technical_rating_dot(value):
     """Match NEXUS SMC: green bullish, red bearish, yellow neutral, white unavailable."""
