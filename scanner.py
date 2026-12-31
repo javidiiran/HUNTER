@@ -14472,24 +14472,15 @@ def update_archived_signal_tracking(state, market_prices, now=None):
             signal[f"movement_{hours}h_recorded_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
             changed = True
         try:
-            stop = float(signal.get("stop_loss"))
-        except (TypeError, ValueError):
-            stop = None
-        try:
             target = float(signal.get("tp_24h"))
         except (TypeError, ValueError):
             target = None
-        stop_hit = (
-            stop is not None and
-            (live <= stop if side == "BUY" else live >= stop)
-        )
+        # Track profit target contact for the entire life of the archived signal,
+        # with no 24h cutoff. Stop-loss contact is deliberately not an archive outcome.
         target_hit = (
             target is not None and
             (live >= target if side == "BUY" else live <= target)
         )
-        if stop_hit and not signal.get("stop_loss_touched_at_tehran"):
-            signal["stop_loss_touched_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
-            changed = True
         if target_hit and not signal.get("take_profit_touched_at_tehran"):
             signal["take_profit_touched_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
             changed = True
@@ -14591,9 +14582,8 @@ def format_saved_signal(x, n=None, btc_fallback=None):
         x.get("first_touch") or x.get("first_touch_result")
         or x.get("first_hit") or x.get("first_result") or ""
     ).upper()
-    if x.get("stop_loss_touched_at_tehran") or "SL" in legacy_touch or "STOP" in legacy_touch:
-        parts.append("🟥")
-    if x.get("take_profit_touched_at_tehran") or "TP" in legacy_touch or "TAKE_PROFIT" in legacy_touch:
+    # Archive outcome is profit-only: stop-loss contacts are intentionally ignored.
+    if x.get("take_profit_touched_at_tehran") or "TP" in legacy_touch or "TAKE_PROFIT" in legacy_touch or "TARGET" in legacy_touch:
         parts.append("🟩")
     return " | ".join(parts)
 
