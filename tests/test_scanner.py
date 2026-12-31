@@ -2633,3 +2633,45 @@ class ExpiredFifteenMinuteEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.args[2] for call in fetch.await_args_list], ["15m"])
         five.assert_not_called()
         five_trigger.assert_not_called()
+
+class MarketChangeAndLogRegDirectionTests(unittest.TestCase):
+    def test_daily_and_hourly_changes_use_closed_hourly_candles(self):
+        from scanner import _market_change_fields, _market_change_text
+        frame = pd.DataFrame({"close": [100.0] * 23 + [109.0, 110.0]})
+        changes = _market_change_fields(frame)
+        self.assertAlmostEqual(changes["change_24h_pct"], 10.0)
+        self.assertAlmostEqual(changes["change_1h_pct"], (110.0 / 109.0 - 1.0) * 100.0)
+        rendered = _market_change_text(changes)
+        self.assertIn("+10.00%", rendered)
+        self.assertIn("+0.92%", rendered)
+
+    def test_buy_requires_positive_slope_and_rsi_cross_below_50(self):
+        from scanner import rsi_cross_axis_matches_side
+        self.assertTrue(rsi_cross_axis_matches_side({
+            "side": "BUY", "rsi_cross_rsi": 49.0, "logreg_slope_pct": 0.5
+        }))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            "side": "BUY", "rsi_cross_rsi": 51.0, "logreg_slope_pct": 0.5
+        }))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            "side": "BUY", "rsi_cross_rsi": 49.0, "logreg_slope_pct": -0.5
+        }))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            "side": "BUY", "rsi_cross_rsi": 50.0, "logreg_slope_pct": 0.5
+        }))
+
+    def test_sell_requires_negative_slope_and_rsi_cross_above_50(self):
+        from scanner import rsi_cross_axis_matches_side
+        self.assertTrue(rsi_cross_axis_matches_side({
+            "side": "SELL", "rsi_cross_rsi": 51.0, "logreg_slope_pct": -0.5
+        }))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            "side": "SELL", "rsi_cross_rsi": 49.0, "logreg_slope_pct": -0.5
+        }))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            "side": "SELL", "rsi_cross_rsi": 51.0, "logreg_slope_pct": 0.5
+        }))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            "side": "SELL", "rsi_cross_rsi": 50.0, "logreg_slope_pct": -0.5
+        }))
+
