@@ -660,8 +660,8 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(buy_plan["tp_status"], "معتبر")
         self.assertIsNone(buy_plan["leverage"])
 
-        candles = [{"low": 98.0, "high": 99.0} for _ in range(10)]
-        sell_plan = calculate_trade_plan("SELL", 100.0, candles, 100.0, -0.01)
+        candles = [{"low": 98.0, "high": 101.0} for _ in range(10)]
+        sell_plan = calculate_trade_plan("SELL", 100.0, candles, 100.0, 0.01)
         self.assertEqual(sell_plan["stop_status"], "معتبر")
         self.assertEqual(sell_plan["tp_status"], "حد سود نامعتبر است")
         self.assertIsNotNone(sell_plan["stop_loss"])
