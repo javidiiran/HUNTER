@@ -14376,6 +14376,114 @@ def signal_already_sent(state, symbol, key, side=None, setup_time=None):
     )
 
 
+
+def _saved_signal_created_at_utc(signal):
+    raw = signal.get("created_at_utc")
+    if raw:
+        try:
+            parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            pass
+    local = signal.get("created_at_tehran")
+    if local:
+        try:
+            return datetime.strptime(str(local)[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=TEHRAN).astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            pass
+    for key in ("setup_time", "rsi_cross", "hour_candle"):
+        raw = signal.get(key)
+        if raw:
+            try:
+                parsed = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def _saved_signal_day(signal):
+    local = str(signal.get("created_at_tehran") or "")
+    if len(local) >= 10:
+        return local[:10]
+    created = _saved_signal_created_at_utc(signal)
+    return created.astimezone(TEHRAN).strftime("%Y-%m-%d") if created else "تاریخ نامشخص"
+
+
+def _saved_movement_text(signal, hours):
+    value = signal.get(f"movement_{hours}h_pct")
+    if value is None:
+        return f"{hours}ساعت: —"
+    try:
+        return f"{hours}ساعت: {float(value):+.2f}%"
+    except (TypeError, ValueError):
+        return f"{hours}ساعت: —"
+
+
+def update_archived_signal_tracking(state, market_prices, now=None):
+    """Keep 6/12/24h directional returns and first SL/TP touches independently updated."""
+    if not isinstance(market_prices, dict) or not market_prices:
+        return False
+    now = now or datetime.now(timezone.utc)
+    if not isinstance(now, datetime):
+        now = pd.Timestamp(now).to_pydatetime()
+    now = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
+    changed = False
+    for signal in state.get("saved_signals", []):
+        if not isinstance(signal, dict):
+            continue
+        symbol = str(signal.get("symbol") or "").upper()
+        try:
+            live = float(market_prices.get(symbol))
+            entry = float(signal.get("price"))
+        except (TypeError, ValueError):
+            continue
+        if not (np.isfinite(live) and np.isfinite(entry) and entry > 0):
+            continue
+        created = _saved_signal_created_at_utc(signal)
+        if created is None:
+            continue
+        age_seconds = max(0.0, (now - created).total_seconds())
+        side = signal.get("side")
+        direction = 1.0 if side == "BUY" else -1.0 if side == "SELL" else None
+        if direction is None:
+            continue
+        for hours in (6, 12, 24):
+            field = f"movement_{hours}h_pct"
+            if field not in signal and age_seconds >= hours * 3600:
+                signal[field] = ((live - entry) / entry) * 100.0 * direction
+                signal[f"movement_{hours}h_recorded_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+                changed = True
+        try:
+            stop = float(signal.get("stop_loss"))
+        except (TypeError, ValueError):
+            stop = None
+        try:
+            target = float(signal.get("tp_24h"))
+        except (TypeError, ValueError):
+            target = None
+        stop_hit = (
+            stop is not None and
+            (live <= stop if side == "BUY" else live >= stop)
+        )
+        target_hit = (
+            target is not None and
+            (live >= target if side == "BUY" else live <= target)
+        )
+        if stop_hit and not signal.get("stop_loss_touched_at_tehran"):
+            signal["stop_loss_touched_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+            changed = True
+        if target_hit and not signal.get("take_profit_touched_at_tehran"):
+            signal["take_profit_touched_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+            changed = True
+    return changed
+
+
+def _saved_signal_sort_key(signal):
+    created = _saved_signal_created_at_utc(signal)
+    return created.timestamp() if created else 0.0
+
+
 def archive_signal(state, entry, key, btc_context=None):
     """Store an immutable copy of the exact trade plan and BTC context delivered."""
     history = state.setdefault("saved_signals", [])
@@ -14449,36 +14557,28 @@ def _saved_signal_marker(signal):
     return direction
 
 
+
 def format_saved_signal(x, n=None, btc_fallback=None):
-    """NEXUS-style compact archived-signal line; keep missing checkpoints as dashes."""
-    checkpoints = []
-    for hours, label in ((1, "۱ساعت"), (6, "۶ساعت"), (12, "۱۲ساعت"), (24, "۲۴ساعت")):
-        value = _saved_checkpoint_price(x, hours)
-        price = "—" if value is None else _display_number(value, 8).rstrip("0").rstrip(".")
-        checkpoints.append(f"{label}: {price}")
-    return (
-        f"{_saved_signal_marker(x)} {x.get('symbol', '?')} | "
-        f"صدور: {_display_number(x.get('price'), 8).rstrip('0').rstrip('.')} | "
-        f"SL: {_display_number(x.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
-        f"TP: {_display_number(x.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
-        + " | ".join(checkpoints)
-        + f" | اولین برخورد: {_saved_first_touch(x)}"
-    )
-
-
-def format_latest_saved_signal(signal):
-    return (
-        f"آخرین سیگنال ذخیره‌شده:\n"
-        f"{_saved_signal_marker(signal)} {signal.get('symbol', '?')} | "
-        f"SL: {_display_number(signal.get('stop_loss'), 8).rstrip('0').rstrip('.')} | "
-        f"TP: {_display_number(signal.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
-        f"نتیجه اولین برخورد: "
-        f"{'🟩 TP' if '🟩 TP' in _saved_first_touch(signal) else '🟥 SL' if '🟥 SL' in _saved_first_touch(signal) else '⏳ باز'}"
-    )
+    """Render only the requested compact archive fields; direction marker precedes the symbol."""
+    direction = "🟢" if x.get("side") == "BUY" else "🔴"
+    symbol = x.get("symbol", "?")
+    price = _display_number(x.get("price"), 10).rstrip("0").rstrip(".")
+    parts = [
+        f"{direction} {symbol}",
+        f"ورود: {price}",
+        _saved_movement_text(x, 6),
+        _saved_movement_text(x, 12),
+        _saved_movement_text(x, 24),
+    ]
+    if x.get("stop_loss_touched_at_tehran") or str(x.get("first_touch") or "").upper() in ("SL", "STOP", "STOP_LOSS", "STOPLOSS"):
+        parts.append("🟥")
+    if x.get("take_profit_touched_at_tehran") or str(x.get("first_touch") or "").upper() in ("TP", "TAKE_PROFIT", "TAKEPROFIT"):
+        parts.append("🟩")
+    return " | ".join(parts)
 
 
 async def send_saved_signals(session, state):
-    saved = state.get("saved_signals", [])
+    saved = [item for item in state.get("saved_signals", []) if isinstance(item, dict)]
     if not saved:
         delivered = await telegram(
             session, "🗂 هنوز سیگنالی ذخیره نشده است.",
@@ -14487,17 +14587,35 @@ async def send_saved_signals(session, state):
         if not delivered:
             raise RuntimeError("Saved-signal empty report was not delivered")
         return
-    for start in range(0, len(saved), 12):
-        batch = saved[start:start+12]
-        keyboard = report_menu_keyboard()
-        lines = [format_saved_signal(item) for item in batch]
-        if start + len(batch) >= len(saved):
-            lines.extend(["", format_latest_saved_signal(saved[-1])])
-        delivered = await telegram(
-            session, "\\n".join(lines), keyboard,
-        )
+    groups = {}
+    for item in sorted(saved, key=_saved_signal_sort_key):
+        groups.setdefault(_saved_signal_day(item), []).append(item)
+    lines = []
+    for day, items in groups.items():
+        if lines:
+            lines.append("")
+        lines.append(f"📅 {day} | شروع روز: ۰۰:۰۰ تهران")
+        for index, item in enumerate(items):
+            lines.append(format_saved_signal(item))
+            if index != len(items) - 1:
+                lines.append("────────────────")
+    chunks = []
+    current = []
+    current_length = 0
+    for line in lines:
+        line_length = len(line) + 1
+        if current and current_length + line_length > 3500:
+            chunks.append("\n".join(current))
+            current = []
+            current_length = 0
+        current.append(line)
+        current_length += line_length
+    if current:
+        chunks.append("\n".join(current))
+    for index, message in enumerate(chunks, start=1):
+        delivered = await telegram(session, message, report_menu_keyboard())
         if not delivered:
-            raise RuntimeError(f"Saved-signal report batch {start//12 + 1} was not delivered")
+            raise RuntimeError(f"Saved-signal report batch {index} was not delivered")
 
 
 def format_candidate_detail(candidate, snapshot):
@@ -15062,6 +15180,8 @@ async def main():
             # The active PF futures universe is loaded once above; every symbol is scanned each cycle.
             logging.info("Cycle %d: scanning all %d active PF futures contracts for 1h crosses", cycle, len(symbols))
             market_prices = await current_market_prices(session)
+            if update_archived_signal_tracking(state, market_prices):
+                save_state(state)
             logging.info("Received live prices for %d/%d PF contracts", len(market_prices), len(symbols))
             ratings = await fetch_local_technical_ratings(session, symbols, candles, closed_candles, sem, timeframes=("1h",))
             rating_ok = sum(1 for x in ratings.values() if x.get("ratings", {}).get("1h") is not None)
