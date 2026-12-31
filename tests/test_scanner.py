@@ -1061,20 +1061,40 @@ class OscillatorReportTests(unittest.TestCase):
             "created_at_utc": "2026-12-30T00:00:00+00:00",
             "stop_loss": 95.0, "tp_24h": 105.0,
         }]}
-        now = datetime(2026, 12, 31, 1, 0, tzinfo=timezone.utc)
-        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 106.0}, now))
         saved = state["saved_signals"][0]
+        six_hours = datetime(2026, 12, 30, 6, 5, tzinfo=timezone.utc)
+        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 106.0}, six_hours))
         self.assertIn("take_profit_touched_at_tehran", saved)
         self.assertNotIn("stop_loss_touched_at_tehran", saved)
         self.assertAlmostEqual(saved["movement_6h_pct"], 6.0)
-        self.assertAlmostEqual(saved["movement_12h_pct"], 6.0)
-        self.assertAlmostEqual(saved["movement_24h_pct"], 6.0)
-        # A later move can hit the other level too; the first TP marker remains intact.
         first_tp = saved["take_profit_touched_at_tehran"]
-        later = datetime(2026, 12, 31, 2, 0, tzinfo=timezone.utc)
-        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 94.0}, later))
+
+        twelve_hours = datetime(2026, 12, 30, 12, 5, tzinfo=timezone.utc)
+        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 103.0}, twelve_hours))
+        self.assertAlmostEqual(saved["movement_12h_pct"], 3.0)
+        self.assertEqual(saved["take_profit_touched_at_tehran"], first_tp)
+
+        twenty_four_hours = datetime(2026, 12, 31, 0, 5, tzinfo=timezone.utc)
+        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 94.0}, twenty_four_hours))
+        self.assertAlmostEqual(saved["movement_24h_pct"], -6.0)
         self.assertEqual(saved["take_profit_touched_at_tehran"], first_tp)
         self.assertIn("stop_loss_touched_at_tehran", saved)
+
+    def test_old_signal_uses_saved_checkpoint_prices_not_today_price(self):
+        from scanner import update_archived_signal_tracking
+        from datetime import datetime, timezone
+        state = {"saved_signals": [{
+            "symbol": "PF_TEST", "side": "BUY", "price": 100.0,
+            "created_at_utc": "2026-12-27T00:00:00+00:00",
+            "price_6h": 103.0, "price_12h": 102.0, "price_24h": 104.0,
+            "stop_loss": 90.0, "tp_24h": 120.0,
+        }]}
+        now = datetime(2026, 12, 31, 0, 0, tzinfo=timezone.utc)
+        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 150.0}, now))
+        saved = state["saved_signals"][0]
+        self.assertAlmostEqual(saved["movement_6h_pct"], 3.0)
+        self.assertAlmostEqual(saved["movement_12h_pct"], 2.0)
+        self.assertAlmostEqual(saved["movement_24h_pct"], 4.0)
 
     def test_saved_signals_are_grouped_by_tehran_day_and_separated(self):
         from scanner import _saved_signal_day, format_saved_signal
