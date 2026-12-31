@@ -4228,25 +4228,90 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             return None
 
 
-def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
-    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
-    if not hourly_last10 or entry <= 0:
-        return None
-    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
-    risk = entry - stop if side == "BUY" else stop - entry
-    if risk <= 0:
-        return None
-    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
-    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
-        return None
-    risk_fraction = risk / entry
-    reward = tp - entry if side == "BUY" else entry - tp
-    return {
-        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
-        "stop_distance_pct": risk_fraction * 100.0,
-        "risk_reward": reward / risk,
+def calculate_trade_plan(side, entry, hourly_last10, logreg_upper=None, logreg_lower=None):
+    """Calculate SL, 24h directional channel-slope TP and 30%-margin-loss leverage independently."""
+    result = {
+        "stop_loss": None, "stop_status": "حد ضرر نامعتبر است",
+        "tp_24h": None, "tp_change_pct": None, "tp_status": "حد سود نامعتبر است",
+        "leverage": None, "leverage_status": "اهرم قابل محاسبه نیست",
+        "stop_distance_pct": None, "risk_reward": None,
         "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
     }
+    try:
+        entry_value = float(entry)
+    except (TypeError, ValueError, OverflowError):
+        entry_value = float("nan")
+
+    risk = None
+    if side in ("BUY", "SELL") and np.isfinite(entry_value) and entry_value > 0:
+        try:
+            if hourly_last10 is None or len(hourly_last10) != 10:
+                raise ValueError("ten closed 1h candles unavailable")
+            levels = [
+                float(row["low"] if side == "BUY" else row["high"])
+                for row in hourly_last10
+            ]
+            if not all(np.isfinite(level) and level > 0 for level in levels):
+                raise ValueError("invalid 1h high/low")
+            stop = min(levels) if side == "BUY" else max(levels)
+            risk_value = entry_value - stop if side == "BUY" else stop - entry_value
+            if not np.isfinite(risk_value) or risk_value <= 0:
+                raise ValueError("stop is not beyond entry")
+            risk = risk_value
+            risk_fraction = risk / entry_value
+            result.update({
+                "stop_loss": stop, "stop_status": "معتبر",
+                "stop_distance_pct": risk_fraction * 100.0,
+                "leverage": 0.30 / risk_fraction,
+                "leverage_status": "محاسبه شد؛ زیان نظری مارجین در استاپ ≈ ۳۰٪",
+            })
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass
+
+    try:
+        if side not in ("BUY", "SELL") or not np.isfinite(entry_value) or entry_value <= 0:
+            raise ValueError("invalid signal direction or entry")
+        upper = np.asarray(logreg_upper, dtype=float)
+        lower = np.asarray(logreg_lower, dtype=float)
+        if upper.ndim != 1 or lower.ndim != 1 or len(upper) != len(lower) or len(upper) < 25:
+            raise ValueError("300-candle LogReg channel unavailable")
+        if not (np.isfinite(upper).all() and np.isfinite(lower).all()):
+            raise ValueError("invalid LogReg channel values")
+        if np.any(upper <= 0) or np.any(lower <= 0) or np.any(upper <= lower):
+            raise ValueError("invalid LogReg upper/lower channel")
+        best_change_pct = None
+        # Exactly 24 one-hour candle intervals; choose the steepest valid
+        # directional connector between opposite channel boundaries.
+        for start_index in range(len(upper) - 24):
+            first = float(lower[start_index] if side == "BUY" else upper[start_index])
+            second = float(upper[start_index + 24] if side == "BUY" else lower[start_index + 24])
+            if first <= 0 or second <= 0:
+                continue
+            change_pct = (
+                (second / first - 1.0) * 100.0
+                if side == "BUY"
+                else (first - second) / first * 100.0
+            )
+            if np.isfinite(change_pct) and change_pct > 0:
+                if best_change_pct is None or change_pct > best_change_pct:
+                    best_change_pct = float(change_pct)
+        if best_change_pct is None:
+            raise ValueError("no valid 24h directional channel slope")
+        signed_change_pct = best_change_pct if side == "BUY" else -best_change_pct
+        target = entry_value * (1.0 + signed_change_pct / 100.0)
+        if not np.isfinite(target) or target <= 0:
+            raise ValueError("invalid target price")
+        result.update({
+            "tp_24h": float(target),
+            "tp_change_pct": float(signed_change_pct),
+            "tp_status": "معتبر",
+        })
+        if risk is not None and risk > 0:
+            reward = target - entry_value if side == "BUY" else entry_value - target
+            result["risk_reward"] = reward / risk
+    except (TypeError, ValueError, OverflowError, FloatingPointError):
+        pass
+    return result
 
 
 async def check_entry(session, sem, candidate, market_prices=None):
@@ -4321,10 +4386,11 @@ async def check_entry(session, sem, candidate, market_prices=None):
             if not entry_zone_allowed(candidate, entry, now):
                 return None
             signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
-            signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
             last10 = frame1.iloc[-10:].to_dict("records")
-            # Project the next 24h from the regression state at signal time, not the old discovery candle.
-            plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
+            logreg_upper, logreg_lower = logreg_channel_bounds(frame1)
+            # TP is based only on the steepest 24h connector between opposite
+            # LogReg channel boundaries; the middle line is not used.
+            plan = calculate_trade_plan(side, entry, last10, logreg_upper, logreg_lower)
             if plan.get("stop_status") != "معتبر":
                 logging.info("%s: signal continues with invalid stop metadata", symbol)
             if plan.get("tp_status") != "معتبر":
@@ -14440,38 +14506,46 @@ async def send_btc_status(session, state=None):
 
 def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
-    side = entry.get('side')
-    side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
-    ratings = entry.get('technical_ratings_all') or {}
-    rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    btc_ratings = btc.get('btc_technical_ratings_all') or {}
-    btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
-                 if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
+    side = entry.get("side")
+    side_label = "BUY" if side == "BUY" else "SELL"
+    side_emoji = "🟢" if side == "BUY" else "🔴"
+    ratings = entry.get("technical_ratings_all") or {}
+    rating_text = " ".join(technical_rating_dot(ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
+    btc_ratings = btc.get("btc_technical_ratings_all") or {}
+    btc_rating_text = " ".join(technical_rating_dot(btc_ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
+
+    def setup_number(value):
+        rendered = _display_number(value, 8)
+        return rendered.rstrip("0").rstrip(".") if "." in rendered else rendered
+
+    price_text = setup_number(entry.get("price")) if entry.get("price") is not None else "قیمت ورود ناموجود است"
+    stop_text = setup_number(entry.get("stop_loss")) if entry.get("stop_loss") is not None else entry.get("stop_status", "حد ضرر نامعتبر است")
+    if entry.get("tp_24h") is not None and entry.get("tp_change_pct") is not None:
+        try:
+            change_pct = float(entry["tp_change_pct"])
+            tp_text = f"{setup_number(entry['tp_24h'])} ({change_pct:+.2f}%)" if np.isfinite(change_pct) else entry.get("tp_status", "حد سود نامعتبر است")
+        except (TypeError, ValueError, OverflowError):
+            tp_text = entry.get("tp_status", "حد سود نامعتبر است")
+    else:
+        tp_text = entry.get("tp_status", "حد سود نامعتبر است")
+
     return (
-        f'{side_emoji} سیگنال خودکار\n'
-        f'{rating_text} | {entry.get("symbol", "?")} | {_market_change_text(entry)} | ستاپ {side_label}\n'
-        f'قیمت ورود: {float(entry["price"]):.8g}\n'
-        f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
-        f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
-        f'اهرم محاسباتی: {float(entry["leverage"]):.2f}x (زیان مارجین در استاپ ≈ 30%)\n'
-        f'حد سود تخمینی 24h: {float(entry["tp_24h"]):.8g}\n'
-        f'نسبت سود به زیان: 1:{float(entry["risk_reward"]):.2f}\n'
-        f'شیب علامت‌دار محور میانی LogReg یک‌ساعته: {float(entry["logreg_slope_pct"]):+.5f}%\n'
-        f'باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n'
-        f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
-        f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
-        f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
-        f'تقاطع MACD 1h: {elapsed_duration(entry.get("macd_cross"), now)} قبل؛ محل تقاطع {entry.get("macd_cross_zero_position", "نامشخص")} (MACD { _display_number(entry.get("macd_cross_value"), 6)} / Signal {_display_number(entry.get("macd_cross_signal"), 6)})\n'
-        f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
-        f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
-        f'زمان تهران: {tehran_now()}\n'
-        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
-        f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
-        f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
-        f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+        f"{side_emoji} سیگنال خودکار\\n"
+        f"{rating_text} | {entry.get('symbol', '?')} | {_market_change_text(entry)} | ستاپ {side_label}\\n"
+        f"📌 ستاپ معاملاتی {side_label}\\n"
+        f"قیمت ورود: {price_text}\\n"
+        f"حد ضرر: {stop_text}\\n"
+        f"حد سود: {tp_text}\\n"
+        f"موقعیت RSI 1h: RSI {_display_number(entry.get('rsi_value'), 2)} در برابر Signal {_display_number(entry.get('rsi_signal'), 2)}؛ {rsi_position_description(entry)}\\n"
+        f"تقاطع RSI 1h: قیمت کندل تقاطع {_display_number(entry.get('rsi_cross_price'), 8)} | محور همان کندل {_display_number(entry.get('rsi_cross_lr_mid'), 8)} | {entry.get('rsi_cross_axis_position', 'نامشخص')}\\n"
+        f"تقاطع MACD 1h: {elapsed_duration(entry.get('macd_cross'), now)} قبل؛ محل تقاطع {entry.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(entry.get('macd_cross_value'), 6)} / Signal {_display_number(entry.get('macd_cross_signal'), 6)})\\n"
+        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(entry.get('macd_hist_slope'), 6)}؛ {macd_position_description(entry)}\\n"
+        f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\\n"
+        f"زمان تهران: {tehran_now()}\\n"
+        f"مدت گذشته از تریگر 15m: {elapsed_duration(entry.get('trigger_15m'), now)}\\n"
+        f"مدت گذشته از تریگر 5m: {elapsed_duration(entry.get('trigger_5m'), now)}\\n"
+        f"مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get('rsi_cross'), now)}\\n"
+        f"{format_btc_signal_context(btc, now)}\\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}"
     )
 
 def signal_already_sent(state, symbol, key, side=None, setup_time=None):
