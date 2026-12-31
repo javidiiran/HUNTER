@@ -2741,10 +2741,23 @@ class ArchivedSignalPresentationTests(unittest.IsolatedAsyncioTestCase):
         with patch("scanner.load_candidates", return_value={
             "candidates": [{"symbol": "PF_ACTIVE"}]
         }), patch("scanner.telegram", new_callable=AsyncMock, return_value=True) as send:
-            await send_saved_signals(object(), {"saved_signals": [{
-                "symbol": "PF_ARCHIVE", "side": "BUY", "price": 100.0,
-                "stop_loss": 95.0, "tp_24h": 110.0,
-            }]})
+            await send_saved_signals(object(), {"saved_signals": [
+                {
+                    "symbol": "PF_ARCHIVE", "side": "BUY", "price": 100.0,
+                    "created_at_tehran": "2026-12-30 23:59:00",
+                    "stop_loss": 95.0, "tp_24h": 110.0,
+                },
+                {
+                    "symbol": "PF_ARCHIVE2", "side": "SELL", "price": 200.0,
+                    "created_at_tehran": "2026-12-31 00:00:00",
+                    "stop_loss": 210.0, "tp_24h": 180.0,
+                },
+            ]})
+        report_text = send.await_args.args[1]
+        self.assertIn("📅 2026-12-30 | شروع روز: ۰۰:۰۰ تهران", report_text)
+        self.assertIn("📅 2026-12-31 | شروع روز: ۰۰:۰۰ تهران", report_text)
+        self.assertIn("────────────────", report_text)
+        self.assertLess(report_text.index("PF_ARCHIVE"), report_text.index("PF_ARCHIVE2"))
         keyboard = send.await_args.args[2]
         callbacks = [
             button.get("callback_data", "")
