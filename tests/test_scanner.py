@@ -2675,3 +2675,30 @@ class MarketChangeAndLogRegDirectionTests(unittest.TestCase):
             "side": "SELL", "rsi_cross_rsi": 50.0, "logreg_slope_pct": -0.5
         }))
 
+class ArchivedSignalPresentationTests(unittest.IsolatedAsyncioTestCase):
+    def test_archived_signal_text_omits_technical_rating(self):
+        from scanner import format_saved_signal
+        rendered = format_saved_signal({
+            "symbol": "PF_TEST", "side": "BUY", "price": 100.0,
+            "stop_loss": 95.0, "tp_24h": 110.0,
+            "technical_ratings_all": {"1h": "BULLISH"},
+        })
+        self.assertNotIn("Technical Rating", rendered)
+
+    async def test_archived_signal_keyboard_has_no_per_coin_buttons(self):
+        from unittest.mock import AsyncMock, patch
+        from scanner import send_saved_signals
+        with patch("scanner.load_candidates", return_value={
+            "candidates": [{"symbol": "PF_ACTIVE"}]
+        }), patch("scanner.telegram", new_callable=AsyncMock, return_value=True) as send:
+            await send_saved_signals(object(), {"saved_signals": [{
+                "symbol": "PF_ARCHIVE", "side": "BUY", "price": 100.0,
+                "stop_loss": 95.0, "tp_24h": 110.0,
+            }]})
+        keyboard = send.await_args.args[2]
+        callbacks = [
+            button.get("callback_data", "")
+            for row in keyboard["inline_keyboard"] for button in row
+        ]
+        self.assertFalse(any(callback.startswith("asset|") for callback in callbacks))
+
