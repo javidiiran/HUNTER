@@ -2735,6 +2735,41 @@ class ArchivedSignalPresentationTests(unittest.IsolatedAsyncioTestCase):
         })
         self.assertNotIn("Technical Rating", rendered)
 
+    def test_archive_shows_only_profit_touch_not_stop_loss(self):
+        from scanner import format_saved_signal
+        stop_only = format_saved_signal({
+            "symbol": "PF_STOP", "side": "SELL", "price": 200.0,
+            "stop_loss_touched_at_tehran": "2026-12-31 01:00:00",
+        })
+        self.assertNotIn("🟥", stop_only)
+        self.assertNotIn("🟩", stop_only)
+        profit = format_saved_signal({
+            "symbol": "PF_TP", "side": "BUY", "price": 100.0,
+            "take_profit_touched_at_tehran": "2027-01-03 01:00:00",
+        })
+        self.assertIn("🟩", profit)
+        self.assertNotIn("🟥", profit)
+
+    def test_archived_signal_directional_returns_and_late_profit_touch(self):
+        from datetime import datetime, timezone
+        from scanner import update_archived_signal_tracking
+        state = {"saved_signals": [
+            {"symbol": "PF_BUY", "side": "BUY", "price": 100.0,
+             "tp_24h": 110.0, "created_at_utc": "2026-12-28T00:00:00+00:00",
+             "movement_6h_pct": 2.5, "movement_12h_pct": -1.0,
+             "movement_24h_pct": 3.0},
+            {"symbol": "PF_SELL", "side": "SELL", "price": 200.0,
+             "tp_24h": 180.0, "created_at_utc": "2026-12-28T00:00:00+00:00"},
+        ]}
+        changed = update_archived_signal_tracking(
+            state, {"PF_BUY": 111.0, "PF_SELL": 179.0},
+            now=datetime(2026, 12, 31, 0, 0, tzinfo=timezone.utc),
+        )
+        self.assertTrue(changed)
+        self.assertIsNotNone(state["saved_signals"][0].get("take_profit_touched_at_tehran"))
+        self.assertIsNotNone(state["saved_signals"][1].get("take_profit_touched_at_tehran"))
+        self.assertNotIn("stop_loss_touched_at_tehran", state["saved_signals"][0])
+
     async def test_archived_signal_keyboard_has_no_per_coin_buttons(self):
         from unittest.mock import AsyncMock, patch
         from scanner import send_saved_signals
