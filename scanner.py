@@ -2465,21 +2465,25 @@ def calculate_trade_plan(side, entry, hourly_last10, logreg_upper=None, logreg_l
             raise ValueError("invalid LogReg channel values")
         if np.any(upper <= 0) or np.any(lower <= 0) or np.any(upper <= lower):
             raise ValueError("invalid LogReg upper/lower channel")
+        best_distance = None
         best_change_pct = None
-        # Exactly 24 one-hour candle intervals; choose the steepest valid
-        # directional connector between opposite channel boundaries.
+        # Exactly 24 one-hour candle intervals. First select the pair with
+        # the greatest absolute price distance, then express that pair's slope
+        # as a percentage of its starting boundary price.
         for start_index in range(len(upper) - 24):
             first = float(lower[start_index] if side == "BUY" else upper[start_index])
             second = float(upper[start_index + 24] if side == "BUY" else lower[start_index + 24])
             if first <= 0 or second <= 0:
                 continue
+            distance = second - first if side == "BUY" else first - second
             change_pct = (
                 (second / first - 1.0) * 100.0
                 if side == "BUY"
-                else (first - second) / first * 100.0
+                else (second / first - 1.0) * 100.0
             )
-            if np.isfinite(change_pct) and change_pct > 0:
-                if best_change_pct is None or change_pct > best_change_pct:
+            if np.isfinite(distance) and distance > 0 and np.isfinite(change_pct):
+                if best_distance is None or distance > best_distance:
+                    best_distance = float(distance)
                     best_change_pct = float(change_pct)
         if best_change_pct is None:
             raise ValueError("no valid 24h directional channel slope")
@@ -4279,21 +4283,25 @@ def calculate_trade_plan(side, entry, hourly_last10, logreg_upper=None, logreg_l
             raise ValueError("invalid LogReg channel values")
         if np.any(upper <= 0) or np.any(lower <= 0) or np.any(upper <= lower):
             raise ValueError("invalid LogReg upper/lower channel")
+        best_distance = None
         best_change_pct = None
-        # Exactly 24 one-hour candle intervals; choose the steepest valid
-        # directional connector between opposite channel boundaries.
+        # Exactly 24 one-hour candle intervals. First select the pair with
+        # the greatest absolute price distance, then express that pair's slope
+        # as a percentage of its starting boundary price.
         for start_index in range(len(upper) - 24):
             first = float(lower[start_index] if side == "BUY" else upper[start_index])
             second = float(upper[start_index + 24] if side == "BUY" else lower[start_index + 24])
             if first <= 0 or second <= 0:
                 continue
+            distance = second - first if side == "BUY" else first - second
             change_pct = (
                 (second / first - 1.0) * 100.0
                 if side == "BUY"
-                else (first - second) / first * 100.0
+                else (second / first - 1.0) * 100.0
             )
-            if np.isfinite(change_pct) and change_pct > 0:
-                if best_change_pct is None or change_pct > best_change_pct:
+            if np.isfinite(distance) and distance > 0 and np.isfinite(change_pct):
+                if best_distance is None or distance > best_distance:
+                    best_distance = float(distance)
                     best_change_pct = float(change_pct)
         if best_change_pct is None:
             raise ValueError("no valid 24h directional channel slope")
@@ -15160,21 +15168,25 @@ def calculate_trade_plan(side, entry, hourly_last10, logreg_upper=None, logreg_l
             raise ValueError("invalid LogReg channel values")
         if np.any(upper <= 0) or np.any(lower <= 0) or np.any(upper <= lower):
             raise ValueError("invalid LogReg upper/lower channel")
+        best_distance = None
         best_change_pct = None
-        # Exactly 24 one-hour candle intervals; choose the steepest valid
-        # directional connector between opposite channel boundaries.
+        # Exactly 24 one-hour candle intervals. First select the pair with
+        # the greatest absolute price distance, then express that pair's slope
+        # as a percentage of its starting boundary price.
         for start_index in range(len(upper) - 24):
             first = float(lower[start_index] if side == "BUY" else upper[start_index])
             second = float(upper[start_index + 24] if side == "BUY" else lower[start_index + 24])
             if first <= 0 or second <= 0:
                 continue
+            distance = second - first if side == "BUY" else first - second
             change_pct = (
                 (second / first - 1.0) * 100.0
                 if side == "BUY"
-                else (first - second) / first * 100.0
+                else (second / first - 1.0) * 100.0
             )
-            if np.isfinite(change_pct) and change_pct > 0:
-                if best_change_pct is None or change_pct > best_change_pct:
+            if np.isfinite(distance) and distance > 0 and np.isfinite(change_pct):
+                if best_distance is None or distance > best_distance:
+                    best_distance = float(distance)
                     best_change_pct = float(change_pct)
         if best_change_pct is None:
             raise ValueError("no valid 24h directional channel slope")
