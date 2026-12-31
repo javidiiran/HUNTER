@@ -1986,6 +1986,14 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
+    stop_text = _display_number(entry.get("stop_loss"), 8) if entry.get("stop_loss") is not None else entry.get("stop_status", "حد ضرر نامعتبر است")
+    stop_distance_text = f'{floa        f'حد ضرر: {stop_text}\\n'
+        f'فاصله استاپ: {stop_distance_text}\\n'
+        f'اهرم محاسباتی: {leverage_text} (زیان مارجین در استاپ ≈ 30%)\\n'
+        f'حد سود تخمینی 24h: {tp_text}\\n'
+        f'نسبت سود به زیان: {rr_text}\\n'
+ else entry.get("tp_status", "حد سود نامعتبر است")
+    rr_text = f'1:{float(entry["risk_reward"]):.2f}' if entry.get("risk_reward") is not None else "قابل محاسبه نیست"
     return (
         f'{side_emoji} سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
@@ -2381,24 +2389,58 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
 
 
 def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
-    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
-    if not hourly_last10 or entry <= 0:
-        return None
-    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
-    risk = entry - stop if side == "BUY" else stop - entry
-    if risk <= 0:
-        return None
-    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
-    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
-        return None
-    risk_fraction = risk / entry
-    reward = tp - entry if side == "BUY" else entry - tp
-    return {
-        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
-        "stop_distance_pct": risk_fraction * 100.0,
-        "risk_reward": reward / risk,
+    """Calculate setup fields independently; invalid values never veto a triggered signal."""
+    result = {
+        "stop_loss": None, "stop_status": "حد ضرر نامعتبر است",
+        "tp_24h": None, "tp_status": "حد سود نامعتبر است",
+        "leverage": None, "leverage_status": "اهرم قابل محاسبه نیست",
+        "stop_distance_pct": None, "risk_reward": None,
         "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
     }
+    try:
+        entry_value = float(entry)
+    except (TypeError, ValueError):
+        entry_value = float("nan")
+
+    risk = None
+    if side in ("BUY", "SELL") and np.isfinite(entry_value) and entry_value > 0:
+        try:
+            if hourly_last10 is None or len(hourly_last10) != 10:
+                raise ValueError("ten closed 1h candles unavailable")
+            levels = [float(row["low"] if side == "BUY" else row["high"]) for row in hourly_last10]
+            if not all(np.isfinite(level) and level > 0 for level in levels):
+                raise ValueError("invalid 1h high/low")
+            stop = min(levels) if side == "BUY" else max(levels)
+            risk_value = entry_value - stop if side == "BUY" else stop - entry_value
+            if not np.isfinite(risk_value) or risk_value <= 0:
+                raise ValueError("stop is not beyond entry")
+            risk = risk_value
+            risk_fraction = risk / entry_value
+            result.update({
+                "stop_loss": stop, "stop_status": "معتبر",
+                "stop_distance_pct": risk_fraction * 100.0,
+                "leverage": 0.30 / risk_fraction,
+                "leverage_status": "محاسبه شد؛ زیان نظری مارجین در استاپ ≈ ۳۰٪",
+            })
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass
+
+    try:
+        mid, slope = float(lr_mid), float(lr_slope_log)
+        if not (np.isfinite(mid) and mid > 0 and np.isfinite(slope) and np.isfinite(entry_value) and entry_value > 0):
+            raise ValueError("invalid LogReg projection inputs")
+        projected = mid * float(np.exp(slope * 24))
+        if not np.isfinite(projected) or projected <= 0:
+            raise ValueError("invalid projected target")
+        if (side == "BUY" and projected <= entry_value) or (side == "SELL" and projected >= entry_value):
+            raise ValueError("target is not directional")
+        result.update({"tp_24h": projected, "tp_status": "معتبر"})
+        if risk is not None and risk > 0:
+            reward = projected - entry_value if side == "BUY" else entry_value - projected
+            result["risk_reward"] = reward / risk
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return result
 
 
 async def check_entry(session, sem, candidate, market_prices=None):
@@ -2477,9 +2519,12 @@ async def check_entry(session, sem, candidate, market_prices=None):
             last10 = frame1.iloc[-10:].to_dict("records")
             # Project the next 24h from the regression state at signal time, not the old discovery candle.
             plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
-            if not plan:
-                logging.info("%s: invalid stop or non-directional 24h LogReg target; no signal", symbol)
-                return None
+            if plan.get("stop_status") != "معتبر":
+                logging.info("%s: signal continues with invalid stop metadata", symbol)
+            if plan.get("tp_status") != "معتبر":
+                logging.info("%s: signal continues with invalid 24h LogReg target metadata", symbol)
+            if plan.get("leverage") is None:
+                logging.info("%s: signal continues without a calculable leverage", symbol)
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
