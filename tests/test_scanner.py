@@ -1036,7 +1036,8 @@ class OscillatorReportTests(unittest.TestCase):
         self.assertIn("۶ساعت: +3.00%", rendered)
         self.assertIn("۱۲ساعت: -1.25%", rendered)
         self.assertIn("۲۴ساعت: +0.50%", rendered)
-        self.assertTrue(rendered.endswith("🟥"))
+        self.assertNotIn("🟥", rendered)
+        self.assertNotIn("🟩", rendered)
         self.assertNotIn("SL:", rendered)
         self.assertNotIn("TP:", rendered)
         self.assertNotIn("Technical Rating", rendered)
@@ -1078,7 +1079,7 @@ class OscillatorReportTests(unittest.TestCase):
         self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 94.0}, twenty_four_hours))
         self.assertAlmostEqual(saved["movement_24h_pct"], -6.0)
         self.assertEqual(saved["take_profit_touched_at_tehran"], first_tp)
-        self.assertIn("stop_loss_touched_at_tehran", saved)
+        self.assertNotIn("stop_loss_touched_at_tehran", saved)
 
     def test_old_signal_uses_saved_checkpoint_prices_not_today_price(self):
         from scanner import update_archived_signal_tracking
