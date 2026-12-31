@@ -1024,35 +1024,66 @@ class OscillatorReportTests(unittest.TestCase):
         self.assertEqual(missing["macd_relation"], "نامشخص")
         self.assertNotIn("macd_zero_position", missing)
 
-    def test_saved_signal_report_matches_nexus_compact_layout(self):
-        from scanner import format_saved_signal, format_latest_saved_signal
-        saved = {
-            "symbol": "PF_RAYUSD", "side": "BUY", "price": 1.349,
-            "stop_loss": 1.329, "tp_24h": 1.410979581,
-            "price_1h": 1.3396, "price_12h": 1.2925,
-            "first_touch": "SL", "daily_top10": True,
-        }
-        report = format_saved_signal(saved)
-        self.assertIn("🟢🟢🟣 PF_RAYUSD", report)
-        self.assertIn("صدور: 1.349", report)
-        self.assertIn("SL: 1.329", report)
-        self.assertIn("TP: 1.410979581", report)
-        self.assertIn("۱ساعت: 1.3396", report)
-        self.assertIn("۶ساعت: —", report)
-        self.assertIn("۱۲ساعت: 1.2925", report)
-        self.assertIn("۲۴ساعت: —", report)
-        self.assertIn("اولین برخورد: 🟥 SL (حد ضرر زودتر لمس شد)", report)
-        latest = format_latest_saved_signal(saved)
-        self.assertIn("آخرین سیگنال ذخیره‌شده:", latest)
-        self.assertIn("نتیجه اولین برخورد: 🟥 SL", latest)
+    def test_saved_signal_report_uses_direction_before_symbol_and_only_requested_fields(self):
+        from scanner import format_saved_signal
+        rendered = format_saved_signal({
+            "symbol": "PF_TEST", "side": "BUY", "price": 100.0,
+            "movement_6h_pct": 3.0, "movement_12h_pct": -1.25,
+            "movement_24h_pct": 0.5, "stop_loss_touched_at_tehran": "2026-12-31 12:00:00",
+            "technical_ratings_all": {"1h": "BULLISH"},
+        })
+        self.assertTrue(rendered.startswith("🟢 PF_TEST"))
+        self.assertIn("ورود: 100", rendered)
+        self.assertIn("۶ساعت: +3.00%", rendered)
+        self.assertIn("۱۲ساعت: -1.25%", rendered)
+        self.assertIn("۲۴ساعت: +0.50%", rendered)
+        self.assertTrue(rendered.endswith("🟥"))
+        self.assertNotIn("SL:", rendered)
+        self.assertNotIn("TP:", rendered)
+        self.assertNotIn("Technical Rating", rendered)
 
-    def test_saved_signal_report_shows_open_when_no_first_touch(self):
-        from scanner import format_saved_signal, format_latest_saved_signal
-        saved = {"symbol": "PF_MOVRUSD", "side": "SELL", "stop_loss": 0.1117, "tp_24h": 0.07948862934}
-        report = format_saved_signal(saved)
-        self.assertIn("🔴🔴 PF_MOVRUSD", report)
-        self.assertIn("اولین برخورد: ⏳ هنوز هیچ‌کدام لمس نشده", report)
-        self.assertIn("نتیجه اولین برخورد: ⏳ باز", format_latest_saved_signal(saved))
+    def test_sell_directional_return_is_negative_when_price_rises(self):
+        from scanner import update_archived_signal_tracking
+        from datetime import datetime, timezone
+        state = {"saved_signals": [{
+            "symbol": "PF_TEST", "side": "SELL", "price": 100.0,
+            "created_at_utc": "2026-12-31T00:00:00+00:00",
+            "stop_loss": 110.0, "tp_24h": 80.0,
+        }]}
+        now = datetime(2026, 12, 31, 6, 0, tzinfo=timezone.utc)
+        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 103.0}, now))
+        self.assertAlmostEqual(state["saved_signals"][0]["movement_6h_pct"], -3.0)
+
+    def test_archived_tracking_keeps_percentages_running_after_first_touch_and_tracks_both_levels(self):
+        from scanner import update_archived_signal_tracking
+        from datetime import datetime, timezone
+        state = {"saved_signals": [{
+            "symbol": "PF_TEST", "side": "BUY", "price": 100.0,
+            "created_at_utc": "2026-12-30T00:00:00+00:00",
+            "stop_loss": 95.0, "tp_24h": 105.0,
+        }]}
+        now = datetime(2026, 12, 31, 1, 0, tzinfo=timezone.utc)
+        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 106.0}, now))
+        saved = state["saved_signals"][0]
+        self.assertIn("take_profit_touched_at_tehran", saved)
+        self.assertNotIn("stop_loss_touched_at_tehran", saved)
+        self.assertAlmostEqual(saved["movement_6h_pct"], 6.0)
+        self.assertAlmostEqual(saved["movement_12h_pct"], 6.0)
+        self.assertAlmostEqual(saved["movement_24h_pct"], 6.0)
+        # A later move can hit the other level too; the first TP marker remains intact.
+        first_tp = saved["take_profit_touched_at_tehran"]
+        later = datetime(2026, 12, 31, 2, 0, tzinfo=timezone.utc)
+        self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 94.0}, later))
+        self.assertEqual(saved["take_profit_touched_at_tehran"], first_tp)
+        self.assertIn("stop_loss_touched_at_tehran", saved)
+
+    def test_saved_signals_are_grouped_by_tehran_day_and_separated(self):
+        from scanner import _saved_signal_day, format_saved_signal
+        a = {"symbol": "PF_A", "side": "BUY", "price": 10, "created_at_tehran": "2026-12-31 00:01:00"}
+        b = {"symbol": "PF_B", "side": "SELL", "price": 20, "created_at_tehran": "2027-01-01 00:00:00"}
+        self.assertEqual(_saved_signal_day(a), "2026-12-31")
+        self.assertEqual(_saved_signal_day(b), "2027-01-01")
+        self.assertTrue(format_saved_signal(a).startswith("🟢 PF_A"))
 
 if __name__ == "__main__":
     unittest.main()
