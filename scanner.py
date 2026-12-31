@@ -15110,25 +15110,90 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             return None
 
 
-def calculate_trade_plan(side, entry, hourly_last10, lr_mid, lr_slope_log):
-    """Build a stop/target/leverage plan; 30% is margin loss at stop, before costs."""
-    if not hourly_last10 or entry <= 0:
-        return None
-    stop = min(float(x["low"]) for x in hourly_last10) if side == "BUY" else max(float(x["high"]) for x in hourly_last10)
-    risk = entry - stop if side == "BUY" else stop - entry
-    if risk <= 0:
-        return None
-    tp = float(lr_mid) * float(np.exp(float(lr_slope_log) * 24))
-    if (side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry):
-        return None
-    risk_fraction = risk / entry
-    reward = tp - entry if side == "BUY" else entry - tp
-    return {
-        "stop_loss": stop, "tp_24h": tp, "leverage": 0.30 / risk_fraction,
-        "stop_distance_pct": risk_fraction * 100.0,
-        "risk_reward": reward / risk,
+def calculate_trade_plan(side, entry, hourly_last10, logreg_upper=None, logreg_lower=None):
+    """Calculate SL, 24h directional channel-slope TP and 30%-margin-loss leverage independently."""
+    result = {
+        "stop_loss": None, "stop_status": "حد ضرر نامعتبر است",
+        "tp_24h": None, "tp_change_pct": None, "tp_status": "حد سود نامعتبر است",
+        "leverage": None, "leverage_status": "اهرم قابل محاسبه نیست",
+        "stop_distance_pct": None, "risk_reward": None,
         "stop_reference": "lowest_10x1h" if side == "BUY" else "highest_10x1h",
     }
+    try:
+        entry_value = float(entry)
+    except (TypeError, ValueError, OverflowError):
+        entry_value = float("nan")
+
+    risk = None
+    if side in ("BUY", "SELL") and np.isfinite(entry_value) and entry_value > 0:
+        try:
+            if hourly_last10 is None or len(hourly_last10) != 10:
+                raise ValueError("ten closed 1h candles unavailable")
+            levels = [
+                float(row["low"] if side == "BUY" else row["high"])
+                for row in hourly_last10
+            ]
+            if not all(np.isfinite(level) and level > 0 for level in levels):
+                raise ValueError("invalid 1h high/low")
+            stop = min(levels) if side == "BUY" else max(levels)
+            risk_value = entry_value - stop if side == "BUY" else stop - entry_value
+            if not np.isfinite(risk_value) or risk_value <= 0:
+                raise ValueError("stop is not beyond entry")
+            risk = risk_value
+            risk_fraction = risk / entry_value
+            result.update({
+                "stop_loss": stop, "stop_status": "معتبر",
+                "stop_distance_pct": risk_fraction * 100.0,
+                "leverage": 0.30 / risk_fraction,
+                "leverage_status": "محاسبه شد؛ زیان نظری مارجین در استاپ ≈ ۳۰٪",
+            })
+        except (KeyError, TypeError, ValueError, OverflowError):
+            pass
+
+    try:
+        if side not in ("BUY", "SELL") or not np.isfinite(entry_value) or entry_value <= 0:
+            raise ValueError("invalid signal direction or entry")
+        upper = np.asarray(logreg_upper, dtype=float)
+        lower = np.asarray(logreg_lower, dtype=float)
+        if upper.ndim != 1 or lower.ndim != 1 or len(upper) != len(lower) or len(upper) < 25:
+            raise ValueError("300-candle LogReg channel unavailable")
+        if not (np.isfinite(upper).all() and np.isfinite(lower).all()):
+            raise ValueError("invalid LogReg channel values")
+        if np.any(upper <= 0) or np.any(lower <= 0) or np.any(upper <= lower):
+            raise ValueError("invalid LogReg upper/lower channel")
+        best_change_pct = None
+        # Exactly 24 one-hour candle intervals; choose the steepest valid
+        # directional connector between opposite channel boundaries.
+        for start_index in range(len(upper) - 24):
+            first = float(lower[start_index] if side == "BUY" else upper[start_index])
+            second = float(upper[start_index + 24] if side == "BUY" else lower[start_index + 24])
+            if first <= 0 or second <= 0:
+                continue
+            change_pct = (
+                (second / first - 1.0) * 100.0
+                if side == "BUY"
+                else (first - second) / first * 100.0
+            )
+            if np.isfinite(change_pct) and change_pct > 0:
+                if best_change_pct is None or change_pct > best_change_pct:
+                    best_change_pct = float(change_pct)
+        if best_change_pct is None:
+            raise ValueError("no valid 24h directional channel slope")
+        signed_change_pct = best_change_pct if side == "BUY" else -best_change_pct
+        target = entry_value * (1.0 + signed_change_pct / 100.0)
+        if not np.isfinite(target) or target <= 0:
+            raise ValueError("invalid target price")
+        result.update({
+            "tp_24h": float(target),
+            "tp_change_pct": float(signed_change_pct),
+            "tp_status": "معتبر",
+        })
+        if risk is not None and risk > 0:
+            reward = target - entry_value if side == "BUY" else entry_value - target
+            result["risk_reward"] = reward / risk
+    except (TypeError, ValueError, OverflowError, FloatingPointError):
+        pass
+    return result
 
 
 async def check_entry(session, sem, candidate, market_prices=None):
@@ -15199,10 +15264,11 @@ async def check_entry(session, sem, candidate, market_prices=None):
             if not candidate_signal_window_active(candidate, now):
                 return None
             signal_lr_mid = float(latest_lr.lr_mid.iloc[-1])
-            signal_slope_log = float(np.log1p(float(latest_lr.lr_slope_pct.iloc[-1]) / 100.0))
             last10 = frame1.iloc[-10:].to_dict("records")
-            # Project the next 24h from the regression state at signal time, not the old discovery candle.
-            plan = calculate_trade_plan(side, entry, last10, signal_lr_mid, signal_slope_log)
+            logreg_upper, logreg_lower = logreg_channel_bounds(frame1)
+            # TP is based only on the steepest 24h connector between opposite
+            # LogReg channel boundaries; the middle line is not used.
+            plan = calculate_trade_plan(side, entry, last10, logreg_upper, logreg_lower)
             if plan.get("stop_status") != "معتبر":
                 logging.info("%s: signal continues with invalid stop metadata", symbol)
             if plan.get("tp_status") != "معتبر":
