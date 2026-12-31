@@ -15190,7 +15190,7 @@ def calculate_trade_plan(side, entry, hourly_last10, logreg_upper=None, logreg_l
                     best_change_pct = float(change_pct)
         if best_change_pct is None:
             raise ValueError("no valid 24h directional channel slope")
-        signed_change_pct = best_change_pct if side == "BUY" else -best_change_pct
+        signed_change_pct = best_change_pct  # already signed by the selected boundary-to-boundary slope
         target = entry_value * (1.0 + signed_change_pct / 100.0)
         if not np.isfinite(target) or target <= 0:
             raise ValueError("invalid target price")
