@@ -1998,7 +1998,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     return (
         f"{side_emoji} سیگنال خودکار\n"
         f"{rating_text} | {entry.get('symbol', '?')} | ستاپ {side_label}\n"
-        f"قیمت ورود: {price_text}\\n"
+        f"قیمت ورود: {price_text}\n"
         f"حد ضرر: {stop_text}\n"
         f"فاصله استاپ: {stop_distance_text}\n"
         f"اهرم محاسباتی: {leverage_text} (زیان مارجین در استاپ ≈ 30%)\n"
