@@ -14451,10 +14451,26 @@ def update_archived_signal_tracking(state, market_prices, now=None):
             continue
         for hours in (6, 12, 24):
             field = f"movement_{hours}h_pct"
-            if field not in signal and age_seconds >= hours * 3600:
-                signal[field] = ((live - entry) / entry) * 100.0 * direction
-                signal[f"movement_{hours}h_recorded_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
-                changed = True
+            if field in signal:
+                continue
+            # Preserve a historical checkpoint price when one exists; never substitute
+            # today's price for an old 6h/12h/24h checkpoint.
+            checkpoint_price = _saved_checkpoint_price(signal, hours)
+            try:
+                checkpoint_price = float(checkpoint_price) if checkpoint_price is not None else None
+            except (TypeError, ValueError):
+                checkpoint_price = None
+            if checkpoint_price is not None and np.isfinite(checkpoint_price) and checkpoint_price > 0:
+                measured_price = checkpoint_price
+            elif hours * 3600 <= age_seconds <= hours * 3600 + 15 * 60:
+                # The live scanner polls every few minutes; accept only a small
+                # post-deadline grace window if no persisted historical checkpoint exists.
+                measured_price = live
+            else:
+                continue
+            signal[field] = ((measured_price - entry) / entry) * 100.0 * direction
+            signal[f"movement_{hours}h_recorded_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+            changed = True
         try:
             stop = float(signal.get("stop_loss"))
         except (TypeError, ValueError):
