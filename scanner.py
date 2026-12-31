@@ -13199,6 +13199,15 @@ async def refresh_candidate_triggers(session, sem, candidates, state=None):
     # Keep the first confirmation timestamp for this immutable setup even
     # after expiry; otherwise a still-visible 15m pattern could reopen a fresh
     # two-hour window on every scan cycle without a new setup.
+    now_utc = pd.Timestamp.now(tz="UTC")
+    # Keep expired confirmations long enough to prevent a persistent pattern
+    # from reopening its window, but discard stale setup history after 48h.
+    retained = {}
+    for key, stamp in events.items():
+        parsed = pd.to_datetime(stamp, utc=True, errors="coerce")
+        if not pd.isna(parsed) and 0 <= (now_utc - parsed).total_seconds() < 48 * 3600:
+            retained[key] = stamp
+    events = retained
     state["trigger_15m_events"] = events
     async def one(candidate):
         symbol, side = candidate["symbol"], candidate["side"]
