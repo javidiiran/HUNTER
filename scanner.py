@@ -15254,10 +15254,18 @@ async def check_entry(session, sem, candidate, market_prices=None):
             # Entry and zone eligibility use the fresh live Kraken ticker snapshot,
             # never the last completed 10m candle close.
             live_entry = (market_prices or {}).get(symbol)
-            if live_entry is None or not np.isfinite(float(live_entry)) or float(live_entry) <= 0:
-                logging.info("%s %s entry rejected: live market price unavailable", symbol, side)
-                return None
-            entry = float(live_entry)
+            entry = None
+            try:
+                candidate_entry = float(live_entry)
+                if np.isfinite(candidate_entry) and candidate_entry > 0:
+                    entry = candidate_entry
+            except (TypeError, ValueError, OverflowError):
+                pass
+            if entry is None:
+                logging.warning(
+                    "%s %s signal continues with unavailable entry price; setup fields will report invalid values",
+                    symbol, side,
+                )
             # Box location is not a signal-time gate: stage one is unconditional
             # after Top-10 entry, and stage two already required a valid box return.
             if not candidate_signal_window_active(candidate, now):
