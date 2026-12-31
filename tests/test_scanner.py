@@ -2594,6 +2594,8 @@ class TopTenLifecycleWindowTests(unittest.TestCase):
         }
         self.assertEqual(build_signal_basket([candidate], []), [])
 
+
+class ExpiredFifteenMinuteEventTests(unittest.IsolatedAsyncioTestCase):
     async def test_expired_15m_event_is_not_rearmed_by_a_persistent_pattern(self):
         import asyncio
         from unittest.mock import AsyncMock, patch
@@ -2631,4 +2633,3 @@ class TopTenLifecycleWindowTests(unittest.TestCase):
         self.assertEqual([call.args[2] for call in fetch.await_args_list], ["15m"])
         five.assert_not_called()
         five_trigger.assert_not_called()
-
