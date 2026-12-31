@@ -1656,6 +1656,35 @@ def technical_rating_dot(value):
     return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}.get(value, "⚪")
 
 
+def _market_change_fields(frame):
+    """Calculate closed-candle 24h and 1h percentage changes for reports."""
+    try:
+        closes = pd.to_numeric(frame["close"], errors="coerce").dropna()
+        if len(closes) < 2:
+            return {"change_24h_pct": None, "change_1h_pct": None}
+        latest = float(closes.iloc[-1])
+        previous_1h = float(closes.iloc[-2])
+        previous_24h = float(closes.iloc[-25]) if len(closes) >= 25 else None
+        hourly = ((latest / previous_1h) - 1.0) * 100.0 if previous_1h > 0 else None
+        daily = ((latest / previous_24h) - 1.0) * 100.0 if previous_24h and previous_24h > 0 else None
+        return {
+            "change_24h_pct": daily if daily is not None and np.isfinite(daily) else None,
+            "change_1h_pct": hourly if hourly is not None and np.isfinite(hourly) else None,
+        }
+    except (KeyError, TypeError, ValueError, IndexError):
+        return {"change_24h_pct": None, "change_1h_pct": None}
+
+
+def _market_change_text(item):
+    def value(key):
+        try:
+            number = float(item.get(key))
+            return f"{number:+.2f}%" if np.isfinite(number) else "ناموجود"
+        except (TypeError, ValueError):
+            return "ناموجود"
+    return f"تغییر روزانه: {value('change_24h_pct')} | ساعتی: {value('change_1h_pct')}"
+
+
 def format_basket_report(snapshot, now=None):
     """Display Top-10 and every still-valid displaced member of its 3h reserve."""
     main = [
@@ -14019,7 +14048,7 @@ def format_basket_report(snapshot):
     for n, item in enumerate(main, 1):
         side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
         lines.append(
-            f"{n}. {side} {item.get('symbol')} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"{n}. {side} {item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
     for item in main:
@@ -14032,7 +14061,7 @@ def format_basket_report(snapshot):
     for n, item in enumerate(reserve, 1):
         side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
         lines.append(
-            f"{n}. {side} {item.get('symbol')} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"{n}. {side} {item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
     for item in reserve:
@@ -14067,7 +14096,7 @@ def format_candidate_report(snapshot, now=None):
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         )
         lines.append(
-            f"{n}. {side} {x.get('symbol', '?')} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
+            f"{n}. {side} {x.get('symbol', '?')} | {_market_change_text(x)} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
             f"خستگی 1h: {fatigue_text}\n"
             f"Technical Rating: {rating_text}\n"
             f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
@@ -14302,7 +14331,7 @@ def format_signal_message(entry, btc_context=None, now=None):
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
         f'{side_emoji} سیگنال خودکار\n'
-        f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
+        f'{rating_text} | {entry.get("symbol", "?")} | {_market_change_text(entry)} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
         f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
@@ -14450,24 +14479,17 @@ def format_latest_saved_signal(signal):
 
 async def send_saved_signals(session, state):
     saved = state.get("saved_signals", [])
-    snapshot = load_candidates()
-    current = snapshot.get("candidates", [])
-    current_symbols = [x.get("symbol") for x in current if x.get("symbol")]
     if not saved:
         delivered = await telegram(
             session, "🗂 هنوز سیگنالی ذخیره نشده است.",
-            report_menu_keyboard(current_symbols),
+            report_menu_keyboard(),
         )
         if not delivered:
             raise RuntimeError("Saved-signal empty report was not delivered")
         return
     for start in range(0, len(saved), 12):
         batch = saved[start:start+12]
-        batch_symbols = [
-            item.get("symbol") for item in batch
-            if isinstance(item, dict) and item.get("symbol")
-        ]
-        keyboard = report_menu_keyboard(list(dict.fromkeys(current_symbols + batch_symbols)))
+        keyboard = report_menu_keyboard()
         lines = [format_saved_signal(item) for item in batch]
         if start + len(batch) >= len(saved):
             lines.extend(["", format_latest_saved_signal(saved[-1])])
@@ -14489,7 +14511,7 @@ def format_candidate_detail(candidate, snapshot):
         for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
     )
     return (
-        f"📊 جزئیات {candidate.get('symbol', '?')} | {side}\n"
+        f"📊 جزئیات {candidate.get('symbol', '?')} | {_market_change_text(candidate)} | {side}\n"
         f"Technical Rating: {rating_text}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
         f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
@@ -14758,6 +14780,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             setup["distance_from_24h_extreme_pct"] = distance_from_extreme_pct
             # Keep the legacy field populated for older report consumers.
             setup["distance_from_day_low_pct"] = distance_from_extreme_pct
+            setup.update(_market_change_fields(closed))
             return {**setup, "symbol": symbol}
         except Exception as exc:
             logging.warning("1h %s: %s", symbol, exc)
@@ -14862,6 +14885,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 return None
             return {
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
+                "change_24h_pct": candidate.get("change_24h_pct"),
+                "change_1h_pct": candidate.get("change_1h_pct"),
                 "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
                 "price": entry, **signal_indicators,
                 "hourly_fatigue_score": fatigue.get("score"),
