@@ -14530,24 +14530,23 @@ def format_signal_message(entry, btc_context=None, now=None):
         tp_text = entry.get("tp_status", "حد سود نامعتبر است")
 
     return (
-        f"{side_emoji} سیگنال خودکار\\n"
-        f"{rating_text} | {entry.get('symbol', '?')} | {_market_change_text(entry)} | ستاپ {side_label}\\n"
-        f"📌 ستاپ معاملاتی {side_label}\\n"
-        f"قیمت ورود: {price_text}\\n"
-        f"حد ضرر: {stop_text}\\n"
-        f"حد سود: {tp_text}\\n"
-        f"موقعیت RSI 1h: RSI {_display_number(entry.get('rsi_value'), 2)} در برابر Signal {_display_number(entry.get('rsi_signal'), 2)}؛ {rsi_position_description(entry)}\\n"
-        f"تقاطع RSI 1h: قیمت کندل تقاطع {_display_number(entry.get('rsi_cross_price'), 8)} | محور همان کندل {_display_number(entry.get('rsi_cross_lr_mid'), 8)} | {entry.get('rsi_cross_axis_position', 'نامشخص')}\\n"
-        f"تقاطع MACD 1h: {elapsed_duration(entry.get('macd_cross'), now)} قبل؛ محل تقاطع {entry.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(entry.get('macd_cross_value'), 6)} / Signal {_display_number(entry.get('macd_cross_signal'), 6)})\\n"
-        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(entry.get('macd_hist_slope'), 6)}؛ {macd_position_description(entry)}\\n"
-        f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\\n"
-        f"زمان تهران: {tehran_now()}\\n"
-        f"مدت گذشته از تریگر 15m: {elapsed_duration(entry.get('trigger_15m'), now)}\\n"
-        f"مدت گذشته از تریگر 5m: {elapsed_duration(entry.get('trigger_5m'), now)}\\n"
-        f"مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get('rsi_cross'), now)}\\n"
-        f"{format_btc_signal_context(btc, now)}\\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}"
+        f"{side_emoji} سیگنال خودکار\n"
+        f"{rating_text} | {entry.get('symbol', '?')} | {_market_change_text(entry)} | ستاپ {side_label}\n"
+        f"📌 ستاپ معاملاتی {side_label}\n"
+        f"قیمت ورود: {price_text}\n"
+        f"حد ضرر: {stop_text}\n"
+        f"حد سود: {tp_text}\n"
+        f"موقعیت RSI 1h: RSI {_display_number(entry.get('rsi_value'), 2)} در برابر Signal {_display_number(entry.get('rsi_signal'), 2)}؛ {rsi_position_description(entry)}\n"
+        f"تقاطع RSI 1h: قیمت کندل تقاطع {_display_number(entry.get('rsi_cross_price'), 8)} | محور همان کندل {_display_number(entry.get('rsi_cross_lr_mid'), 8)} | {entry.get('rsi_cross_axis_position', 'نامشخص')}\n"
+        f"تقاطع MACD 1h: {elapsed_duration(entry.get('macd_cross'), now)} قبل؛ محل تقاطع {entry.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(entry.get('macd_cross_value'), 6)} / Signal {_display_number(entry.get('macd_cross_signal'), 6)})\n"
+        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(entry.get('macd_hist_slope'), 6)}؛ {macd_position_description(entry)}\n"
+        f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\n"
+        f"زمان تهران: {tehran_now()}\n"
+        f"مدت گذشته از تریگر 15m: {elapsed_duration(entry.get('trigger_15m'), now)}\n"
+        f"مدت گذشته از تریگر 5m: {elapsed_duration(entry.get('trigger_5m'), now)}\n"
+        f"مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get('rsi_cross'), now)}\n"
+        f"{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}"
     )
-
 def signal_already_sent(state, symbol, key, side=None, setup_time=None):
     """Deduplicate by the original RSI-cross setup, not the changing scan candle."""
     if state.get(symbol) == key or key in state.get("sent_signal_keys", []):
