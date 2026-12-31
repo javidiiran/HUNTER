@@ -1977,47 +1977,48 @@ async def send_btc_status(session, state=None):
 
 def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
-    side = entry.get('side')
-    side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
-    ratings = entry.get('technical_ratings_all') or {}
-    rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    btc_ratings = btc.get('btc_technical_ratings_all') or {}
-    btc_rating_text = ' '.join(technical_rating_dot(btc_ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
-    zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
-                 if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
-    stop_text = _display_number(entry.get("stop_loss"), 8) if entry.get("stop_loss") is not None else entry.get("stop_status", "حد ضرر نامعتبر است")
-    stop_distance_text = f'{floa        f'حد ضرر: {stop_text}\\n'
-        f'فاصله استاپ: {stop_distance_text}\\n'
-        f'اهرم محاسباتی: {leverage_text} (زیان مارجین در استاپ ≈ 30%)\\n'
-        f'حد سود تخمینی 24h: {tp_text}\\n'
-        f'نسبت سود به زیان: {rr_text}\\n'
- else entry.get("tp_status", "حد سود نامعتبر است")
-    rr_text = f'1:{float(entry["risk_reward"]):.2f}' if entry.get("risk_reward") is not None else "قابل محاسبه نیست"
-    return (
-        f'{side_emoji} سیگنال خودکار\n'
-        f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
-        f'قیمت ورود: {float(entry["price"]):.8g}\n'
-        f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
-        f'فاصله استاپ: {float(entry["stop_distance_pct"]):.3f}%\n'
-        f'اهرم محاسباتی: {float(entry["leverage"]):.2f}x (زیان مارجین در استاپ ≈ 30%)\n'
-        f'حد سود تخمینی 24h: {float(entry["tp_24h"]):.8g}\n'
-        f'نسبت سود به زیان: 1:{float(entry["risk_reward"]):.2f}\n'
-        f'شیب علامت‌دار محور میانی LogReg یک‌ساعته: {float(entry["logreg_slope_pct"]):+.5f}%\n'
-        f'باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\n'
-        f'محور میانی LogReg: {float(entry["lr_mid"]):.8g}\n'
-        f'موقعیت RSI 1h: RSI {float(entry["rsi_value"]):.2f} در برابر Signal {float(entry["rsi_signal"]):.2f}؛ {rsi_position_description(entry)}\n'
-        f'تقاطع RSI 1h: قیمت کندل تقاطع {float(entry["rsi_cross_price"]):.8g} | محور همان کندل {float(entry["rsi_cross_lr_mid"]):.8g} | {entry["rsi_cross_axis_position"]}\n'
-        f'تقاطع MACD 1h: {elapsed_duration(entry.get("macd_cross"), now)} قبل؛ محل تقاطع {entry.get("macd_cross_zero_position", "نامشخص")} (MACD { _display_number(entry.get("macd_cross_value"), 6)} / Signal {_display_number(entry.get("macd_cross_signal"), 6)})\n'
-        f'موقعیت MACD 1h: شیب هیستوگرام {float(entry.get("macd_hist_slope", float("nan"))):+.6g}؛ {macd_position_description(entry)}\n'
-        f'خستگی جهت‌دار 1h: {entry.get("hourly_fatigue_score", "ناموجود")}/100 | وضعیت: {entry.get("hourly_fatigue_status", "نامشخص")} | گروه شواهد: {entry.get("hourly_fatigue_evidence_groups", "ناموجود")}\n'
-        f'زمان تهران: {tehran_now()}\n'
-        'اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\n'
-        f'مدت گذشته از تریگر 15m: {elapsed_duration(entry.get("trigger_15m"), now)}\n'
-        f'مدت گذشته از تریگر 5m: {elapsed_duration(entry.get("trigger_5m"), now)}\n'
-        f'مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get("rsi_cross"), now)}\n'
-        f'{format_btc_signal_context(btc, now)}\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}'
+    side = entry.get("side")
+    side_label = "BUY" if side == "BUY" else "SELL"
+    side_emoji = "🟢" if side == "BUY" else "🔴"
+    ratings = entry.get("technical_ratings_all") or {}
+    rating_text = " ".join(technical_rating_dot(ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
+    btc_ratings = btc.get("btc_technical_ratings_all") or {}
+    btc_rating_text = " ".join(technical_rating_dot(btc_ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
+    zone_text = (
+        f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
+        if entry.get("zone_low") is not None and entry.get("zone_high") is not None
+        else "باکس حمایت/مقاومت در دسترس نیست"
     )
+    stop_text = _display_number(entry.get("stop_loss"), 8) if entry.get("stop_loss") is not None else entry.get("stop_status", "حد ضرر نامعتبر است")
+    stop_distance_text = f"{float(entry['stop_distance_pct']):.3f}%" if entry.get("stop_distance_pct") is not None else "نامعتبر"
+    leverage_text = f"{float(entry['leverage']):.2f}x" if entry.get("leverage") is not None else entry.get("leverage_status", "اهرم قابل محاسبه نیست")
+    tp_text = _display_number(entry.get("tp_24h"), 8) if entry.get("tp_24h") is not None else entry.get("tp_status", "حد سود نامعتبر است")
+    rr_text = f"1:{float(entry['risk_reward']):.2f}" if entry.get("risk_reward") is not None else "قابل محاسبه نیست"
+    return (
+        f"{side_emoji} سیگنال خودکار\\n"
+        f"{rating_text} | {entry.get('symbol', '?')} | ستاپ {side_label}\\n"
+        f"قیمت ورود: {_display_number(entry.get('price'), 8)}\\n"
+        f"حد ضرر: {stop_text}\\n"
+        f"فاصله استاپ: {stop_distance_text}\\n"
+        f"اهرم محاسباتی: {leverage_text} (زیان مارجین در استاپ ≈ 30%)\\n"
+        f"حد سود تخمینی 24h: {tp_text}\\n"
+        f"نسبت سود به زیان: {rr_text}\\n"
+        f"شیب علامت‌دار محور میانی LogReg یک‌ساعته: {_display_number(entry.get('logreg_slope_pct'), 5)}%\\n"
+        f"باکس حمایت/مقاومت ۱۰ کندل 1h: {zone_text}\\n"
+        f"محور میانی LogReg: {_display_number(entry.get('lr_mid'), 8)}\\n"
+        f"موقعیت RSI 1h: RSI {_display_number(entry.get('rsi_value'), 2)} در برابر Signal {_display_number(entry.get('rsi_signal'), 2)}؛ {rsi_position_description(entry)}\\n"
+        f"تقاطع RSI 1h: قیمت کندل تقاطع {_display_number(entry.get('rsi_cross_price'), 8)} | محور همان کندل {_display_number(entry.get('rsi_cross_lr_mid'), 8)} | {entry.get('rsi_cross_axis_position', 'نامشخص')}\\n"
+        f"تقاطع MACD 1h: {elapsed_duration(entry.get('macd_cross'), now)} قبل؛ محل تقاطع {entry.get('macd_cross_zero_position', 'نامشخص')} (MACD {_display_number(entry.get('macd_cross_value'), 6)} / Signal {_display_number(entry.get('macd_cross_signal'), 6)})\\n"
+        f"موقعیت MACD 1h: شیب هیستوگرام {_display_number(entry.get('macd_hist_slope'), 6)}؛ {macd_position_description(entry)}\\n"
+        f"خستگی جهت‌دار 1h: {entry.get('hourly_fatigue_score', 'ناموجود')}/100 | وضعیت: {entry.get('hourly_fatigue_status', 'نامشخص')} | گروه شواهد: {entry.get('hourly_fatigue_evidence_groups', 'ناموجود')}\\n"
+        f"زمان تهران: {tehran_now()}\\n"
+        "اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.\\n"
+        f"مدت گذشته از تریگر 15m: {elapsed_duration(entry.get('trigger_15m'), now)}\\n"
+        f"مدت گذشته از تریگر 5m: {elapsed_duration(entry.get('trigger_5m'), now)}\\n"
+        f"مدت گذشته از تقاطع RSI یک‌ساعته ارز: {elapsed_duration(entry.get('rsi_cross'), now)}\\n"
+        f"{format_btc_signal_context(btc, now)}\\nشش دایره Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): {btc_rating_text}"
+    )
+
 
 def signal_already_sent(state, symbol, key, side=None, setup_time=None):
     """Deduplicate by the original RSI-cross setup, not the changing scan candle."""
