@@ -634,39 +634,74 @@ class CrossTests(unittest.TestCase):
         self.assertNotIn("SL:", report)
         self.assertNotIn("TP:", report)
 
-    def test_buy_plan_uses_lowest_of_last_ten_and_30pct_margin_loss(self):
+    def test_logreg_channel_bounds_match_the_300_candle_chart_channel(self):
+        import math
+        import pandas as pd
+        from charts import log_channel
+        from scanner import logreg_channel_bounds
+        rows = [
+            {"close": 100.0 * math.exp(i * 0.001 + math.sin(i / 9.0) * 0.018)}
+            for i in range(300)
+        ]
+        upper, lower = logreg_channel_bounds(pd.DataFrame(rows))
+        expected_upper, _, expected_lower, _, _ = log_channel(rows)
+        self.assertEqual(len(upper), 300)
+        self.assertEqual(len(lower), 300)
+        self.assertAlmostEqual(float(upper[-1]), expected_upper[-1], places=9)
+        self.assertAlmostEqual(float(lower[-1]), expected_lower[-1], places=9)
+
+    def test_buy_plan_uses_steepest_24h_lower_to_upper_channel_line(self):
         from scanner import calculate_trade_plan
         candles = [{"low": 95.0, "high": 105.0} for _ in range(10)]
-        plan = calculate_trade_plan("BUY", 100.0, candles, 100.0, 0.01)
+        upper = [105.0] * 26
+        lower = [90.0] * 26
+        upper[24] = 108.0
+        lower[1] = 100.0
+        upper[25] = 110.0
+        plan = calculate_trade_plan("BUY", 100.0, candles, upper, lower)
         self.assertEqual(plan["stop_loss"], 95.0)
         self.assertAlmostEqual(plan["leverage"], 6.0)
-        self.assertAlmostEqual(plan["stop_distance_pct"], 5.0)
-        self.assertGreater(plan["tp_24h"], 100.0)
+        self.assertAlmostEqual(plan["tp_change_pct"], 20.0)
+        self.assertAlmostEqual(plan["tp_24h"], 120.0)
 
-    def test_sell_plan_uses_highest_of_last_ten(self):
+    def test_sell_plan_uses_steepest_24h_upper_to_lower_channel_line(self):
         from scanner import calculate_trade_plan
         candles = [{"low": 95.0, "high": 105.0} for _ in range(10)]
-        plan = calculate_trade_plan("SELL", 100.0, candles, 100.0, -0.01)
+        upper = [110.0] * 26
+        lower = [100.0] * 26
+        upper[1] = 100.0
+        lower[1] = 90.0
+        lower[24] = 88.0
+        lower[25] = 95.0
+        plan = calculate_trade_plan("SELL", 100.0, candles, upper, lower)
         self.assertEqual(plan["stop_loss"], 105.0)
         self.assertAlmostEqual(plan["leverage"], 6.0)
-        self.assertLess(plan["tp_24h"], 100.0)
+        self.assertAlmostEqual(plan["tp_change_pct"], -20.0)
+        self.assertAlmostEqual(plan["tp_24h"], 80.0)
 
-    def test_invalid_trade_plan_fields_do_not_veto_signal_metadata(self):
+    def test_invalid_setup_fields_are_reported_independently(self):
         from scanner import calculate_trade_plan
-        candles = [{"low": 101.0, "high": 102.0} for _ in range(10)]
-        buy_plan = calculate_trade_plan("BUY", 100.0, candles, 100.0, 0.01)
+        invalid_buy_stop = [{"low": 101.0, "high": 102.0} for _ in range(10)]
+        upper = [105.0] * 25
+        lower = [90.0] * 25
+        upper[24] = 108.0
+        buy_plan = calculate_trade_plan("BUY", 100.0, invalid_buy_stop, upper, lower)
         self.assertEqual(buy_plan["stop_status"], "حد ضرر نامعتبر است")
         self.assertIsNone(buy_plan["stop_loss"])
         self.assertEqual(buy_plan["tp_status"], "معتبر")
+        self.assertAlmostEqual(buy_plan["tp_change_pct"], 20.0)
         self.assertIsNone(buy_plan["leverage"])
 
-        candles = [{"low": 98.0, "high": 101.0} for _ in range(10)]
-        sell_plan = calculate_trade_plan("SELL", 100.0, candles, 100.0, 0.01)
+        valid_sell_stop = [{"low": 98.0, "high": 101.0} for _ in range(10)]
+        upper = [105.0] + [120.0] * 24
+        lower = [100.0] + [110.0] * 24
+        sell_plan = calculate_trade_plan("SELL", 100.0, valid_sell_stop, upper, lower)
         self.assertEqual(sell_plan["stop_status"], "معتبر")
         self.assertEqual(sell_plan["tp_status"], "حد سود نامعتبر است")
         self.assertIsNotNone(sell_plan["stop_loss"])
         self.assertIsNotNone(sell_plan["leverage"])
         self.assertIsNone(sell_plan["tp_24h"])
+        self.assertIsNone(sell_plan["tp_change_pct"])
 
     def test_nexus_style_chart_renders_with_smc_and_indicator_panels(self):
         import math
@@ -1831,7 +1866,7 @@ class AutomaticSignalReportTests(unittest.TestCase):
                 "1h": "BULLISH", "4h": "BEARISH", "1d": "BULLISH",
             },
             "price": 100.0, "stop_loss": 98.0, "stop_distance_pct": 2.0,
-            "leverage": 15.0, "tp_24h": 105.0, "risk_reward": 2.5,
+            "leverage": 15.0, "tp_24h": 105.0, "tp_change_pct": 5.0, "risk_reward": 2.5,
             "logreg_slope_pct": 0.2, "zone_low": 98.0, "zone_high": 99.0,
             "lr_mid": 101.0, "rsi_value": 60.0, "rsi_signal": 55.0,
             "rsi_cross_price": 97.0, "rsi_cross_lr_mid": 99.0,
@@ -1843,6 +1878,27 @@ class AutomaticSignalReportTests(unittest.TestCase):
             "trigger_5m": "2026-12-28T11:55:00+00:00",
             "rsi_cross": "2026-12-28T09:00:00+00:00",
         }
+
+    def test_trade_setup_is_compact_and_shows_directional_tp_percentage(self):
+        from scanner import format_signal_message
+        entry = self._entry("BUY")
+        entry["tp_change_pct"] = 5.0
+        message = format_signal_message(entry, now="2026-12-28T12:00:00Z")
+        self.assertIn(
+            "📌 ستاپ معاملاتی BUY\nقیمت ورود: 100\nحد ضرر: 98\nحد سود: 105 (+5.00%)",
+            message,
+        )
+        self.assertNotIn("فاصله استاپ:", message)
+        self.assertNotIn("اهرم محاسباتی:", message)
+        self.assertNotIn("شیب علامت‌دار محور میانی LogReg", message)
+
+    def test_sell_setup_shows_negative_tp_percentage(self):
+        from scanner import format_signal_message
+        entry = self._entry("SELL")
+        entry["tp_change_pct"] = -5.0
+        entry["tp_24h"] = 95.0
+        message = format_signal_message(entry, now="2026-12-28T12:00:00Z")
+        self.assertIn("حد سود: 95 (-5.00%)", message)
 
     def test_signal_starts_with_direction_label_then_six_asset_rating_dots(self):
         from scanner import format_signal_message
@@ -1886,7 +1942,6 @@ class AutomaticSignalReportTests(unittest.TestCase):
         self.assertIn("آخرین تقاطع RSI: 2 ساعت و 0 دقیقه قبل", message)
         self.assertIn("وضعیت فعلی دو خط RSI: RSI 44.25 در برابر Signal 51.75؛ RSI پایین‌تر از Signal", message)
         self.assertIn("Technical Rating بیت‌کوین (5m، 15m، 30m، 1h، 4h، 1d): 🔴 🔴 🟡 🟢 🔴 🟢", message)
-        self.assertIn("اهرم نظری است؛ کارمزد، فاندینگ، لغزش و سقف اهرم صرافی لحاظ نشده است.", message)
         self.assertIn("محل تقاطع: بالای محور میانی", message)
         self.assertIn("شیب محور میانی LogReg: -0.12000% (منفی و رو به پایین)", message)
         self.assertTrue(message.splitlines()[-1].startswith("شش دایره Technical Rating بیت‌کوین"))
