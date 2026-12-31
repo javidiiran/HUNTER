@@ -2594,3 +2594,41 @@ class TopTenLifecycleWindowTests(unittest.TestCase):
         }
         self.assertEqual(build_signal_basket([candidate], []), [])
 
+    async def test_expired_15m_event_is_not_rearmed_by_a_persistent_pattern(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+        from scanner import refresh_candidate_triggers
+
+        confirmed = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=2, minutes=1)
+        state = {"trigger_15m_events": {
+            "PF_TEST:BUY:setup-expired": confirmed.isoformat()
+        }}
+        candidate = {
+            "symbol": "PF_TEST", "side": "BUY", "setup_time": "setup-expired"
+        }
+        frame = pd.DataFrame(
+            {"close": [100.0, 100.0]},
+            index=pd.date_range(pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=1),
+                                periods=2, freq="15min"),
+        )
+        fetch = AsyncMock(return_value=frame)
+        diag15 = {"data_ok": True, "histogram_pass": True, "trigger": "still-visible"}
+        with patch("scanner.candles", fetch), patch(
+            "scanner.trigger_15m_filter_status", return_value=diag15
+        ), patch("scanner.trigger_15m", return_value="still-visible"), patch(
+            "scanner.trigger_5m_filter_status"
+        ) as five, patch("scanner.trigger_5m") as five_trigger:
+            await refresh_candidate_triggers(
+                object(), asyncio.Semaphore(1), [candidate], state=state
+            )
+
+        self.assertEqual(
+            state["trigger_15m_events"]["PF_TEST:BUY:setup-expired"],
+            confirmed.isoformat(),
+        )
+        self.assertFalse(candidate["trigger_15m_pass"])
+        self.assertFalse(candidate["trigger_5m_pass"])
+        self.assertEqual([call.args[2] for call in fetch.await_args_list], ["15m"])
+        five.assert_not_called()
+        five_trigger.assert_not_called()
+
