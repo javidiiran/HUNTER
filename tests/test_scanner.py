@@ -628,12 +628,11 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(saved["stop_loss"], 95.0)
         self.assertEqual(saved["tp_24h"], 112.0)
         report = format_saved_signal(saved, 1)
-        self.assertIn("🟢🟢 PF_TEST", report)
-        self.assertIn("صدور: 100", report)
-        self.assertIn("SL: 95", report)
-        self.assertIn("TP: 112", report)
-        self.assertIn("۱ساعت: —", report)
-        self.assertIn("اولین برخورد: ⏳ هنوز هیچ‌کدام لمس نشده", report)
+        self.assertTrue(report.startswith("🟢 PF_TEST"))
+        self.assertIn("ورود: 100", report)
+        self.assertIn("۶ساعت: —", report)
+        self.assertNotIn("SL:", report)
+        self.assertNotIn("TP:", report)
 
     def test_buy_plan_uses_lowest_of_last_ten_and_30pct_margin_loss(self):
         from scanner import calculate_trade_plan
