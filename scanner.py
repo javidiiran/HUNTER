@@ -14412,12 +14412,13 @@ def _saved_signal_day(signal):
 
 def _saved_movement_text(signal, hours):
     value = signal.get(f"movement_{hours}h_pct")
+    label = {6: "۶", 12: "۱۲", 24: "۲۴"}.get(hours, str(hours))
     if value is None:
-        return f"{hours}ساعت: —"
+        return f"{label}ساعت: —"
     try:
-        return f"{hours}ساعت: {float(value):+.2f}%"
+        return f"{label}ساعت: {float(value):+.2f}%"
     except (TypeError, ValueError):
-        return f"{hours}ساعت: —"
+        return f"{label}ساعت: —"
 
 
 def update_archived_signal_tracking(state, market_prices, now=None):
@@ -14570,9 +14571,13 @@ def format_saved_signal(x, n=None, btc_fallback=None):
         _saved_movement_text(x, 12),
         _saved_movement_text(x, 24),
     ]
-    if x.get("stop_loss_touched_at_tehran") or str(x.get("first_touch") or "").upper() in ("SL", "STOP", "STOP_LOSS", "STOPLOSS"):
+    legacy_touch = str(
+        x.get("first_touch") or x.get("first_touch_result")
+        or x.get("first_hit") or x.get("first_result") or ""
+    ).upper()
+    if x.get("stop_loss_touched_at_tehran") or "SL" in legacy_touch or "STOP" in legacy_touch:
         parts.append("🟥")
-    if x.get("take_profit_touched_at_tehran") or str(x.get("first_touch") or "").upper() in ("TP", "TAKE_PROFIT", "TAKEPROFIT"):
+    if x.get("take_profit_touched_at_tehran") or "TP" in legacy_touch or "TAKE_PROFIT" in legacy_touch:
         parts.append("🟩")
     return " | ".join(parts)
 
