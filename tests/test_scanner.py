@@ -651,12 +651,22 @@ class CrossTests(unittest.TestCase):
         self.assertAlmostEqual(plan["leverage"], 6.0)
         self.assertLess(plan["tp_24h"], 100.0)
 
-    def test_trade_plan_rejects_stop_on_wrong_side_or_bad_target(self):
+    def test_invalid_trade_plan_fields_do_not_veto_signal_metadata(self):
         from scanner import calculate_trade_plan
         candles = [{"low": 101.0, "high": 102.0} for _ in range(10)]
-        self.assertIsNone(calculate_trade_plan("BUY", 100.0, candles, 100.0, 0.01))
+        buy_plan = calculate_trade_plan("BUY", 100.0, candles, 100.0, 0.01)
+        self.assertEqual(buy_plan["stop_status"], "حد ضرر نامعتبر است")
+        self.assertIsNone(buy_plan["stop_loss"])
+        self.assertEqual(buy_plan["tp_status"], "معتبر")
+        self.assertIsNone(buy_plan["leverage"])
+
         candles = [{"low": 98.0, "high": 99.0} for _ in range(10)]
-        self.assertIsNone(calculate_trade_plan("SELL", 100.0, candles, 100.0, -0.01))
+        sell_plan = calculate_trade_plan("SELL", 100.0, candles, 100.0, -0.01)
+        self.assertEqual(sell_plan["stop_status"], "معتبر")
+        self.assertEqual(sell_plan["tp_status"], "حد سود نامعتبر است")
+        self.assertIsNotNone(sell_plan["stop_loss"])
+        self.assertIsNotNone(sell_plan["leverage"])
+        self.assertIsNone(sell_plan["tp_24h"])
 
     def test_nexus_style_chart_renders_with_smc_and_indicator_panels(self):
         import math
