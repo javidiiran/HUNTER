@@ -14612,14 +14612,16 @@ async def send_saved_signals(session, state):
     for item in sorted(saved, key=_saved_signal_sort_key):
         groups.setdefault(_saved_signal_day(item), []).append(item)
     lines = []
+    first_signal = True
     for day, items in groups.items():
         if lines:
             lines.append("")
         lines.append(f"📅 {day} | شروع روز: ۰۰:۰۰ تهران")
-        for index, item in enumerate(items):
-            lines.append(format_saved_signal(item))
-            if index != len(items) - 1:
+        for item in items:
+            if not first_signal:
                 lines.append("────────────────")
+            lines.append(format_saved_signal(item))
+            first_signal = False
     chunks = []
     current = []
     current_length = 0
