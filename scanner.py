@@ -13196,7 +13196,9 @@ async def refresh_candidate_triggers(session, sem, candidates, state=None):
     events = state.setdefault("trigger_15m_events", {})
     if not isinstance(events, dict):
         events = {}
-    events = {key: stamp for key, stamp in events.items() if trigger_15m_event_active(stamp, now_utc)}
+    # Keep the first confirmation timestamp for this immutable setup even
+    # after expiry; otherwise a still-visible 15m pattern could reopen a fresh
+    # two-hour window on every scan cycle without a new setup.
     state["trigger_15m_events"] = events
     async def one(candidate):
         symbol, side = candidate["symbol"], candidate["side"]
