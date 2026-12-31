@@ -679,6 +679,38 @@ class CrossTests(unittest.TestCase):
         self.assertAlmostEqual(plan["tp_change_pct"], -20.0)
         self.assertAlmostEqual(plan["tp_24h"], 80.0)
 
+    def test_maximum_price_distance_pair_is_selected_before_percent_is_calculated(self):
+        from scanner import calculate_trade_plan
+        candles = [{"low": 95.0, "high": 105.0} for _ in range(10)]
+
+        buy_upper = [120.0] * 26
+        buy_lower = [100.0] * 26
+        buy_upper[1], buy_lower[1] = 220.0, 200.0
+        buy_upper[24], buy_lower[24] = 130.0, 110.0
+        buy_upper[25], buy_lower[25] = 240.0, 210.0
+        buy = calculate_trade_plan("BUY", 100.0, candles, buy_upper, buy_lower)
+        # 40 points (200 -> 240) wins over 30 points (100 -> 130),
+        # so the selected percentage is 20%, not the larger 30% alternative.
+        self.assertAlmostEqual(buy["tp_change_pct"], 20.0)
+        self.assertAlmostEqual(buy["tp_24h"], 120.0)
+
+        sell_upper = [200.0] * 26
+        sell_lower = [180.0] * 26
+        sell_upper[0], sell_lower[0] = 100.0, 90.0
+        sell_lower[24] = 70.0
+        sell_upper[1], sell_lower[1] = 200.0, 180.0
+        sell_lower[25] = 160.0
+        sell = calculate_trade_plan("SELL", 100.0, candles, sell_upper, sell_lower)
+        # 40 points (200 -> 160) wins over 30 points (100 -> 70).
+        self.assertAlmostEqual(sell["tp_change_pct"], -20.0)
+        self.assertAlmostEqual(sell["tp_24h"], 80.0)
+
+        missing_entry = calculate_trade_plan("BUY", None, candles, buy_upper, buy_lower)
+        self.assertIsNotNone(missing_entry)
+        self.assertEqual(missing_entry["stop_status"], "حد ضرر نامعتبر است")
+        self.assertEqual(missing_entry["tp_status"], "حد سود نامعتبر است")
+        self.assertIsNone(missing_entry["leverage"])
+
     def test_invalid_setup_fields_are_reported_independently(self):
         from scanner import calculate_trade_plan
         invalid_buy_stop = [{"low": 101.0, "high": 102.0} for _ in range(10)]
