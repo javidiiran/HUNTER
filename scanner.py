@@ -14947,29 +14947,19 @@ def _saved_signal_marker(signal):
 
 
 def format_saved_signal(x, n=None, btc_fallback=None):
-    """Render archived signal with each checkpoint and each exit outcome on its own line."""
+    """Render archived signal with each checkpoint and the first exit outcome on its own line."""
     direction = "🟢" if x.get("side") == "BUY" else "🔴"
     symbol = x.get("symbol", "?")
     price = _display_number(x.get("price"), 10).rstrip("0").rstrip(".")
-    sl_time = x.get("stop_loss_touched_at_tehran")
-    tp_time = x.get("take_profit_touched_at_tehran")
-    legacy = _saved_first_touch(x)
-    sl_status = f"🟥 حد ضرر: لمس شد ({sl_time})" if sl_time else "🟥 حد ضرر: لمس نشده"
-    tp_status = f"🟩 حد سود: لمس شد ({tp_time})" if tp_time else "🟩 حد سود: لمس نشده"
-    if not sl_time and not tp_time and legacy != "⏳ هنوز هیچ‌کدام لمس نشده":
-        if "SL" in legacy:
-            sl_status = f"🟥 حد ضرر: لمس شد ({x.get('first_touch_at_tehran') or 'زمان نامشخص'})"
-        elif "TP" in legacy:
-            tp_status = f"🟩 حد سود: لمس شد ({x.get('first_touch_at_tehran') or 'زمان نامشخص'})"
     return "\n".join([
         f"{direction} {symbol}",
         f"ورود: {price}",
         _saved_movement_text(x, 6),
         _saved_movement_text(x, 12),
         _saved_movement_text(x, 24),
-        sl_status,
-        tp_status,
+        *_saved_touch_status_lines(x),
     ])
+
 async def send_saved_signals(session, state):
     saved = [item for item in state.get("saved_signals", []) if isinstance(item, dict)]
     if not saved:
