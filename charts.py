@@ -260,8 +260,8 @@ def draw_secondary_price_chart(im, symbol, h1, m30, m15, top, bottom):
 
 def render_chart(symbol,h1,m30,m15,btc_h1,zone=None,btc_m30=None,btc_m15=None):
     h1=valid(h1); m30=valid(m30); m15=valid(m15); btc_h1=valid(btc_h1)
-    btc_m30 = valid(btc_m30 if btc_m30 is not None else (m30 if symbol == "PF_XBTUSD" else []))
-    btc_m15 = valid(btc_m15 if btc_m15 is not None else (m15 if symbol == "PF_XBTUSD" else []))
+    btc_m30 = valid(btc_m30 if btc_m30 is not None else m30)
+    btc_m15 = valid(btc_m15 if btc_m15 is not None else m15)
     if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<120 or len(btc_m30)<202 or len(btc_m15)<202:
         raise ValueError("داده کافی برای ساخت تصویر هم‌فرمت NEXUS موجود نیست")
     visible=h1[-120:]; calc=h1[-300:]
