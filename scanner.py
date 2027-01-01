@@ -417,6 +417,33 @@ def rsi_cross_axis_snapshot(d, index):
     return result
 
 
+def last_closed_candle_confirms_side(d, side):
+    """Use the latest CLOSED 1h candle relative to its LogReg midline as the fallback axis."""
+    if d is None or d.empty or side not in ("BUY", "SELL"):
+        return False
+    try:
+        close = float(d["close"].iloc[-1])
+        mid = float(d["lr_mid"].iloc[-1])
+    except (KeyError, TypeError, ValueError, IndexError):
+        return False
+    if not (np.isfinite(close) and np.isfinite(mid)):
+        return False
+    return close < mid if side == "BUY" else close > mid
+
+
+def rsi_cross_confirms_side(d, side, rsi_at_cross):
+    """Accept a cross when either its interpolated RSI or the latest closed candle is aligned."""
+    try:
+        rsi_at_cross = float(rsi_at_cross)
+    except (TypeError, ValueError):
+        rsi_at_cross = float("nan")
+    rsi_ok = (
+        np.isfinite(rsi_at_cross)
+        and (rsi_at_cross < 50 if side == "BUY" else rsi_at_cross > 50)
+    ) if side in ("BUY", "SELL") else False
+    return bool(rsi_ok or last_closed_candle_confirms_side(d, side))
+
+
 def find_rsi_transition(d, side):
     """Find a directional RSI/Signal cross in the latest four closed candles at the correct side of RSI 50."""
     if d is None or len(d) < 4 or side not in ("BUY", "SELL"):
@@ -445,7 +472,7 @@ def find_rsi_transition(d, side):
             rsi_at_cross = float(cross["rsi_cross_rsi"])
         except (KeyError, TypeError, ValueError):
             continue
-        if np.isfinite(rsi_at_cross) and (rsi_at_cross < 50 if side == "BUY" else rsi_at_cross > 50):
+        if rsi_cross_confirms_side(d, side, rsi_at_cross):
             return i
     return None
 
@@ -1061,12 +1088,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
@@ -2991,12 +3030,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
@@ -4766,12 +4817,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
@@ -6512,12 +6575,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
@@ -8217,12 +8292,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
@@ -9963,12 +10050,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
@@ -11668,12 +11767,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
@@ -13584,12 +13695,24 @@ def rsi_cross_axis_matches_side(item):
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not (np.isfinite(rsi) and np.isfinite(slope)):
+    if not np.isfinite(slope):
         return False
+    rsi_ok = np.isfinite(rsi) and (
+        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+    )
+    candle_ok = False
+    try:
+        latest_close = float(item["price"])
+        latest_mid = float(item["lr_mid"])
+        if np.isfinite(latest_close) and np.isfinite(latest_mid):
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+    except (KeyError, TypeError, ValueError):
+        pass
+    direction_ok = rsi_ok or candle_ok
     if side == "BUY":
-        return rsi < 50 and slope > 0
+        return direction_ok and slope > 0
     if side == "SELL":
-        return rsi > 50 and slope < 0
+        return direction_ok and slope < 0
     return False
 
 
