@@ -3162,3 +3162,58 @@ class PriorityMoverLogRegBypassTests(unittest.TestCase):
         self.assertLess(candidate["logreg_slope_pct"], 0)
         self.assertTrue(candidate["priority_48h_move"])
         self.assertAlmostEqual(candidate["priority_48h_change_pct"], 12.5)
+
+class Priority48hCrossoverLocationExceptionTests(unittest.TestCase):
+    def test_priority_directional_crosses_skip_only_rsi_and_logreg_axis_location(self):
+        from scanner import find_rsi_transition, rsi_cross_axis_matches_side
+
+        index = pd.date_range("2027-01-01T00:00:00Z", periods=4, freq="1h")
+        buy = pd.DataFrame({
+            "rsi": [54.0, 54.0, 57.0, 58.0],
+            "rsi_sig": [56.0, 56.0, 55.0, 55.0],
+            "close": [101.0, 101.0, 101.0, 101.0],
+            "lr_mid": [100.0, 100.0, 100.0, 100.0],
+        }, index=index)
+        sell = pd.DataFrame({
+            "rsi": [46.0, 46.0, 43.0, 42.0],
+            "rsi_sig": [44.0, 44.0, 45.0, 45.0],
+            "close": [99.0, 99.0, 99.0, 99.0],
+            "lr_mid": [100.0, 100.0, 100.0, 100.0],
+        }, index=index)
+
+        # The ordinary rule still rejects these crosses because neither
+        # the crossover RSI nor the latest close/LogReg midline confirms.
+        self.assertIsNone(find_rsi_transition(buy, "BUY"))
+        self.assertIsNone(find_rsi_transition(sell, "SELL"))
+
+        # A qualifying directional 48h mover accepts the same true cross.
+        self.assertEqual(find_rsi_transition(buy, "BUY", allow_unconfirmed=True), 2)
+        self.assertEqual(find_rsi_transition(sell, "SELL", allow_unconfirmed=True), 2)
+
+        buy_candidate = {
+            "side": "BUY", "priority_48h_change_pct": 10.01,
+            "rsi_cross_rsi": 57.0, "logreg_slope_pct": 0.2,
+            "price": 101.0, "lr_mid": 100.0,
+        }
+        sell_candidate = {
+            "side": "SELL", "priority_48h_change_pct": -10.01,
+            "rsi_cross_rsi": 43.0, "logreg_slope_pct": -0.2,
+            "price": 99.0, "lr_mid": 100.0,
+        }
+        self.assertTrue(rsi_cross_axis_matches_side(buy_candidate))
+        self.assertTrue(rsi_cross_axis_matches_side(sell_candidate))
+
+    def test_priority_exception_is_strictly_greater_than_ten_percent(self):
+        from scanner import is_priority_48h_candidate
+        self.assertFalse(is_priority_48h_candidate({
+            "side": "BUY", "priority_48h_change_pct": 10.0,
+        }))
+        self.assertTrue(is_priority_48h_candidate({
+            "side": "BUY", "priority_48h_change_pct": 10.01,
+        }))
+        self.assertFalse(is_priority_48h_candidate({
+            "side": "SELL", "priority_48h_change_pct": -10.0,
+        }))
+        self.assertTrue(is_priority_48h_candidate({
+            "side": "SELL", "priority_48h_change_pct": -10.01,
+        }))
