@@ -3103,15 +3103,21 @@ class Directional48hPriorityTests(unittest.TestCase):
             ["PF_PRIORITY_14", "PF_PRIORITY_12", "PF_NORMAL"],
         )
 
-    def test_priority_direction_is_checked_before_logreg_direction(self):
+    def test_both_qualifying_directions_are_checked_before_logreg_direction(self):
         from unittest.mock import patch
         from scanner import detect_hourly
         frame = pd.DataFrame({"close": [100.0] * 400})
         calculated = pd.DataFrame({"close": [100.0] * 4})
         expected = {"side": "BUY", "priority_48h_move": True}
-        with patch("scanner._detect_priority_hourly_candidate", return_value=expected) as detect:
+        with patch(
+            "scanner._detect_priority_hourly_candidate",
+            side_effect=[None, expected],
+        ) as detect:
             result = detect_hourly(
-                frame, calculated, priority_side="BUY", priority_change_pct=12.0
+                frame, calculated,
+                priority_moves=[("SELL", -13.0), ("BUY", 12.0)],
             )
         self.assertIs(result, expected)
-        detect.assert_called_once_with(frame, calculated, "BUY", 12.0)
+        self.assertEqual(detect.call_count, 2)
+        self.assertEqual(detect.call_args_list[0].args, (frame, calculated, "SELL", -13.0))
+        self.assertEqual(detect.call_args_list[1].args, (frame, calculated, "BUY", 12.0))
