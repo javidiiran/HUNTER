@@ -3727,7 +3727,10 @@ def report_menu_keyboard(symbols=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"},
+        {"text": "🟡 آخرین وضعیت طلا XAUT", "callback_data": "report|xaut"},
+    ])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
@@ -5514,7 +5517,10 @@ def report_menu_keyboard(symbols=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"},
+        {"text": "🟡 آخرین وضعیت طلا XAUT", "callback_data": "report|xaut"},
+    ])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
@@ -7272,7 +7278,10 @@ def report_menu_keyboard(symbols=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"},
+        {"text": "🟡 آخرین وضعیت طلا XAUT", "callback_data": "report|xaut"},
+    ])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
@@ -8989,7 +8998,10 @@ def report_menu_keyboard(symbols=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"},
+        {"text": "🟡 آخرین وضعیت طلا XAUT", "callback_data": "report|xaut"},
+    ])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
@@ -10747,7 +10759,10 @@ def report_menu_keyboard(symbols=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"},
+        {"text": "🟡 آخرین وضعیت طلا XAUT", "callback_data": "report|xaut"},
+    ])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
@@ -12464,7 +12479,10 @@ def report_menu_keyboard(symbols=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"},
+        {"text": "🟡 آخرین وضعیت طلا XAUT", "callback_data": "report|xaut"},
+    ])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
@@ -14456,7 +14474,10 @@ def report_menu_keyboard(symbols=None, market_window=None):
             {"text": f"📈 ارز | {s.replace('PF_', '')}", "callback_data": f"asset|{s}"}
             for s in symbols[i:i+2]
         ])
-    rows.append([{"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"}])
+    rows.append([
+        {"text": "₿ آخرین وضعیت بیت‌کوین", "callback_data": "report|btc"},
+        {"text": "🟡 آخرین وضعیت طلا XAUT", "callback_data": "report|xaut"},
+    ])
     rows.append([
         {"text": "🏆 ده ارز برتر", "callback_data": "report|top10"},
         {"text": "🧪 گزارش فیلترهای اسکن", "callback_data": "report|filters"},
