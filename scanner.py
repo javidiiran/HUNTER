@@ -391,7 +391,7 @@ def hourly_filter_diagnostic(d, technical_rating=None):
     # Require both relative positions inside the latest four CLOSED candles,
     # with the latest candle aligned to the LogReg direction. The crossover
     # itself is qualified by interpolated RSI at the RSI/Signal intersection vs 50.
-    cross_index = find_rsi_transition(d, side)
+    cross_index = find_rsi_transition(d, side, allow_unconfirmed=True)
     if cross_index is not None:
         result["rsi_cross"] = "formed"
         result["rsi_cross_time"] = d.index[cross_index].isoformat()
@@ -469,8 +469,8 @@ def rsi_cross_confirms_side(d, side, rsi_at_cross):
     return bool(rsi_ok or last_closed_candle_confirms_side(d, side))
 
 
-def find_rsi_transition(d, side):
-    """Find a directional RSI/Signal cross in the latest four closed candles at the correct side of RSI 50."""
+def find_rsi_transition(d, side, allow_unconfirmed=False):
+    """Find a directional RSI/Signal cross; priority movers may waive only its RSI/LogReg location check."""
     if d is None or len(d) < 4 or side not in ("BUY", "SELL"):
         return None
     window = d.iloc[-4:]
@@ -492,6 +492,8 @@ def find_rsi_transition(d, side):
         transitioned = previous <= 0 < current if side == "BUY" else previous >= 0 > current
         if not transitioned:
             continue
+        if allow_unconfirmed:
+            return i
         cross = rsi_cross_axis_snapshot(d, i)
         try:
             rsi_at_cross = float(cross["rsi_cross_rsi"])
@@ -1144,32 +1146,31 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
+    """Validate crossover location; matching >10% movers waive RSI/LogReg-axis location only."""
     try:
         rsi = float(item["rsi_cross_rsi"])
         slope = float(item["logreg_slope_pct"])
         side = item.get("side")
     except (KeyError, TypeError, ValueError):
         return False
-    if not np.isfinite(slope):
+    if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
+    if is_priority_48h_candidate(item):
+        return slope > 0 if side == "BUY" else slope < 0
     rsi_ok = np.isfinite(rsi) and (
-        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
+        rsi < 50 if side == "BUY" else rsi > 50
     )
     candle_ok = False
     try:
         latest_close = float(item["price"])
         latest_mid = float(item["lr_mid"])
         if np.isfinite(latest_close) and np.isfinite(latest_mid):
-            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid
     except (KeyError, TypeError, ValueError):
         pass
-    direction_ok = rsi_ok or candle_ok
-    if side == "BUY":
-        return direction_ok and slope > 0
-    if side == "SELL":
-        return direction_ok and slope < 0
-    return False
+    return bool(rsi_ok or candle_ok) and (
+        slope > 0 if side == "BUY" else slope < 0
+    )
 
 
 def macd_cross_matches_side(item):
