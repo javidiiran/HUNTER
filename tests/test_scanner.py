@@ -1113,7 +1113,10 @@ class OscillatorReportTests(unittest.TestCase):
         self.assertIn("۶ساعت: +3.00%", rendered)
         self.assertIn("۱۲ساعت: -1.25%", rendered)
         self.assertIn("۲۴ساعت: +0.50%", rendered)
-        self.assertNotIn("🟥", rendered)
+        self.assertIn("حد ضرر: لمس شد", rendered)
+        self.assertIn("۶ساعت: +3.00%", rendered.splitlines()[2])
+        self.assertIn("۱۲ساعت: -1.25%", rendered.splitlines()[3])
+        self.assertIn("۲۴ساعت: +0.50%", rendered.splitlines()[4])
         self.assertNotIn("🟩", rendered)
         self.assertNotIn("SL:", rendered)
         self.assertNotIn("TP:", rendered)
@@ -1143,7 +1146,7 @@ class OscillatorReportTests(unittest.TestCase):
         six_hours = datetime(2026, 12, 30, 6, 5, tzinfo=timezone.utc)
         self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 106.0}, six_hours))
         self.assertIn("take_profit_touched_at_tehran", saved)
-        self.assertNotIn("stop_loss_touched_at_tehran", saved)
+        self.assertIn("stop_loss_touched_at_tehran", saved)
         self.assertAlmostEqual(saved["movement_6h_pct"], 6.0)
         first_tp = saved["take_profit_touched_at_tehran"]
 
