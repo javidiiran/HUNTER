@@ -14665,7 +14665,7 @@ def format_signal_message(entry, btc_context=None, now=None):
         )
     except (TypeError, ValueError, OverflowError):
         leverage_text = entry.get("leverage_status", "اهرم قابل محاسبه نیست")
-    if entry.get("tp_24h") is not None and entry.get("tp_change_pct") is not None):
+    if entry.get("tp_24h") is not None and entry.get("tp_change_pct") is not None:
         try:
             change_pct = float(entry["tp_change_pct"])
             tp_text = f"{setup_number(entry['tp_24h'])} ({change_pct:+.2f}%)" if np.isfinite(change_pct) else entry.get("tp_status", "حد سود نامعتبر است")
