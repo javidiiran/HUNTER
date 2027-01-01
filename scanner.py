@@ -655,17 +655,21 @@ def _detect_priority_hourly_candidate(frame, d, side, priority_change_pct):
     return candidate if candidate_report_eligible(candidate) else None
 
 
-def detect_hourly(frame, calculated=None, priority_side=None, priority_change_pct=None):
-    """Detect the normal LogReg-aligned setup, or a >10% mover in its own direction."""
+def detect_hourly(frame, calculated=None, priority_side=None, priority_change_pct=None, priority_moves=None):
+    """Detect the normal LogReg-aligned setup, or either qualifying >10% mover direction."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
     d = calculated if calculated is not None else indicators(frame)
     if d is None or len(d) < 4:
         return None
-    if priority_side in ("BUY", "SELL") and priority_change_pct is not None:
-        priority_candidate = _detect_priority_hourly_candidate(frame, d, priority_side, priority_change_pct)
+    options = priority_moves
+    if options is None and priority_side in ("BUY", "SELL") and priority_change_pct is not None:
+        options = [(priority_side, priority_change_pct)]
+    for side, change_pct in (options or []):
+        priority_candidate = _detect_priority_hourly_candidate(frame, d, side, change_pct)
         if priority_candidate is not None:
             return priority_candidate
+
     diag = hourly_filter_diagnostic(d)
     if diag["side"] is None or diag["rsi_position"] != "aligned" or diag["rsi_cross"] != "formed":
         return None
@@ -1804,6 +1808,13 @@ def _priority_48h_move_for_side(side, changes):
     if not np.isfinite(value):
         return None
     return value if (side == "BUY" and value > 10.0) or (side == "SELL" and value < -10.0) else None
+
+
+def _priority_48h_candidates(changes):
+    """Return every qualifying direction, strongest absolute move first."""
+    choices = [(side, _priority_48h_move_for_side(side, changes)) for side in ("BUY", "SELL")]
+    choices = [(side, value) for side, value in choices if value is not None]
+    return sorted(choices, key=lambda item: abs(item[1]), reverse=True)
 
 
 def _priority_48h_side(changes):
@@ -15484,11 +15495,8 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                     prior.update(refreshed_zone)
                     prior["box_created_at"] = refreshed_zone["zone_created_at"]
             market_changes = _market_change_fields(closed)
-            priority_side, priority_change_pct = _priority_48h_side(market_changes)
-            detected = detect_hourly(
-                closed, d, priority_side=priority_side,
-                priority_change_pct=priority_change_pct,
-            )
+            priority_moves = _priority_48h_candidates(market_changes)
+            detected = detect_hourly(closed, d, priority_moves=priority_moves)
             prior_side = detected.get("side") if detected else (
                 prior.get("side") if isinstance(prior, dict) else None
             )
