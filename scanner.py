@@ -1156,7 +1156,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
@@ -3278,7 +3278,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
@@ -5062,7 +5062,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
@@ -6817,7 +6817,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
@@ -8531,7 +8531,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
@@ -10286,7 +10286,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
@@ -12000,7 +12000,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
@@ -13925,7 +13925,7 @@ def rsi_cross_axis_matches_side(item):
     if not np.isfinite(slope) or side not in ("BUY", "SELL"):
         return False
     if is_priority_48h_candidate(item):
-        return slope > 0 if side == "BUY" else slope < 0
+        return True
     rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50)
     candle_ok = False
     try:
