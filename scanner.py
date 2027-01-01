@@ -14929,6 +14929,18 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc_ratings = btc.get("btc_technical_ratings_all") or {}
     btc_rating_text = " ".join(technical_rating_dot(btc_ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
 
+    # Display-only marker for signals aligned with BTC's latest CLOSED 1h LogReg midline slope.
+    try:
+        btc_slope = float(btc.get("btc_lr_slope_pct"))
+    except (TypeError, ValueError, OverflowError):
+        btc_slope = float("nan")
+    aligned_marker = (
+        "🟢🟢 " if side == "BUY" and np.isfinite(btc_slope) and btc_slope > 0
+        else "🔴🔴 " if side == "SELL" and np.isfinite(btc_slope) and btc_slope < 0
+        else ""
+    )
+    asset_symbol = f"{aligned_marker}{entry.get('symbol', '?')}"
+
     def setup_number(value):
         rendered = _display_number(value, 8)
         return rendered.rstrip("0").rstrip(".") if "." in rendered else rendered
@@ -14961,7 +14973,7 @@ def format_signal_message(entry, btc_context=None, now=None):
 
     return (
         f"{side_emoji} سیگنال خودکار\n"
-        f"{rating_text} | {entry.get('symbol', '?')} | {_market_change_text(entry)} | ستاپ {side_label}\n"
+        f"{rating_text} | {asset_symbol} | {_market_change_text(entry)} | ستاپ {side_label}\n"
         f"📌 ستاپ معاملاتی {side_label}\n"
         f"قیمت ورود: {price_text}\n"
         f"حد ضرر: {stop_text}\n"
