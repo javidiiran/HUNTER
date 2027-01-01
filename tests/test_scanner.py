@@ -3040,3 +3040,78 @@ class SignalArchiveDisplayTests(unittest.TestCase):
         rendered = format_saved_signal(saved, btc_fallback={"btc_lr_slope_pct": 0.3})
         self.assertNotIn("🟢🟢 PF_TEST", rendered)
         self.assertNotIn("🔴🔴 PF_TEST", rendered)
+
+
+class Directional48hPriorityTests(unittest.TestCase):
+    def test_rolling_24h_extremes_are_measured_across_the_previous_48_hours(self):
+        from scanner import _market_change_fields, _priority_48h_move_for_side, _priority_48h_side
+        frame = pd.DataFrame({"close": [100.0] * 24 + [112.0] * 24 + [100.0] * 24})
+        changes = _market_change_fields(frame)
+        self.assertAlmostEqual(changes["max_24h_change_48h_pct"], 12.0)
+        self.assertAlmostEqual(changes["min_24h_change_48h_pct"], (100.0 / 112.0 - 1.0) * 100.0)
+        self.assertAlmostEqual(_priority_48h_move_for_side("BUY", changes), 12.0)
+        self.assertAlmostEqual(
+            _priority_48h_move_for_side("SELL", changes),
+            (100.0 / 112.0 - 1.0) * 100.0,
+        )
+        self.assertEqual(_priority_48h_side(changes)[0], "BUY")
+
+    def test_exactly_ten_percent_does_not_receive_special_priority(self):
+        from scanner import _priority_48h_move_for_side
+        changes = {
+            "max_24h_change_48h_pct": 10.0,
+            "min_24h_change_48h_pct": -10.0,
+        }
+        self.assertIsNone(_priority_48h_move_for_side("BUY", changes))
+        self.assertIsNone(_priority_48h_move_for_side("SELL", changes))
+
+    def test_only_matching_directional_move_waives_logreg_slope_alignment(self):
+        from scanner import rsi_cross_axis_matches_side
+        buy = {
+            "side": "BUY", "rsi_cross_rsi": 49.0, "logreg_slope_pct": -0.5,
+            "price": 101.0, "lr_mid": 100.0,
+        }
+        self.assertFalse(rsi_cross_axis_matches_side(buy))
+        self.assertTrue(rsi_cross_axis_matches_side({
+            **buy, "priority_48h_change_pct": 12.0, "priority_48h_move": True,
+        }))
+        sell = {
+            "side": "SELL", "rsi_cross_rsi": 51.0, "logreg_slope_pct": 0.5,
+            "price": 99.0, "lr_mid": 100.0,
+            "priority_48h_change_pct": -13.0, "priority_48h_move": True,
+        }
+        self.assertTrue(rsi_cross_axis_matches_side(sell))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            **buy, "priority_48h_change_pct": -12.0, "priority_48h_move": True,
+        }))
+
+    def test_priority_candidates_rank_before_previous_score_and_by_move_size(self):
+        from unittest.mock import patch
+        from scanner import rank_candidates
+        candidates = [
+            {"symbol": "PF_NORMAL", "side": "BUY", "distance_from_24h_extreme_pct": 1.0,
+             "rank_score": 5.0},
+            {"symbol": "PF_PRIORITY_12", "side": "BUY", "distance_from_24h_extreme_pct": 4.0,
+             "rank_score": 1.0, "priority_48h_move": True, "priority_48h_change_pct": 12.0},
+            {"symbol": "PF_PRIORITY_14", "side": "SELL", "distance_from_24h_extreme_pct": 8.0,
+             "rank_score": 0.0, "priority_48h_move": True, "priority_48h_change_pct": -14.0},
+        ]
+        with patch("scanner.candidate_report_eligible", return_value=True):
+            ranked = rank_candidates(candidates, limit=10)
+        self.assertEqual(
+            [item["symbol"] for item in ranked],
+            ["PF_PRIORITY_14", "PF_PRIORITY_12", "PF_NORMAL"],
+        )
+
+    def test_priority_direction_is_checked_before_logreg_direction(self):
+        from unittest.mock import patch
+        from scanner import detect_hourly
+        frame = pd.DataFrame({"close": [100.0] * 400})
+        calculated = pd.DataFrame({"close": [100.0] * 4})
+        expected = {"side": "BUY", "priority_48h_move": True}
+        with patch("scanner._detect_priority_hourly_candidate", return_value=expected) as detect:
+            result = detect_hourly(
+                frame, calculated, priority_side="BUY", priority_change_pct=12.0
+            )
+        self.assertIs(result, expected)
+        detect.assert_called_once_with(frame, calculated, "BUY", 12.0)
