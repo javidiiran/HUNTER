@@ -2200,7 +2200,7 @@ def format_saved_signal(x, n=None, btc_fallback=None):
         f"TP: {_display_number(x.get('tp_24h'), 10).rstrip('0').rstrip('.')} | "
         + " | ".join(checkpoints)
     )
-    return summary + "\\n" + "\\n".join(_saved_touch_status_lines(x))
+    return summary + "\n" + "\n".join(_saved_touch_status_lines(x))
 
 
 def format_latest_saved_signal(signal):
