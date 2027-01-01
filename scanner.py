@@ -14651,7 +14651,21 @@ def format_signal_message(entry, btc_context=None, now=None):
 
     price_text = setup_number(entry.get("price")) if entry.get("price") is not None else "قیمت ورود ناموجود است"
     stop_text = setup_number(entry.get("stop_loss")) if entry.get("stop_loss") is not None else entry.get("stop_status", "حد ضرر نامعتبر است")
-    if entry.get("tp_24h") is not None and entry.get("tp_change_pct") is not None:
+    try:
+        stop_distance = float(entry.get("stop_distance_pct"))
+        stop_distance_text = f"{stop_distance:.2f}%" if np.isfinite(stop_distance) and stop_distance > 0 else "نامعتبر"
+    except (TypeError, ValueError, OverflowError):
+        stop_distance_text = "نامعتبر"
+    try:
+        leverage = float(entry.get("leverage"))
+        leverage_text = (
+            f"{leverage:.2f}× (زیان مارجین در استاپ ≈ {float(entry.get('margin_loss_pct', 30.0)):.0f}٪)"
+            if np.isfinite(leverage) and leverage > 0 else
+            entry.get("leverage_status", "اهرم قابل محاسبه نیست")
+        )
+    except (TypeError, ValueError, OverflowError):
+        leverage_text = entry.get("leverage_status", "اهرم قابل محاسبه نیست")
+    if entry.get("tp_24h") is not None and entry.get("tp_change_pct") is not None):
         try:
             change_pct = float(entry["tp_change_pct"])
             tp_text = f"{setup_number(entry['tp_24h'])} ({change_pct:+.2f}%)" if np.isfinite(change_pct) else entry.get("tp_status", "حد سود نامعتبر است")
@@ -14666,6 +14680,8 @@ def format_signal_message(entry, btc_context=None, now=None):
         f"📌 ستاپ معاملاتی {side_label}\n"
         f"قیمت ورود: {price_text}\n"
         f"حد ضرر: {stop_text}\n"
+        f"فاصله استاپ: {stop_distance_text}\n"
+        f"اهرم محاسباتی: {leverage_text}\n"
         f"حد سود: {tp_text}\n"
         f"موقعیت RSI 1h: RSI {_display_number(entry.get('rsi_value'), 2)} در برابر Signal {_display_number(entry.get('rsi_signal'), 2)}؛ {rsi_position_description(entry)}\n"
         f"تقاطع RSI 1h: قیمت کندل تقاطع {_display_number(entry.get('rsi_cross_price'), 8)} | محور همان کندل {_display_number(entry.get('rsi_cross_lr_mid'), 8)} | {entry.get('rsi_cross_axis_position', 'نامشخص')}\n"
