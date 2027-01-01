@@ -14552,9 +14552,9 @@ def btc_alignment_marker(side, btc_context=None, signal=None):
     if not np.isfinite(slope) or slope == 0:
         return ""
     if side == "BUY":
-        return "🟢🟢 " if slope > 0 else "🟢 "
+        return "🟢🟢 " if slope > 0 else ""
     if side == "SELL":
-        return "🔴🔴 " if slope < 0 else "🔴 "
+        return "🔴🔴 " if slope < 0 else ""
     return ""
 
 
