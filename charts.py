@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 from PIL import Image, ImageDraw, ImageFont
 from smc_breakout import candles_from_rows, build_all_smc_boxes, ob_price_bounds, first_post_creation_breakout
 
-W,H=1200,1500
+W,H=1200,1640
 BG=(13,19,30); PANEL=(20,29,43); GRID=(48,61,78); TEXT=(225,233,243); MUTED=(145,160,179)
 GREEN=(42,205,132); RED=(239,91,103); BLUE=(83,163,245); YELLOW=(242,190,83); PURPLE=(180,160,220)
 
@@ -158,9 +158,111 @@ def zone_horizontal_bounds(visible, x0, x1, zone):
         return None
 
 
-def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
+def draw_secondary_price_chart(im, symbol, h1, m30, m15, top, bottom):
+    """Draw a full 1h OHLC + 300-candle LogReg chart, matching the primary chart style."""
+    visible = valid(h1)[-120:]
+    calc = valid(h1)[-300:]
+    m30 = valid(m30)
+    m15 = valid(m15)
+    if len(visible) < 120 or len(calc) < 300 or len(m30) < 202 or len(m15) < 202:
+        raise ValueError("داده کافی برای نمودار کامل یک‌ساعته بیت‌کوین موجود نیست")
+
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((28, top, W-24, bottom), radius=18, fill=PANEL)
+    d.text((42, top+14), f"{symbol}  |  1H PRICE + LOG REGRESSION", font=font(27), fill=TEXT)
+    d.text((44, top+48), "300-CANDLE LOG REGRESSION / 120 CLOSED 1H CANDLES / 30M-15M SMC", font=font(14), fill=MUTED)
+
+    x0, x1 = 62, W-38
+    y0, y1 = top+88, bottom-42
+    upper, middle, lower, oscillator, signal = log_channel(calc, length=300, width=1.5)
+    upper, middle, lower, oscillator, signal = (
+        values[-len(visible):] for values in (upper, middle, lower, oscillator, signal)
+    )
+    highs = [float(row["high"]) for row in visible]
+    lows = [float(row["low"]) for row in visible]
+    pmin = min(lows + lower)
+    pmax = max(highs + upper)
+    pad = max((pmax-pmin)*.08, 1e-12)
+    pmin -= pad
+    pmax += pad
+
+    def py(value):
+        return int(y1 - (value-pmin)/(pmax-pmin)*(y1-y0))
+
+    step = (x1-x0)/len(visible)
+    bw = max(2, int(step*.58))
+    for j in range(5):
+        yy = y0 + j*(y1-y0)//4
+        d.line((x0, yy, x1, yy), fill=GRID, width=1)
+
+    upper_points = []
+    middle_points = []
+    lower_points = []
+    for i, (u, m, lo) in enumerate(zip(upper, middle, lower)):
+        xx = int(x0+(i+.5)*step)
+        upper_points.append((xx, py(u)))
+        middle_points.append((xx, py(m)))
+        lower_points.append((xx, py(lo)))
+    layer = Image.new("RGBA", im.size, (0,0,0,0))
+    ld = ImageDraw.Draw(layer)
+    ld.polygon(upper_points + list(reversed(lower_points)), fill=(126,87,194,25))
+    im = Image.alpha_composite(im.convert("RGBA"), layer).convert("RGB")
+    d = ImageDraw.Draw(im)
+    d.line(upper_points, fill=PURPLE, width=3)
+    d.line(middle_points, fill=(145,145,165), width=2)
+    d.line(lower_points, fill=PURPLE, width=3)
+    d.text((x0+8,y0+7), "LOG REGRESSION CHANNEL (300-CANDLE CALC)", font=font(14), fill=(210,190,235))
+
+    for i, candle in enumerate(visible):
+        xx = int(x0+(i+.5)*step)
+        op, cl = float(candle["open"]), float(candle["close"])
+        hi, lo = float(candle["high"]), float(candle["low"])
+        color = GREEN if cl >= op else RED
+        d.line((xx,py(hi),xx,py(lo)), fill=color, width=2)
+        a,b = sorted((py(op),py(cl)))
+        d.rectangle((xx-bw//2,a,xx+bw//2,max(a+2,b)), fill=color)
+
+    if len(oscillator) > 1 and len(signal) == len(oscillator):
+        d.line([(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(oscillator)], fill=(178,90,255), width=5)
+        d.line([(int(x0+(i+.5)*step),py(v)) for i,v in enumerate(signal)], fill=(255,205,65), width=4)
+        d.text((x0+8,y0+27), "RSI(14)  /  RSI SIGNAL", font=font(13), fill=(225,215,240))
+
+    htimes = [int(float(row["time"])) for row in visible]
+    def cx(stamp):
+        if stamp > 10_000_000_000:
+            stamp //= 1000
+        idx = min(range(len(htimes)), key=lambda i: abs(
+            (htimes[i]//1000 if htimes[i] > 10_000_000_000 else htimes[i])-stamp
+        ))
+        return int(x0+(idx+.5)*step)
+
+    for events, hours, label in (
+        (recent_boxes(m30[-240:],1800),5.0,"30M"),
+        (recent_boxes(m15[-480:],900),1.75,"15M"),
+    ):
+        for event in events:
+            color = GREEN if str(event["direction"]).lower() in ("1","buy","bullish") else RED
+            left = cx(event["created"])
+            right = min(x1,max(left+4,int(left+hours*step)))
+            first, second = py(event["high"]), py(event["low"])
+            box_top, box_bottom = min(first,second), max(first,second)
+            overlay = Image.new("RGBA", im.size, (0,0,0,0))
+            od = ImageDraw.Draw(overlay)
+            od.rectangle((left,box_top,right,box_bottom), fill=(*color,34), outline=(*color,245), width=3)
+            im = Image.alpha_composite(im.convert("RGBA"),overlay).convert("RGB")
+            d = ImageDraw.Draw(im)
+            d.text((left+4,max(y0,box_top+2)),f"{label} SMC",font=font(12),fill=color)
+
+    d = ImageDraw.Draw(im)
+    d.text((x0,bottom-31),f"Last 1H close: {float(visible[-1]['close']):.8g} | 120 candles",font=font(15),fill=MUTED)
+    return im
+
+
+def render_chart(symbol,h1,m30,m15,btc_h1,zone=None,btc_m30=None,btc_m15=None):
     h1=valid(h1); m30=valid(m30); m15=valid(m15); btc_h1=valid(btc_h1)
-    if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<40:
+    btc_m30 = valid(btc_m30 if btc_m30 is not None else (m30 if symbol == "PF_XBTUSD" else []))
+    btc_m15 = valid(btc_m15 if btc_m15 is not None else (m15 if symbol == "PF_XBTUSD" else []))
+    if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<120 or len(btc_m30)<202 or len(btc_m15)<202:
         raise ValueError("داده کافی برای ساخت تصویر هم‌فرمت NEXUS موجود نیست")
     visible=h1[-120:]; calc=h1[-300:]
     im=Image.new("RGB",(W,H),BG); d=ImageDraw.Draw(im)
@@ -244,14 +346,9 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.rounded_rectangle((28,top-12,W-24,bottom+12),radius=16,fill=PANEL)
         d.text((48,top-4),title,font=font(22),fill=TEXT)
         return 62,W-42,top+36,bottom-12
-    # 1H Impulse MACD panel, matching the NEXUS chart stack.
-    px0,px1,ct,cb=panel(650,795,"1H  •  IMPULSE MACD (line / signal)")
-    iline,isignal=impulse_pair(calc)
-    if iline and isignal:
-        vals=iline[-50:]+isignal[-50:];lo=min(vals);hi=max(vals);pad=max((hi-lo)*.12,1e-9);lo-=pad;hi+=pad
-        def iy(v):return int(cb-(v-lo)/(hi-lo)*(cb-ct))
-        d.line([(int(px0+i*(px1-px0)/max(len(iline[-50:])-1,1)),iy(v)) for i,v in enumerate(iline[-50:])],fill=BLUE,width=4)
-        d.line([(int(px0+i*(px1-px0)/max(len(isignal[-50:])-1,1)),iy(v)) for i,v in enumerate(isignal[-50:])],fill=YELLOW,width=3)
+    # Full BTC 1h price chart, matching the standalone BTC image.
+    im = draw_secondary_price_chart(im, "PF_XBTUSD", btc_h1, btc_m30, btc_m15, 650, 1160)
+    d = ImageDraw.Draw(im)
 
     def wt_panel(top,bottom,rows,title):
         px0,px1,ct,cb=panel(top,bottom,title)
@@ -262,31 +359,6 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None):
         d.line([(int(px0+i*(px1-px0)/max(len(a)-1,1)),wy(v)) for i,v in enumerate(a)],fill=BLUE,width=5)
         d.line([(int(px0+i*(px1-px0)/max(len(b)-1,1)),wy(v)) for i,v in enumerate(b)],fill=YELLOW,width=4)
         d.text((48,top-4),title+"  •  LAST 40 × 1H",font=font(22),fill=TEXT)
-    wt_panel(810,995,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
-    wt_panel(1010,1195,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
-
-    # 15m MACD histogram only: four colors encode sign and momentum change.
-    px0,px1,ct,cb=panel(1210,1470,"15M  •  MACD HISTOGRAM (12, 26, 9)")
-    hist=macd_histogram(m15)
-    hist=hist[-60:]
-    if hist:
-        max_abs=max((abs(value) for value in hist),default=0.0)
-        max_abs=max(max_abs,1e-12)
-        zero=(ct+cb)//2
-        d.line((px0,zero,px1,zero),fill=GRID,width=2)
-        step=(px1-px0)/len(hist)
-        bar_width=max(2,int(step*.62))
-        for i,value in enumerate(hist):
-            previous=hist[i-1] if i else value
-            if value>=0:
-                color=GREEN if value>=previous else (126,211,157)
-            else:
-                color=RED if value<=previous else (245,145,151)
-            x=int(px0+(i+.5)*step)
-            y=int(zero-(value/max_abs)*(cb-ct)*.43)
-            d.rectangle((x-bar_width//2,min(zero,y),x+bar_width//2,max(zero,y)),fill=color)
-        d.text((px0,cb-2),"Positive rising",font=font(12),fill=GREEN)
-        d.text((px0+190,cb-2),"Positive fading",font=font(12),fill=(126,211,157))
-        d.text((px0+390,cb-2),"Negative falling",font=font(12),fill=RED)
-        d.text((px0+590,cb-2),"Negative recovering",font=font(12),fill=(245,145,151))
+    wt_panel(1180,1380,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
+    wt_panel(1400,1600,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
     out=BytesIO();im.save(out,format="PNG",optimize=True);return out.getvalue()
