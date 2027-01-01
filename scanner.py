@@ -15456,9 +15456,10 @@ def chart_keyboard(symbols):
 
 
 async def send_chart(session, symbol, state=None):
-    h1, m30, m15, btc = await asyncio.gather(
+    h1, m30, m15, btc, btc_m30, btc_m15 = await asyncio.gather(
         candles(session, symbol, "1h", 480), candles(session, symbol, "30m", 480),
-        candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480))
+        candles(session, symbol, "15m", 480), candles(session, "PF_XBTUSD", "1h", 480),
+        candles(session, "PF_XBTUSD", "30m", 480), candles(session, "PF_XBTUSD", "15m", 480))
     now = pd.Timestamp.now(tz="UTC")
     def rows(frame, seconds):
         frame = closed_candles(frame, seconds, now)
@@ -15475,7 +15476,10 @@ async def send_chart(session, symbol, state=None):
             "created_at": active.get("box_created_at") or active.get("zone_created_at"),
             "valid_until": active.get("zone_valid_until", "34h from box creation"),
         }
-    png = render_chart(symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600), zone=zone)
+    png = render_chart(
+        symbol, rows(h1,3600), rows(m30,1800), rows(m15,900), rows(btc,3600),
+        zone=zone, btc_m30=rows(btc_m30,1800), btc_m15=rows(btc_m15,900)
+    )
     token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     form = aiohttp.FormData()
     form.add_field("chat_id", chat); form.add_field("caption", f"نمودار درخواستی | {symbol}")
