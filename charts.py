@@ -265,7 +265,7 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None,btc_m30=None,btc_m15=None):
     if len(h1)<120 or len(m30)<202 or len(m15)<202 or len(btc_h1)<120 or len(btc_m30)<202 or len(btc_m15)<202:
         raise ValueError("داده کافی برای ساخت تصویر هم‌فرمت NEXUS موجود نیست")
     visible=h1[-120:]; calc=h1[-300:]
-    im=Image.new("RGB",(W,H),BG); d=ImageDraw.Draw(im)
+    im=Image.new("RGB",(W,1500 if symbol == "PF_XBTUSD" else H),BG); d=ImageDraw.Draw(im)
     d.text((42,24),f"NEXUS FUTURES  |  {symbol}",font=font(34),fill=TEXT)
     d.text((44,72),"1H PRICE / LOG REGRESSION + RSI OVERLAY / 30M-15M SMC / DUAL WAVETREND",font=font(16),fill=MUTED)
     x0,x1,y0,y1=62,W-38,125,600
@@ -346,10 +346,6 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None,btc_m30=None,btc_m15=None):
         d.rounded_rectangle((28,top-12,W-24,bottom+12),radius=16,fill=PANEL)
         d.text((48,top-4),title,font=font(22),fill=TEXT)
         return 62,W-42,top+36,bottom-12
-    # Full BTC 1h price chart, matching the standalone BTC image.
-    im = draw_secondary_price_chart(im, "PF_XBTUSD", btc_h1, btc_m30, btc_m15, 650, 1160)
-    d = ImageDraw.Draw(im)
-
     def wt_panel(top,bottom,rows,title):
         px0,px1,ct,cb=panel(top,bottom,title)
         px0,px1=42,W-42
@@ -359,6 +355,44 @@ def render_chart(symbol,h1,m30,m15,btc_h1,zone=None,btc_m30=None,btc_m15=None):
         d.line([(int(px0+i*(px1-px0)/max(len(a)-1,1)),wy(v)) for i,v in enumerate(a)],fill=BLUE,width=5)
         d.line([(int(px0+i*(px1-px0)/max(len(b)-1,1)),wy(v)) for i,v in enumerate(b)],fill=YELLOW,width=4)
         d.text((48,top-4),title+"  •  LAST 40 × 1H",font=font(22),fill=TEXT)
-    wt_panel(1180,1380,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
-    wt_panel(1400,1600,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+
+    if symbol == "PF_XBTUSD":
+        # Preserve the standalone BTC image exactly: its original MACD and WaveTrend layout stays intact.
+        px0,px1,ct,cb=panel(650,795,"1H  •  IMPULSE MACD (line / signal)")
+        iline,isignal=impulse_pair(calc)
+        if iline and isignal:
+            vals=iline[-50:]+isignal[-50:];lo=min(vals);hi=max(vals);pad=max((hi-lo)*.12,1e-9);lo-=pad;hi+=pad
+            def iy(v):return int(cb-(v-lo)/(hi-lo)*(cb-ct))
+            d.line([(int(px0+i*(px1-px0)/max(len(iline[-50:])-1,1)),iy(v)) for i,v in enumerate(iline[-50:])],fill=BLUE,width=4)
+            d.line([(int(px0+i*(px1-px0)/max(len(isignal[-50:])-1,1)),iy(v)) for i,v in enumerate(isignal[-50:])],fill=YELLOW,width=3)
+        wt_panel(810,995,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
+        wt_panel(1010,1195,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+        px0,px1,ct,cb=panel(1210,1470,"15M  •  MACD HISTOGRAM (12, 26, 9)")
+        hist=macd_histogram(m15)[-60:]
+        if hist:
+            max_abs=max(max((abs(value) for value in hist),default=0.0),1e-12)
+            zero=(ct+cb)//2
+            d.line((px0,zero,px1,zero),fill=GRID,width=2)
+            step=(px1-px0)/len(hist)
+            bar_width=max(2,int(step*.62))
+            for i,value in enumerate(hist):
+                previous=hist[i-1] if i else value
+                if value>=0:
+                    color=GREEN if value>=previous else (126,211,157)
+                else:
+                    color=RED if value<=previous else (245,145,151)
+                x=int(px0+(i+.5)*step)
+                y=int(zero-(value/max_abs)*(cb-ct)*.43)
+                d.rectangle((x-bar_width//2,min(zero,y),x+bar_width//2,max(zero,y)),fill=color)
+            d.text((px0,cb-2),"Positive rising",font=font(12),fill=GREEN)
+            d.text((px0+190,cb-2),"Positive fading",font=font(12),fill=(126,211,157))
+            d.text((px0+390,cb-2),"Negative falling",font=font(12),fill=RED)
+            d.text((px0+590,cb-2),"Negative recovering",font=font(12),fill=(245,145,151))
+    else:
+        # Altcoin images replace both MACD panels with a full BTC 1h price chart.
+        im = draw_secondary_price_chart(im, "PF_XBTUSD", btc_h1, btc_m30, btc_m15, 650, 1160)
+        d = ImageDraw.Draw(im)
+        wt_panel(1180,1380,h1[-40:],f"{symbol} • WAVETREND WT1/WT2")
+        wt_panel(1400,1600,btc_h1[-40:],"PF_XBTUSD • WAVETREND WT1/WT2")
+
     out=BytesIO();im.save(out,format="PNG",optimize=True);return out.getvalue()
