@@ -102,7 +102,7 @@ class CrossTests(unittest.TestCase):
         self.assertEqual(len(ranked), 10)
         self.assertEqual(ranked[0]["symbol"], "PF_14")
         self.assertEqual(ranked[-1]["symbol"], "PF_5")
-        self.assertAlmostEqual(ranked[0]["average_score"], 100.0)
+        self.assertAlmostEqual(ranked[0]["average_score"], 75.0)
 
     def test_buy_proximity_uses_distance_from_24h_low(self):
         rows = [
@@ -148,7 +148,26 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_D", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 4.0, "distance_from_24h_extreme_pct": 3.0},
         ]
         ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6, "macd_hist_slope": 0.1 if x["side"] == "BUY" else -0.1} for x in rows])
-        self.assertTrue(all(abs(x["average_score"] - 50.0) < 1e-9 for x in ranked))
+        self.assertTrue(all(abs(x["average_score"] - (x["proximity_score"] * 0.5 + 25.0 + 10.0)) < 1e-9 for x in ranked))
+
+    def test_rank_uses_50_30_20_proximity_er_adx_weights(self):
+        rows = [
+            {"symbol": "PF_A", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0,
+             "rank_score": 1.0, "distance_from_24h_extreme_pct": 0.2, "er_1h": 0.2, "adx_1h": 10.0},
+            {"symbol": "PF_B", "side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0,
+             "rank_score": 1.0, "distance_from_24h_extreme_pct": 1.0, "er_1h": 0.8, "adx_1h": 40.0},
+        ]
+        ranked = rank_candidates([
+            {**x, "macd_value": 0.6, "macd_signal": 0.4, "macd_hist_slope": 0.1}
+            for x in rows
+        ])
+        scores = {x["symbol"]: x for x in ranked}
+        self.assertAlmostEqual(scores["PF_A"]["average_score"], 50.0)
+        self.assertAlmostEqual(scores["PF_B"]["average_score"], 50.0)
+        self.assertEqual(scores["PF_A"]["er_score"], 0.0)
+        self.assertEqual(scores["PF_B"]["er_score"], 100.0)
+        self.assertEqual(scores["PF_A"]["adx_score"], 0.0)
+        self.assertEqual(scores["PF_B"]["adx_score"], 100.0)
 
     def test_entry_is_blocked_without_touching_the_fixed_box_even_in_first_hours(self):
         from scanner import update_active_setups, entry_zone_allowed
