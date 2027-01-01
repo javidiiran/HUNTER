@@ -2102,12 +2102,12 @@ async def send_xaut_status(session, state=None):
             return "ناموجود"
 
     message = (
-        "🟡 آخرین وضعیت طلا XAUT | PF_XAUTUSD\\n"
-        f"قیمت آخرین کندل بسته‌شده 1h: {_display_number(last_price, 8)}\\n"
+        "🟡 آخرین وضعیت طلا XAUT | PF_XAUTUSD\n"
+        f"قیمت آخرین کندل بسته‌شده 1h: {_display_number(last_price, 8)}\n"
         f"تغییر 1h: {change_text(changes.get('change_1h_pct'))} | "
-        f"تغییر 24h: {change_text(changes.get('change_24h_pct'))}\\n"
+        f"تغییر 24h: {change_text(changes.get('change_24h_pct'))}\n"
         + format_xaut_signal_context(context)
-        + "\\nTechnical Rating طلا XAUT (5m، 15m، 30m، 1h، 4h، 1d): "
+        + "\nTechnical Rating طلا XAUT (5m، 15m، 30m، 1h، 4h، 1d): "
         + " ".join(
             technical_rating_dot((context.get("xaut_technical_ratings_all") or {}).get(tf))
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
