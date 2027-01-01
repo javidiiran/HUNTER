@@ -14823,6 +14823,90 @@ async def send_btc_status(session, state=None):
     return context
 
 
+
+def build_xaut_signal_context(d, technical_rating=None):
+    """Reuse the established RSI/LogReg/MACD context calculations for XAUT."""
+    btc_context = build_btc_signal_context(d, technical_rating)
+    return {
+        key.replace("btc_", "xaut_"): value
+        for key, value in btc_context.items()
+        if key != "market_window"
+    }
+
+
+def format_xaut_signal_context(xaut):
+    """Format the same 1h context fields as BTC, with XAUT labels."""
+    btc_compatible = {
+        key.replace("xaut_", "btc_"): value
+        for key, value in (xaut or {}).items()
+    }
+    return (
+        format_btc_signal_context(btc_compatible)
+        .replace("وضعیت بیت‌کوین", "وضعیت طلا XAUT")
+        .replace("MACD بیت‌کوین", "MACD طلا XAUT")
+    )
+
+
+async def send_xaut_status(session, state=None):
+    """Send a fresh XAUT 1h context report followed by the standard XAUT chart."""
+    symbol = "PF_XAUTUSD"
+    xaut_frame = await candles(session, symbol, "1h", LOOKBACK + 35)
+    xaut_closed = closed_candles(xaut_frame, 3600)
+    xaut_data = (
+        indicators(xaut_closed)
+        if xaut_closed is not None and len(xaut_closed) >= LOOKBACK else None
+    )
+    try:
+        xaut_ratings = await fetch_local_technical_ratings(
+            session, [symbol], candles, closed_candles, asyncio.Semaphore(6)
+        )
+    except Exception as exc:
+        logging.warning("XAUT Technical Rating unavailable for manual status: %s", exc)
+        xaut_ratings = {}
+
+    context = build_xaut_signal_context(
+        xaut_data, xaut_ratings.get(symbol, {})
+    )
+    changes = _market_change_fields(xaut_closed) if xaut_closed is not None else {
+        "change_24h_pct": None, "change_1h_pct": None
+    }
+    last_price = (
+        float(xaut_closed["close"].iloc[-1])
+        if xaut_closed is not None and len(xaut_closed) else None
+    )
+
+    def change_text(value):
+        try:
+            number = float(value)
+            return f"{number:+.2f}%" if np.isfinite(number) else "ناموجود"
+        except (TypeError, ValueError):
+            return "ناموجود"
+
+    message = (
+        "🟡 آخرین وضعیت طلا XAUT | PF_XAUTUSD\\n"
+        f"قیمت آخرین کندل بسته‌شده 1h: {_display_number(last_price, 8)}\\n"
+        f"تغییر 1h: {change_text(changes.get('change_1h_pct'))} | "
+        f"تغییر 24h: {change_text(changes.get('change_24h_pct'))}\\n"
+        + format_xaut_signal_context(context)
+        + "\\nTechnical Rating طلا XAUT (5m، 15m، 30m، 1h، 4h، 1d): "
+        + " ".join(
+            technical_rating_dot((context.get("xaut_technical_ratings_all") or {}).get(tf))
+            for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
+        )
+    )
+    delivered = await telegram(
+        session, message,
+        report_menu_keyboard([
+            item.get("symbol") for item in load_candidates().get("candidates", [])
+            if item.get("symbol")
+        ]),
+    )
+    if not delivered:
+        raise RuntimeError("ارسال گزارش وضعیت طلا XAUT در تلگرام ناموفق بود.")
+    await send_chart(session, symbol, state)
+    return context
+
+
 def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get("side")
