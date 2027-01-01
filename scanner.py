@@ -391,7 +391,7 @@ def hourly_filter_diagnostic(d, technical_rating=None):
     # Require both relative positions inside the latest four CLOSED candles,
     # with the latest candle aligned to the LogReg direction. The crossover
     # itself is qualified by interpolated RSI at the RSI/Signal intersection vs 50.
-    cross_index = find_rsi_transition(d, side, allow_unconfirmed=True)
+    cross_index = find_rsi_transition(d, side)
     if cross_index is not None:
         result["rsi_cross"] = "formed"
         result["rsi_cross_time"] = d.index[cross_index].isoformat()
@@ -636,7 +636,7 @@ def _detect_priority_hourly_candidate(frame, d, side, priority_change_pct):
         return None
     if not histogram_tip_slope_matches_side(d["macd_hist"].iloc[-2:].to_numpy(dtype=float), side):
         return None
-    cross_index = find_rsi_transition(d, side)
+    cross_index = find_rsi_transition(d, side, allow_unconfirmed=True)
     if cross_index is None:
         return None
     zone = build_price_zone(frame, side, lr_mid)
