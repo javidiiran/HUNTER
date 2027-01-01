@@ -1935,7 +1935,7 @@ class AutomaticSignalReportTests(unittest.TestCase):
             "leverage_status": "اهرم قابل محاسبه نیست",
         })
         message = format_signal_message(entry, now="2026-12-28T12:00:00Z")
-        self.assertTrue(message.startswith("🟢 سیگنال خودکار\\n"))
+        self.assertTrue(message.startswith("🟢 سیگنال خودکار\n"))
         self.assertIn("حد ضرر: حد ضرر نامعتبر است", message)
         self.assertIn("فاصله استاپ: نامعتبر", message)
         self.assertIn("اهرم محاسباتی: اهرم قابل محاسبه نیست", message)
