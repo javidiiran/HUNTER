@@ -14544,6 +14544,26 @@ def technical_rating_dot(value):
     return {"BULLISH": "🟢", "BEARISH": "🔴", "NEUTRAL": "🟡"}.get(value, "⚪")
 
 
+def btc_alignment_marker(side, btc_context=None, signal=None):
+    """Return two circles only when the signal side matches BTC's 1h LogReg midline slope at signal time."""
+    context = btc_context if isinstance(btc_context, dict) else {}
+    signal = signal if isinstance(signal, dict) else {}
+    raw_slope = context.get("btc_lr_slope_pct")
+    if raw_slope is None:
+        raw_slope = signal.get("btc_lr_slope_pct_at_signal")
+    try:
+        slope = float(raw_slope)
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    if not np.isfinite(slope) or slope == 0:
+        return ""
+    if side == "BUY" and slope > 0:
+        return "🟢🟢 "
+    if side == "SELL" and slope < 0:
+        return "🔴🔴 "
+    return ""
+
+
 def format_basket_report(snapshot):
     """Display the exact signal basket: current Top-10 and displaced reserve setups."""
     main = [
@@ -14562,10 +14582,12 @@ def format_basket_report(snapshot):
         "",
         "🏆 ده ارز برتر",
     ]
+    btc_context = snapshot.get("btc_context") or {}
     for n, item in enumerate(main, 1):
         side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        aligned = btc_alignment_marker(item.get("side"), btc_context, item)
         lines.append(
-            f"{n}. {side} {item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"{n}. {side} {aligned}{item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
     for item in main:
@@ -14577,8 +14599,9 @@ def format_basket_report(snapshot):
     lines.extend(["", "🛟 ارزهای رزرو"])
     for n, item in enumerate(reserve, 1):
         side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        aligned = btc_alignment_marker(item.get("side"), btc_context, item)
         lines.append(
-            f"{n}. {side} {item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"{n}. {side} {aligned}{item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
     for item in reserve:
@@ -14601,8 +14624,10 @@ def format_candidate_report(snapshot, now=None):
              f"تعداد واجد شرایط: {len(candidates)}",
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
+    btc_context = snapshot.get("btc_context") or {}
     for n, x in enumerate(candidates, 1):
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        aligned = btc_alignment_marker(x.get("side"), btc_context, x)
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -14613,7 +14638,7 @@ def format_candidate_report(snapshot, now=None):
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         )
         lines.append(
-            f"{n}. {side} {x.get('symbol', '?')} | {_market_change_text(x)} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
+            f"{n}. {side} {aligned}{x.get('symbol', '?')} | {_market_change_text(x)} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
             f"خستگی 1h: {fatigue_text}\n"
             f"Technical Rating: {rating_text}\n"
             f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
@@ -14929,16 +14954,8 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc_ratings = btc.get("btc_technical_ratings_all") or {}
     btc_rating_text = " ".join(technical_rating_dot(btc_ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
 
-    # Display-only marker for signals aligned with BTC's latest CLOSED 1h LogReg midline slope.
-    try:
-        btc_slope = float(btc.get("btc_lr_slope_pct"))
-    except (TypeError, ValueError, OverflowError):
-        btc_slope = float("nan")
-    aligned_marker = (
-        "🟢🟢 " if side == "BUY" and np.isfinite(btc_slope) and btc_slope > 0
-        else "🔴🔴 " if side == "SELL" and np.isfinite(btc_slope) and btc_slope < 0
-        else ""
-    )
+    # Display-only comparison against BTC's 1h LogReg middle-line slope at signal time.
+    aligned_marker = btc_alignment_marker(side, btc, entry)
     asset_symbol = f"{aligned_marker}{entry.get('symbol', '?')}"
 
     def setup_number(value):
@@ -15148,6 +15165,10 @@ def archive_signal(state, entry, key, btc_context=None):
         return False
     saved = dict(entry)
     saved["btc_context"] = dict(btc_context or {})
+    try:
+        saved["btc_lr_slope_pct_at_signal"] = float(saved["btc_context"].get("btc_lr_slope_pct"))
+    except (TypeError, ValueError, OverflowError):
+        saved["btc_lr_slope_pct_at_signal"] = None
     saved["created_at_tehran"] = tehran_now()
     saved["created_at_utc"] = datetime.now(timezone.utc).isoformat()
     saved["signal_key"] = key
@@ -15199,8 +15220,10 @@ def _saved_first_touch(signal):
 
 
 def _saved_signal_marker(signal):
-    direction = "🟢🟢" if signal.get("side") == "BUY" else "🔴🔴"
-    if any(signal.get(key) is True for key in (
+    direction = btc_alignment_marker(
+        signal.get("side"), signal.get("btc_context") or {}, signal
+    ).strip()
+    if direction and any(signal.get(key) is True for key in (
         "daily_top10", "is_daily_top10", "daily_top10_member",
     )):
         direction += "🟣"
@@ -15212,9 +15235,14 @@ def format_saved_signal(x, n=None, btc_fallback=None):
     """Render archived signal with each checkpoint and the first exit outcome on its own line."""
     direction = "🟢" if x.get("side") == "BUY" else "🔴"
     symbol = x.get("symbol", "?")
+    btc_context = x.get("btc_context") or btc_fallback or {}
+    aligned = btc_alignment_marker(x.get("side"), btc_context, x)
+    score = _display_number(x.get("average_score"), 1)
+    fatigue = _display_number(x.get("hourly_fatigue_score"), 1)
+    fatigue_status = x.get("hourly_fatigue_status") or "نامشخص"
     price = _display_number(x.get("price"), 10).rstrip("0").rstrip(".")
     return "\n".join([
-        f"{direction} {symbol}",
+        f"{direction} {aligned}{symbol} | امتیاز: {score}/100 | خستگی 1h: {fatigue}/100 ({fatigue_status})",
         f"ورود: {price}",
         _saved_movement_text(x, 6),
         _saved_movement_text(x, 12),
@@ -15735,7 +15763,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 "symbol": symbol, "side": side, "hour_candle": candidate["hour_candle"],
                 "change_24h_pct": candidate.get("change_24h_pct"),
                 "change_1h_pct": candidate.get("change_1h_pct"),
-                "rank_score": candidate["rank_score"], "logreg_slope_pct": latest_slope,
+                "rank_score": candidate["rank_score"], "average_score": candidate.get("average_score"),
+                "rank": candidate.get("rank"), "logreg_slope_pct": latest_slope,
                 "price": entry, **signal_indicators,
                 "hourly_fatigue_score": fatigue.get("score"),
                 "hourly_fatigue_status": fatigue.get("status"),
