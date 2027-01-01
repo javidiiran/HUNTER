@@ -14651,6 +14651,7 @@ def format_signal_message(entry, btc_context=None, now=None):
 
     price_text = setup_number(entry.get("price")) if entry.get("price") is not None else "قیمت ورود ناموجود است"
     stop_text = setup_number(entry.get("stop_loss")) if entry.get("stop_loss") is not None else entry.get("stop_status", "حد ضرر نامعتبر است")
+    # Report risk distance and the 30%-margin-loss leverage in every signal setup.
     try:
         stop_distance = float(entry.get("stop_distance_pct"))
         stop_distance_text = f"{stop_distance:.2f}%" if np.isfinite(stop_distance) and stop_distance > 0 else "نامعتبر"
