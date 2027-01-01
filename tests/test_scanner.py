@@ -2859,14 +2859,26 @@ class ArchivedSignalPresentationTests(unittest.IsolatedAsyncioTestCase):
             "symbol": "PF_STOP", "side": "SELL", "price": 200.0,
             "stop_loss_touched_at_tehran": "2026-12-31 01:00:00",
         })
-        self.assertIn("🟥 حد ضرر: لمس شد", stop_only)
-        self.assertIn("🟩 حد سود: لمس نشده", stop_only)
+        self.assertIn("🟥 حد ضرر: لمس شد (2026-12-31 01:00:00)", stop_only)
+        self.assertNotIn("حد سود:", stop_only)
         profit = format_saved_signal({
             "symbol": "PF_TP", "side": "BUY", "price": 100.0,
             "take_profit_touched_at_tehran": "2027-01-03 01:00:00",
         })
-        self.assertIn("🟩 حد سود: لمس شد", profit)
-        self.assertIn("🟥 حد ضرر: لمس نشده", profit)
+        self.assertIn("🟩 حد سود: لمس شد (2027-01-03 01:00:00)", profit)
+        self.assertNotIn("حد ضرر:", profit)
+        pending = format_saved_signal({
+            "symbol": "PF_PENDING", "side": "BUY", "price": 100.0,
+        })
+        self.assertIn("🟥 حد ضرر: لمس نشده", pending)
+        self.assertIn("🟩 حد سود: لمس نشده", pending)
+        both = format_saved_signal({
+            "symbol": "PF_BOTH", "side": "BUY", "price": 100.0,
+            "stop_loss_touched_at_tehran": "2026-12-31 01:00:00",
+            "take_profit_touched_at_tehran": "2026-12-31 02:00:00",
+        })
+        self.assertIn("🟥 حد ضرر: لمس شد", both)
+        self.assertNotIn("حد سود:", both)
 
     def test_archived_signal_directional_returns_and_late_profit_touch(self):
         from datetime import datetime, timezone
