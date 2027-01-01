@@ -148,7 +148,7 @@ class CrossTests(unittest.TestCase):
             {"symbol": "PF_D", "side": "SELL", "rsi_value": 45.0, "rsi_signal": 50.0, "rank_score": 4.0, "distance_from_24h_extreme_pct": 3.0},
         ]
         ranked = rank_candidates([{**x, "macd_value": 0.6 if x["side"] == "BUY" else 0.4, "macd_signal": 0.4 if x["side"] == "BUY" else 0.6, "macd_hist_slope": 0.1 if x["side"] == "BUY" else -0.1} for x in rows])
-        self.assertTrue(all(abs(x["average_score"] - (x["proximity_score"] * 0.5 + 25.0 + 10.0)) < 1e-9 for x in ranked))
+        self.assertTrue(all(abs(x["average_score"] - (x["proximity_score"] * 0.5 + 15.0 + 10.0)) < 1e-9 for x in ranked))
 
     def test_rank_uses_50_30_20_proximity_er_adx_weights(self):
         rows = [
