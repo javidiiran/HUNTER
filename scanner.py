@@ -4032,7 +4032,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get('side')
     side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
     ratings = entry.get('technical_ratings_all') or {}
     rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
     btc_ratings = btc.get('btc_technical_ratings_all') or {}
@@ -4040,7 +4039,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار\n'
+        f'📣 سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
@@ -5822,7 +5821,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get('side')
     side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
     ratings = entry.get('technical_ratings_all') or {}
     rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
     btc_ratings = btc.get('btc_technical_ratings_all') or {}
@@ -5830,7 +5828,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار\n'
+        f'📣 سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
@@ -7583,7 +7581,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get('side')
     side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
     ratings = entry.get('technical_ratings_all') or {}
     rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
     btc_ratings = btc.get('btc_technical_ratings_all') or {}
@@ -7591,7 +7588,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار\n'
+        f'📣 سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
@@ -9303,7 +9300,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get('side')
     side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
     ratings = entry.get('technical_ratings_all') or {}
     rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
     btc_ratings = btc.get('btc_technical_ratings_all') or {}
@@ -9311,7 +9307,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار\n'
+        f'📣 سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
@@ -11064,7 +11060,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get('side')
     side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
     ratings = entry.get('technical_ratings_all') or {}
     rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
     btc_ratings = btc.get('btc_technical_ratings_all') or {}
@@ -11072,7 +11067,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار\n'
+        f'📣 سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
@@ -12784,7 +12779,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get('side')
     side_label = 'BUY' if side == 'BUY' else 'SELL'
-    side_emoji = '🟢' if side == 'BUY' else '🔴'
     ratings = entry.get('technical_ratings_all') or {}
     rating_text = ' '.join(technical_rating_dot(ratings.get(tf)) for tf in ('5m', '15m', '30m', '1h', '4h', '1d'))
     btc_ratings = btc.get('btc_technical_ratings_all') or {}
@@ -12792,7 +12786,7 @@ def format_signal_message(entry, btc_context=None, now=None):
     zone_text = (f"{float(entry['zone_low']):.8g} تا {float(entry['zone_high']):.8g}"
                  if entry.get('zone_low') is not None and entry.get('zone_high') is not None else 'باکس حمایت/مقاومت در دسترس نیست')
     return (
-        f'{side_emoji} سیگنال خودکار\n'
+        f'📣 سیگنال خودکار\n'
         f'{rating_text} | {entry.get("symbol", "?")} | ستاپ {side_label}\n'
         f'قیمت ورود: {float(entry["price"]):.8g}\n'
         f'حد ضرر: {float(entry["stop_loss"]):.8g}\n'
@@ -14948,7 +14942,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get("side")
     side_label = "BUY" if side == "BUY" else "SELL"
-    side_emoji = "🟢" if side == "BUY" else "🔴"
     ratings = entry.get("technical_ratings_all") or {}
     rating_text = " ".join(technical_rating_dot(ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
     btc_ratings = btc.get("btc_technical_ratings_all") or {}
@@ -14989,7 +14982,7 @@ def format_signal_message(entry, btc_context=None, now=None):
         tp_text = entry.get("tp_status", "حد سود نامعتبر است")
 
     return (
-        f"{side_emoji} سیگنال خودکار\n"
+        f"📣 سیگنال خودکار\n"
         f"{rating_text} | {asset_symbol} | {_market_change_text(entry)} | ستاپ {side_label}\n"
         f"📌 ستاپ معاملاتی {side_label}\n"
         f"قیمت ورود: {price_text}\n"
