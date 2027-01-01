@@ -1776,14 +1776,14 @@ def format_basket_report(snapshot, now=None):
         "🏆 ده ارز برتر",
     ]
     for n, item in enumerate(main, 1):
-        side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if item.get("side") == "BUY" else "SELL"
         lines.append(
             f"{n}. {side} {item.get('symbol')} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
     lines.extend(["", "🛟 ارزهای رزرو"])
     for n, item in enumerate(reserve, 1):
-        side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if item.get("side") == "BUY" else "SELL"
         expiry = pd.to_datetime(item.get("reserve_expires_at"), utc=True, errors="coerce")
         remaining = "نامشخص"
         if pd.notna(expiry):
@@ -1809,7 +1809,7 @@ def format_candidate_report(snapshot, now=None):
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -2130,7 +2130,6 @@ def format_signal_message(entry, btc_context=None, now=None):
     btc = btc_context or {}
     side = entry.get("side")
     side_label = "BUY" if side == "BUY" else "SELL"
-    side_emoji = "🟢" if side == "BUY" else "🔴"
     ratings = entry.get("technical_ratings_all") or {}
     rating_text = " ".join(technical_rating_dot(ratings.get(tf)) for tf in ("5m", "15m", "30m", "1h", "4h", "1d"))
     btc_ratings = btc.get("btc_technical_ratings_all") or {}
@@ -2164,7 +2163,7 @@ def format_signal_message(entry, btc_context=None, now=None):
         tp_text = entry.get("tp_status", "حد سود نامعتبر است")
 
     return (
-        f"{side_emoji} سیگنال خودکار\n"
+        f"📣 سیگنال خودکار\n"
         f"{rating_text} | {asset_symbol} | {_market_change_text(entry)} | ستاپ {side_label}\n"
         f"📌 ستاپ معاملاتی {side_label}\n"
         f"قیمت ورود: {price_text}\n"
@@ -2369,7 +2368,8 @@ async def send_saved_signals(session, state):
 
 
 def format_candidate_detail(candidate, snapshot):
-    side = "🟢 BUY" if candidate.get("side") == "BUY" else "🔴 SELL"
+    side = "BUY" if candidate.get("side") == "BUY" else "SELL"
+    aligned = btc_alignment_marker(candidate.get("side"), snapshot.get("btc_context") or {}, candidate)
     low, high = candidate.get("zone_low"), candidate.get("zone_high")
     zone = f"{float(low):.8g} تا {float(high):.8g}" if low is not None and high is not None else "باکس حمایت/مقاومت در دسترس نیست"
     live_price = f"{float(candidate['last_price']):.8g}" if candidate.get("last_price") is not None else "در دسترس نیست"
@@ -3795,7 +3795,7 @@ def format_candidate_report(snapshot, now=None):
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -5585,7 +5585,7 @@ def format_candidate_report(snapshot, now=None):
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -7346,7 +7346,7 @@ def format_candidate_report(snapshot, now=None):
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -9066,7 +9066,7 @@ def format_candidate_report(snapshot, now=None):
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -10827,7 +10827,7 @@ def format_candidate_report(snapshot, now=None):
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -12547,7 +12547,7 @@ def format_candidate_report(snapshot, now=None):
              "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
             f"نامشخص ({x.get('hourly_fatigue_reason') or 'علت ثبت نشده'})"
@@ -14556,11 +14556,11 @@ def btc_alignment_marker(side, btc_context=None, signal=None):
     except (TypeError, ValueError, OverflowError):
         return ""
     if not np.isfinite(slope) or slope == 0:
-        return ""
-    if side == "BUY" and slope > 0:
-        return "🟢🟢 "
-    if side == "SELL" and slope < 0:
-        return "🔴🔴 "
+        return "🟢 " if side == "BUY" else "🔴 " if side == "SELL" else ""
+    if side == "BUY":
+        return "🟢🟢 " if slope > 0 else "🟢 "
+    if side == "SELL":
+        return "🔴🔴 " if slope < 0 else "🔴 "
     return ""
 
 
@@ -14584,10 +14584,10 @@ def format_basket_report(snapshot):
     ]
     btc_context = snapshot.get("btc_context") or {}
     for n, item in enumerate(main, 1):
-        side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if item.get("side") == "BUY" else "SELL"
         aligned = btc_alignment_marker(item.get("side"), btc_context, item)
         lines.append(
-            f"{n}. {side} {aligned}{item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"{n}. {aligned}{item.get('symbol')} | جهت: {side} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
     for item in main:
@@ -14598,10 +14598,10 @@ def format_basket_report(snapshot):
         ))
     lines.extend(["", "🛟 ارزهای رزرو"])
     for n, item in enumerate(reserve, 1):
-        side = "🟢 BUY" if item.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if item.get("side") == "BUY" else "SELL"
         aligned = btc_alignment_marker(item.get("side"), btc_context, item)
         lines.append(
-            f"{n}. {side} {aligned}{item.get('symbol')} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
+            f"{n}. {aligned}{item.get('symbol')} | جهت: {side} | {_market_change_text(item)} | 15m {trigger_mark(item.get('trigger_15m_pass', bool(item.get('trigger_15m'))))} "
             f"| 5m {trigger_mark(item.get('trigger_5m_pass', bool(item.get('trigger_5m'))))}"
         )
     for item in reserve:
@@ -14626,7 +14626,7 @@ def format_candidate_report(snapshot, now=None):
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     btc_context = snapshot.get("btc_context") or {}
     for n, x in enumerate(candidates, 1):
-        side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
+        side = "BUY" if x.get("side") == "BUY" else "SELL"
         aligned = btc_alignment_marker(x.get("side"), btc_context, x)
         fatigue = x.get("hourly_fatigue_score")
         fatigue_text = f"{fatigue}/100" if fatigue is not None else (
@@ -14638,7 +14638,7 @@ def format_candidate_report(snapshot, now=None):
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         )
         lines.append(
-            f"{n}. {side} {aligned}{x.get('symbol', '?')} | {_market_change_text(x)} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
+            f"{n}. {aligned}{x.get('symbol', '?')} | جهت: {side} | {_market_change_text(x)} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
             f"خستگی 1h: {fatigue_text}\n"
             f"Technical Rating: {rating_text}\n"
             f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
@@ -15233,7 +15233,7 @@ def _saved_signal_marker(signal):
 
 def format_saved_signal(x, n=None, btc_fallback=None):
     """Render archived signal with each checkpoint and the first exit outcome on its own line."""
-    direction = "🟢" if x.get("side") == "BUY" else "🔴"
+    direction = "BUY" if x.get("side") == "BUY" else "SELL"
     symbol = x.get("symbol", "?")
     btc_context = x.get("btc_context") or btc_fallback or {}
     aligned = btc_alignment_marker(x.get("side"), btc_context, x)
@@ -15242,7 +15242,7 @@ def format_saved_signal(x, n=None, btc_fallback=None):
     fatigue_status = x.get("hourly_fatigue_status") or "نامشخص"
     price = _display_number(x.get("price"), 10).rstrip("0").rstrip(".")
     return "\n".join([
-        f"{direction} {aligned}{symbol} | امتیاز: {score}/100 | خستگی 1h: {fatigue}/100 ({fatigue_status})",
+        f"{aligned}{symbol} | جهت: {direction} | امتیاز: {score}/100 | خستگی 1h: {fatigue}/100 ({fatigue_status})",
         f"ورود: {price}",
         _saved_movement_text(x, 6),
         _saved_movement_text(x, 12),
@@ -15302,7 +15302,7 @@ def format_candidate_detail(candidate, snapshot):
         for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
     )
     return (
-        f"📊 جزئیات {candidate.get('symbol', '?')} | {_market_change_text(candidate)} | {side}\n"
+        f"📊 جزئیات {aligned}{candidate.get('symbol', '?')} | {_market_change_text(candidate)} | جهت: {side}\n"
         f"Technical Rating: {rating_text}\n"
         f"رتبه در فهرست: {candidate.get('rank', '?')} از {snapshot.get('count', len(snapshot.get('candidates', [])))}\n"
         f"امتیاز میانگین رتبه‌بندی: {float(candidate.get('average_score', 0)):.1f}/100\n"
