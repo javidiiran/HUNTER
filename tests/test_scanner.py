@@ -1980,6 +1980,21 @@ class AutomaticSignalReportTests(unittest.TestCase):
         self.assertEqual(lines[1], "🟢 🔴 🟡 🟢 🔴 🟢 | PF_ETHUSD | تغییر روزانه: ناموجود | ساعتی: ناموجود | ستاپ BUY")
         self.assertLess(message.index("🟢 🔴 🟡 🟢 🔴 🟢"), message.index("PF_ETHUSD"))
 
+    def test_btc_hourly_logreg_slope_adds_double_marker_only_to_aligned_signal(self):
+        from scanner import format_signal_message
+
+        buy_up = format_signal_message(self._entry("BUY"), {"btc_lr_slope_pct": 0.12}, now="2026-12-28T12:00:00Z")
+        self.assertIn("| 🟢🟢 PF_ETHUSD |", buy_up)
+        sell_down = format_signal_message(self._entry("SELL"), {"btc_lr_slope_pct": -0.12}, now="2026-12-28T12:00:00Z")
+        self.assertIn("| 🔴🔴 PF_ETHUSD |", sell_down)
+        buy_down = format_signal_message(self._entry("BUY"), {"btc_lr_slope_pct": -0.12}, now="2026-12-28T12:00:00Z")
+        self.assertIn("| PF_ETHUSD |", buy_down)
+        self.assertNotIn("| 🟢🟢 PF_ETHUSD |", buy_down)
+        sell_up = format_signal_message(self._entry("SELL"), {"btc_lr_slope_pct": 0.12}, now="2026-12-28T12:00:00Z")
+        self.assertIn("| PF_ETHUSD |", sell_up)
+        self.assertNotIn("| 🔴🔴 PF_ETHUSD |", sell_up)
+        flat = format_signal_message(self._entry("BUY"), {"btc_lr_slope_pct": 0.0}, now="2026-12-28T12:00:00Z")
+        self.assertIn("| PF_ETHUSD |", flat)
     def test_sell_signal_uses_red_automatic_label(self):
         from scanner import format_signal_message
         message = format_signal_message(self._entry("SELL"), now="2026-12-28T12:00:00Z")
