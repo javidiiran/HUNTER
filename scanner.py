@@ -105,6 +105,29 @@ def indicators(frame):
     ema20 = c.ewm(span=20, adjust=False).mean()
     ema9 = c.ewm(span=9, adjust=False).mean()
     ema21 = c.ewm(span=21, adjust=False).mean()
+
+    # Standard Wilder ADX(14) and Kaufman Efficiency Ratio(14), both on 1h candles.
+    high = frame.high.astype(float) if "high" in frame else c
+    low = frame.low.astype(float) if "low" in frame else c
+    previous_close = c.shift(1)
+    true_range = pd.concat([
+        high - low,
+        (high - previous_close).abs(),
+        (low - previous_close).abs(),
+    ], axis=1).max(axis=1)
+    up_move = high.diff()
+    down_move = -low.diff()
+    plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0.0)
+    minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
+    atr14 = true_range.ewm(alpha=1.0 / 14.0, adjust=False, min_periods=14).mean()
+    plus_di = 100.0 * plus_dm.ewm(alpha=1.0 / 14.0, adjust=False, min_periods=14).mean() / atr14.replace(0, np.nan)
+    minus_di = 100.0 * minus_dm.ewm(alpha=1.0 / 14.0, adjust=False, min_periods=14).mean() / atr14.replace(0, np.nan)
+    di_sum = (plus_di + minus_di).replace(0, np.nan)
+    dx = (100.0 * (plus_di - minus_di).abs() / di_sum).replace([np.inf, -np.inf], np.nan)
+    adx_1h = dx.ewm(alpha=1.0 / 14.0, adjust=False, min_periods=14).mean()
+    net_move = (c - c.shift(14)).abs()
+    path_move = c.diff().abs().rolling(14, min_periods=14).sum()
+    er_1h = (net_move / path_move.replace(0, np.nan)).clip(lower=0.0, upper=1.0)
     out = pd.DataFrame({
         "open": frame.open.astype(float) if "open" in frame else c,
         "high": frame.high.astype(float) if "high" in frame else c,
@@ -122,6 +145,8 @@ def indicators(frame):
         "ema20": ema20,
         "ema9": ema9,
         "ema21": ema21,
+        "adx_1h": adx_1h,
+        "er_1h": er_1h,
     })
     return out
 
@@ -14016,18 +14041,13 @@ def update_top10_reserve(state, ranked_all, current_top10, now=None):
 
 
 def rank_candidates(items, limit=TOP_N):
-    """Equal-weight ranking: BUY proximity to 24h low / SELL proximity to 24h high, plus directional slope."""
+    """Rank eligible candidates: 50% 24h-extreme proximity, 30% 1h ER, 20% 1h ADX."""
     valid = []
     for item in items:
-        if not item:
-            continue
-        # The original RSI cross and MACD histogram-tip confirmation establish
-        # the setup. Do not discard its fixed box when live oscillator lines move.
-        if not candidate_report_eligible(item):
+        if not item or not candidate_report_eligible(item):
             continue
         distance = item.get("distance_from_24h_extreme_pct")
         if distance is None:
-            # Backward compatibility for existing BUY-only snapshots/tests.
             distance = item.get("distance_from_day_low_pct")
         try:
             distance = float(distance)
@@ -14040,6 +14060,7 @@ def rank_candidates(items, limit=TOP_N):
         valid.append(item)
     if not valid:
         return []
+
     proximity_scores = _percentile_scores(
         [float(x["distance_from_24h_extreme_pct"]) for x in valid],
         higher_is_better=False,
@@ -14048,16 +14069,41 @@ def rank_candidates(items, limit=TOP_N):
         [float(x["rank_score"]) for x in valid],
         higher_is_better=True,
     )
-    for item, proximity, slope in zip(valid, proximity_scores, slope_scores):
+
+    def metric_percentiles(field):
+        available = []
+        indices = []
+        for index, item in enumerate(valid):
+            try:
+                value = float(item.get(field))
+            except (TypeError, ValueError):
+                continue
+            if np.isfinite(value):
+                indices.append(index)
+                available.append(value)
+        # Missing metrics are neutral, not an accidental ranking advantage.
+        scores = [50.0] * len(valid)
+        if available:
+            ranked_scores = _percentile_scores(available, higher_is_better=True)
+            for index, score in zip(indices, ranked_scores):
+                scores[index] = score
+        return scores
+
+    er_scores = metric_percentiles("er_1h")
+    adx_scores = metric_percentiles("adx_1h")
+    for item, proximity, slope, er, adx in zip(
+        valid, proximity_scores, slope_scores, er_scores, adx_scores
+    ):
         item["proximity_score"] = proximity
-        item["slope_score"] = slope
-        item["average_score"] = (proximity + slope) / 2.0
+        item["slope_score"] = slope  # diagnostic only; no longer contributes to ranking
+        item["er_score"] = er
+        item["adx_score"] = adx
+        item["average_score"] = proximity * 0.50 + er * 0.30 + adx * 0.20
+
     ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
     for rank, item in enumerate(ranked, 1):
         item["rank"] = rank
     return ranked
-
-
 async def get_json(session, url, params=None):
     async with session.get(url, params=params, timeout=aiohttp.ClientTimeout(total=20)) as response:
         response.raise_for_status()
@@ -15268,6 +15314,10 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             # still-aligned live LogReg slope; later oscillator wiggles do not erase the box.
             if not candidate_report_eligible(setup):
                 return None
+            adx_value = pd.to_numeric(d["adx_1h"].iloc[-1], errors="coerce") if "adx_1h" in d else np.nan
+            er_value = pd.to_numeric(d["er_1h"].iloc[-1], errors="coerce") if "er_1h" in d else np.nan
+            setup["adx_1h"] = float(adx_value) if np.isfinite(adx_value) else None
+            setup["er_1h"] = float(er_value) if np.isfinite(er_value) else None
             setup["rank_score"] = float(directional_slope)
             reference_24h = day_low if side == "BUY" else day_high
             distance_from_extreme_pct = (
