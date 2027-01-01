@@ -612,22 +612,63 @@ def invalidate_setup_on_reverse_rsi_cross(state, symbol, setup, hourly):
     return True
 
 
-def detect_hourly(frame, calculated=None):
-    """Require both RSI/Signal positions in four closed candles and a direction-aligned latest close."""
+def _detect_priority_hourly_candidate(frame, d, side, priority_change_pct):
+    """Discover a qualifying >10% mover without requiring LogReg slope direction alignment."""
+    if side not in ("BUY", "SELL") or d is None or len(d) < 4:
+        return None
+    last = len(d) - 1
+    try:
+        slope = float(d["lr_slope_pct"].iloc[last])
+        rsi_value, rsi_signal = float(d["rsi"].iloc[last]), float(d["rsi_sig"].iloc[last])
+        hist_slope = float(d["macd_hist_slope"].iloc[last])
+        macd_value, macd_signal = float(d["macd"].iloc[last]), float(d["macd_sig"].iloc[last])
+        hist_now, hist_previous = float(d["macd_hist"].iloc[last]), float(d["macd_hist"].iloc[last - 1])
+        lr_mid, price = float(d["lr_mid"].iloc[last]), float(d["close"].iloc[last])
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    values = (slope, rsi_value, rsi_signal, hist_slope, macd_value, macd_signal,
+              hist_now, hist_previous, lr_mid, price)
+    if not all(np.isfinite(value) for value in values):
+        return None
+    if not rsi_position_matches_side({"side": side, "rsi_value": rsi_value, "rsi_signal": rsi_signal}):
+        return None
+    if not histogram_tip_slope_matches_side(d["macd_hist"].iloc[-2:].to_numpy(dtype=float), side):
+        return None
+    cross_index = find_rsi_transition(d, side)
+    if cross_index is None:
+        return None
+    zone = build_price_zone(frame, side, lr_mid)
+    if not zone:
+        return None
+    cross_time = d.index[cross_index].isoformat()
+    candidate = {
+        "side": side, "rank_score": abs(slope), "rsi_cross": cross_time,
+        "setup_time": cross_time, **rsi_cross_axis_snapshot(d, cross_index),
+        "macd_value": macd_value, "macd_signal": macd_signal,
+        "macd_hist": hist_now, "macd_hist_previous": hist_previous,
+        "macd_hist_slope": hist_slope, "macd_setup_hist_slope": hist_slope,
+        "macd_direction": side, "hour_candle": d.index[last].isoformat(),
+        "price": price, "lr_mid": lr_mid, "lr_slope_log": float(np.log1p(slope / 100.0)),
+        "logreg_slope_pct": slope, "priority_48h_move": True,
+        "priority_48h_change_pct": float(priority_change_pct), **zone,
+    }
+    return candidate if candidate_report_eligible(candidate) else None
+
+
+def detect_hourly(frame, calculated=None, priority_side=None, priority_change_pct=None):
+    """Detect the normal LogReg-aligned setup, or a >10% mover in its own direction."""
     if len(frame) < LOOKBACK + RSI_LENGTH + RSI_SIGNAL_LENGTH + 5:
         return None
     d = calculated if calculated is not None else indicators(frame)
     if d is None or len(d) < 4:
         return None
+    if priority_side in ("BUY", "SELL") and priority_change_pct is not None:
+        priority_candidate = _detect_priority_hourly_candidate(frame, d, priority_side, priority_change_pct)
+        if priority_candidate is not None:
+            return priority_candidate
     diag = hourly_filter_diagnostic(d)
-    if diag["side"] is None:
+    if diag["side"] is None or diag["rsi_position"] != "aligned" or diag["rsi_cross"] != "formed":
         return None
-    # Stage 1: the candidate must pass the complete 1h RSI condition.
-    if diag["rsi_position"] != "aligned" or diag["rsi_cross"] != "formed":
-        return None
-    # Stage 2: the last two CLOSED 1h histogram tips must form a line
-    # whose slope agrees with the RSI-cross / LogReg direction. No MACD
-    # line crossover or zero-axis condition is part of this filter.
     if diag["macd_position"] != "aligned":
         return None
     last = len(d) - 1
@@ -635,39 +676,24 @@ def detect_hourly(frame, calculated=None):
     if slope == 0:
         return None
     side = "BUY" if slope > 0 else "SELL"
-
-    macd_value = float(d.macd.iloc[last])
-    macd_signal = float(d.macd_sig.iloc[last])
-    latest_rsi = float(d.rsi.iloc[last])
-    latest_rsi_signal = float(d.rsi_sig.iloc[last])
     rsi_cross = find_rsi_transition(d, side)
     if rsi_cross is None:
         return None
     zone = build_price_zone(frame, side, float(d.lr_mid.iloc[last])) or {}
-    rsi_cross_time = d.index[rsi_cross].isoformat()
-    cross_snapshot = rsi_cross_axis_snapshot(d, rsi_cross)
+    cross_time = d.index[rsi_cross].isoformat()
     return {
-        "side": side, "rank_score": abs(slope),
-        "rsi_cross": rsi_cross_time,
-        **cross_snapshot,
-        "macd_value": macd_value,
-        "macd_signal": macd_signal,
-        "macd_hist": float(d.macd_hist.iloc[last]),
-        "macd_hist_previous": float(d.macd_hist.iloc[last - 1]),
+        "side": side, "rank_score": abs(slope), "rsi_cross": cross_time,
+        **rsi_cross_axis_snapshot(d, rsi_cross),
+        "macd_value": float(d.macd.iloc[last]), "macd_signal": float(d.macd_sig.iloc[last]),
+        "macd_hist": float(d.macd_hist.iloc[last]), "macd_hist_previous": float(d.macd_hist.iloc[last - 1]),
         "macd_hist_slope": float(d.macd_hist_slope.iloc[last]),
-        "macd_cross": diag["macd_cross_time"],
-        "macd_cross_value": diag["macd_cross_value"],
-        "macd_cross_signal": diag["macd_cross_signal"],
-        "macd_cross_zero_position": diag["macd_cross_zero_position"],
-        "macd_direction": side,
-        "hour_candle": d.index[last].isoformat(),
-        "setup_time": rsi_cross_time,
-        "price": float(d.close.iloc[last]),
-        "lr_mid": float(d.lr_mid.iloc[last]),
-        "lr_slope_log": float(np.log1p(slope / 100.0)),
-        **zone,
+        "macd_setup_hist_slope": float(d.macd_hist_slope.iloc[last]),
+        "macd_cross": diag["macd_cross_time"], "macd_cross_value": diag["macd_cross_value"],
+        "macd_cross_signal": diag["macd_cross_signal"], "macd_cross_zero_position": diag["macd_cross_zero_position"],
+        "macd_direction": side, "hour_candle": d.index[last].isoformat(),
+        "setup_time": cross_time, "price": float(d.close.iloc[last]), "lr_mid": float(d.lr_mid.iloc[last]),
+        "lr_slope_log": float(np.log1p(slope / 100.0)), **zone,
     }
-
 
 def cross_snapshot_from_indicators(d, side, cross_time):
     """Recover immutable RSI-cross evidence using the RSI value at the exact intersection."""
@@ -717,7 +743,7 @@ def setup_age_hours(setup, now=None):
     return max(0.0, (now.tz_convert("UTC") - stamp).total_seconds() / 3600.0)
 
 
-def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, macd_value=None, macd_signal=None, macd_hist_slope=None, now=None, require_rsi=False, require_macd=False):
+def update_active_setups(state, detected, symbol, current_price, current_slope, rsi_value=None, rsi_signal=None, macd_value=None, macd_signal=None, macd_hist_slope=None, now=None, require_rsi=False, require_macd=False, priority_48h_change_pct=None):
     """Keep each RSI-confirmed 10-candle level visible for 34h; allow touch-trigger entries for 24h."""
     setups = state.setdefault("active_setups", {})
     old = setups.get(symbol)
@@ -735,6 +761,7 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
                 "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
                 "rsi_cross_signal", "rsi_cross_axis_position",
                 "hour_candle", "price", "lr_mid", "lr_slope_log", "rank_score",
+                "priority_48h_move", "priority_48h_change_pct",
             ):
                 if field in detected:
                     old[field] = detected[field]
@@ -783,9 +810,16 @@ def update_active_setups(state, detected, symbol, current_price, current_slope, 
         signed_slope = float(current_slope)
     except (TypeError, ValueError):
         signed_slope = float("nan")
-    if (not np.isfinite(signed_slope)
-            or (old.get("side") == "BUY" and signed_slope <= 0)
-            or (old.get("side") == "SELL" and signed_slope >= 0)):
+    if priority_48h_change_pct is not None:
+        old["priority_48h_change_pct"] = float(priority_48h_change_pct)
+    else:
+        old.pop("priority_48h_change_pct", None)
+    old["priority_48h_move"] = is_priority_48h_candidate(old)
+    slope_reversed = (
+        (old.get("side") == "BUY" and signed_slope <= 0)
+        or (old.get("side") == "SELL" and signed_slope >= 0)
+    )
+    if not np.isfinite(signed_slope) or (slope_reversed and not old["priority_48h_move"]):
         # Keep the fixed box in memory for its full 34h lifetime. A temporary
         # LogReg reversal blocks list eligibility, but must not erase the box
         # needed for chart rendering and a later return-to-box recheck.
@@ -1724,23 +1758,68 @@ def technical_rating_dot(value):
 
 
 def _market_change_fields(frame):
-    """Calculate closed-candle 24h and 1h percentage changes for reports."""
+    """Calculate latest 24h/1h changes and the strongest rolling 24h moves in the last 48h."""
+    empty = {"change_24h_pct": None, "change_1h_pct": None,
+             "max_24h_change_48h_pct": None, "min_24h_change_48h_pct": None}
     try:
         closes = pd.to_numeric(frame["close"], errors="coerce").dropna()
         if len(closes) < 2:
-            return {"change_24h_pct": None, "change_1h_pct": None}
+            return empty
         latest = float(closes.iloc[-1])
         previous_1h = float(closes.iloc[-2])
         previous_24h = float(closes.iloc[-25]) if len(closes) >= 25 else None
         hourly = ((latest / previous_1h) - 1.0) * 100.0 if previous_1h > 0 else None
         daily = ((latest / previous_24h) - 1.0) * 100.0 if previous_24h and previous_24h > 0 else None
+        rolling_24h = []
+        if len(closes) >= 72:
+            values = closes.to_numpy(dtype=float)
+            for index in range(len(values) - 48, len(values)):
+                base, current = float(values[index - 24]), float(values[index])
+                if np.isfinite(base) and np.isfinite(current) and base > 0:
+                    change = (current / base - 1.0) * 100.0
+                    if np.isfinite(change):
+                        rolling_24h.append(change)
+        positive = [value for value in rolling_24h if value > 0]
+        negative = [value for value in rolling_24h if value < 0]
         return {
             "change_24h_pct": daily if daily is not None and np.isfinite(daily) else None,
             "change_1h_pct": hourly if hourly is not None and np.isfinite(hourly) else None,
+            "max_24h_change_48h_pct": max(positive) if positive else None,
+            "min_24h_change_48h_pct": min(negative) if negative else None,
         }
     except (KeyError, TypeError, ValueError, IndexError):
-        return {"change_24h_pct": None, "change_1h_pct": None}
+        return empty
 
+
+def _priority_48h_move_for_side(side, changes):
+    if not isinstance(changes, dict):
+        return None
+    key = "max_24h_change_48h_pct" if side == "BUY" else "min_24h_change_48h_pct" if side == "SELL" else None
+    if key is None:
+        return None
+    try:
+        value = float(changes.get(key))
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(value):
+        return None
+    return value if (side == "BUY" and value > 10.0) or (side == "SELL" and value < -10.0) else None
+
+
+def _priority_48h_side(changes):
+    choices = [(side, _priority_48h_move_for_side(side, changes)) for side in ("BUY", "SELL")]
+    choices = [(side, value) for side, value in choices if value is not None]
+    return max(choices, key=lambda item: abs(item[1])) if choices else (None, None)
+
+
+def is_priority_48h_candidate(item):
+    if not isinstance(item, dict):
+        return False
+    return _priority_48h_move_for_side(
+        item.get("side"),
+        {"max_24h_change_48h_pct": item.get("priority_48h_change_pct") if item.get("side") == "BUY" else None,
+         "min_24h_change_48h_pct": item.get("priority_48h_change_pct") if item.get("side") == "SELL" else None}
+    ) is not None
 
 def _market_change_text(item):
     def value(key):
@@ -13858,7 +13937,7 @@ def hourly_box_reentry_matches_side(setup, hourly):
 
 
 def rsi_cross_axis_matches_side(item):
-    """Validate RSI at the exact RSI/Signal intersection against RSI 50 and signed LogReg slope."""
+    """Validate RSI/candle axis evidence; >10% directional movers waive only LogReg slope alignment."""
     try:
         rsi = float(item["rsi_cross_rsi"])
         slope = float(item["logreg_slope_pct"])
@@ -13867,24 +13946,19 @@ def rsi_cross_axis_matches_side(item):
         return False
     if not np.isfinite(slope):
         return False
-    rsi_ok = np.isfinite(rsi) and (
-        rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False
-    )
+    rsi_ok = np.isfinite(rsi) and (rsi < 50 if side == "BUY" else rsi > 50 if side == "SELL" else False)
     candle_ok = False
     try:
-        latest_close = float(item["price"])
-        latest_mid = float(item["lr_mid"])
-        if np.isfinite(latest_close) and np.isfinite(latest_mid):
-            candle_ok = latest_close < latest_mid if side == "BUY" else latest_close > latest_mid if side == "SELL" else False
+        close, mid = float(item["price"]), float(item["lr_mid"])
+        if np.isfinite(close) and np.isfinite(mid):
+            candle_ok = close < mid if side == "BUY" else close > mid if side == "SELL" else False
     except (KeyError, TypeError, ValueError):
         pass
-    direction_ok = rsi_ok or candle_ok
-    if side == "BUY":
-        return direction_ok and slope > 0
-    if side == "SELL":
-        return direction_ok and slope < 0
-    return False
-
+    if not (rsi_ok or candle_ok):
+        return False
+    if is_priority_48h_candidate(item):
+        return True
+    return slope > 0 if side == "BUY" else slope < 0 if side == "SELL" else False
 
 def macd_cross_matches_side(item):
     """Validate the immutable MACD cross direction and its location relative to zero."""
@@ -13908,16 +13982,9 @@ def oscillator_positions_match_side(item):
 
 
 def candidate_report_eligible(item):
-    """Keep a setup eligible from its confirmed RSI cross + 1h histogram-tip slope.
-    Current oscillator movement does not erase the fixed box; the return-to-box
-    stage separately rechecks live RSI ordering and the current two-tip slope.
-    """
-    if not isinstance(item, dict):
+    """Keep all original setup gates; only matching >10% 48h movers waive LogReg slope direction."""
+    if not isinstance(item, dict) or item.get("side") not in ("BUY", "SELL"):
         return False
-    if item.get("side") not in ("BUY", "SELL"):
-        return False
-    # Legacy snapshots have no immutable RSI-cross candle fields; keep their
-    # previous strict live-oscillator validation during migration.
     rsi_discovery_fields = (
         "rsi_cross_price", "rsi_cross_lr_mid", "rsi_cross_rsi",
         "rsi_cross_signal", "logreg_slope_pct", "zone_low", "zone_high",
@@ -13929,18 +13996,14 @@ def candidate_report_eligible(item):
         low, high = float(item.get("zone_low")), float(item.get("zone_high"))
     except (TypeError, ValueError):
         return False
-    if not (np.isfinite(slope) and np.isfinite(low) and np.isfinite(high)
-            and low > 0 and high > low):
+    if not (np.isfinite(slope) and np.isfinite(low) and np.isfinite(high) and low > 0 and high > low):
         return False
-    if item["side"] == "BUY" and slope <= 0:
-        return False
-    if item["side"] == "SELL" and slope >= 0:
-        return False
-    return (
-        rsi_cross_axis_matches_side(item)
-        and macd_position_matches_side(item)
-    )
-
+    if not is_priority_48h_candidate(item):
+        if item["side"] == "BUY" and slope <= 0:
+            return False
+        if item["side"] == "SELL" and slope >= 0:
+            return False
+    return rsi_cross_axis_matches_side(item) and macd_position_matches_side(item)
 
 def macd_position_description(item):
     side = item.get("side")
@@ -14165,7 +14228,8 @@ def rank_candidates(items, limit=TOP_N):
             slope_strength = float(item.get("rank_score", 0) or 0)
         except (TypeError, ValueError):
             continue
-        if not np.isfinite(distance) or distance < 0 or not np.isfinite(slope_strength) or slope_strength <= 0:
+        if (not np.isfinite(distance) or distance < 0 or not np.isfinite(slope_strength)
+                or slope_strength < 0 or (slope_strength == 0 and not is_priority_48h_candidate(item))):
             continue
         item["distance_from_24h_extreme_pct"] = distance
         valid.append(item)
@@ -14211,7 +14275,15 @@ def rank_candidates(items, limit=TOP_N):
         item["adx_score"] = adx
         item["average_score"] = proximity * 0.50 + er * 0.30 + adx * 0.20
 
-    ranked = sorted(valid, key=lambda x: x["average_score"], reverse=True)[:limit]
+    ranked = sorted(
+        valid,
+        key=lambda x: (
+            is_priority_48h_candidate(x),
+            abs(float(x.get("priority_48h_change_pct") or 0.0)),
+            float(x["average_score"]),
+        ),
+        reverse=True,
+    )[:limit]
     for rank, item in enumerate(ranked, 1):
         item["rank"] = rank
     return ranked
@@ -14616,10 +14688,11 @@ def format_candidate_report(snapshot, now=None):
     ]
     lines = [f"🏆 ده ارز برتر | آخرین به‌روزرسانی: {snapshot.get('updated_at_tehran', 'نامشخص')} تهران",
              f"تعداد واجد شرایط: {len(candidates)}",
-             "راهنمای دایره‌ها: 🟢 صعودی | 🔴 نزولی | 🟡 خنثی | ⚪ داده ناموجود",
+             "راهنمای دایره‌ها: 🟡 اولویت ویژه تغییر روزانه هم‌جهت بیش از ۱۰٪ در ۴۸ ساعت | 🟢 BUY | 🔴 SELL",
              format_btc_signal_context(snapshot.get("btc_context") or {}, now)]
     btc_context = snapshot.get("btc_context") or {}
     for n, x in enumerate(candidates, 1):
+        priority_dot = "🟡" if is_priority_48h_candidate(x) else ""
         side = "🟢 BUY" if x.get("side") == "BUY" else "🔴 SELL"
         aligned = btc_alignment_marker(x.get("side"), btc_context, x)
         fatigue = x.get("hourly_fatigue_score")
@@ -14632,7 +14705,7 @@ def format_candidate_report(snapshot, now=None):
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
         )
         lines.append(
-            f"{n}. {side} {aligned}{x.get('symbol', '?')} | {_market_change_text(x)} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
+            f"{n}. {priority_dot}{side} {aligned}{x.get('symbol', '?')} | {_market_change_text(x)} | امتیاز میانگین: {_display_number(x.get('average_score'), 1)}/100\n"
             f"خستگی 1h: {fatigue_text}\n"
             f"Technical Rating: {rating_text}\n"
             f"تریگر 15m: {trigger_mark(x.get('trigger_15m_pass', bool(x.get('trigger_15m'))))} | "
@@ -15410,10 +15483,20 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                 if refreshed_zone:
                     prior.update(refreshed_zone)
                     prior["box_created_at"] = refreshed_zone["zone_created_at"]
-            detected = detect_hourly(closed, d)
+            market_changes = _market_change_fields(closed)
+            priority_side, priority_change_pct = _priority_48h_side(market_changes)
+            detected = detect_hourly(
+                closed, d, priority_side=priority_side,
+                priority_change_pct=priority_change_pct,
+            )
+            prior_side = detected.get("side") if detected else (
+                prior.get("side") if isinstance(prior, dict) else None
+            )
+            setup_priority_change = _priority_48h_move_for_side(prior_side, market_changes)
             setup = update_active_setups(
                 state, detected, symbol, current_price, current_slope,
                 require_rsi=False, require_macd=False,
+                priority_48h_change_pct=setup_priority_change,
             )
             if not setup or not setup.get("eligible"):
                 return None
@@ -15543,11 +15626,14 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
                                 symbol, side, fatigue_report.get("reason"), len(closed))
             # Convert signed LogReg slope into directional strength: positive BUY
             # slope, or increasingly negative SELL slope, earns a higher score.
+            priority_change = _priority_48h_move_for_side(side, market_changes)
+            setup["priority_48h_change_pct"] = priority_change
+            setup["priority_48h_move"] = priority_change is not None
             directional_slope = current_slope if side == "BUY" else -current_slope
-            if not np.isfinite(directional_slope) or directional_slope <= 0:
+            if not np.isfinite(directional_slope):
                 return None
-            # Set the live signed LogReg slope before the final eligibility gate:
-            # the fixed RSI-cross evidence is checked against this current slope.
+            if not setup["priority_48h_move"] and directional_slope <= 0:
+                return None
             setup["logreg_slope_pct"] = float(current_slope)
             # Ranking uses immutable discovery RSI/MACD evidence plus the
             # still-aligned live LogReg slope; later oscillator wiggles do not erase the box.
@@ -15557,7 +15643,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             er_value = pd.to_numeric(d["er_1h"].iloc[-1], errors="coerce") if "er_1h" in d else np.nan
             setup["adx_1h"] = float(adx_value) if np.isfinite(adx_value) else None
             setup["er_1h"] = float(er_value) if np.isfinite(er_value) else None
-            setup["rank_score"] = float(directional_slope)
+            setup["rank_score"] = float(abs(current_slope) if setup["priority_48h_move"] else directional_slope)
             reference_24h = day_low if side == "BUY" else day_high
             distance_from_extreme_pct = (
                 max(0.0, (float(current_price) - day_low) / day_low * 100.0)
@@ -15570,7 +15656,7 @@ async def scan_hourly_symbol(session, sem, symbol, state, market_prices=None, te
             setup["distance_from_24h_extreme_pct"] = distance_from_extreme_pct
             # Keep the legacy field populated for older report consumers.
             setup["distance_from_day_low_pct"] = distance_from_extreme_pct
-            setup.update(_market_change_fields(closed))
+            setup.update(market_changes)
             return {**setup, "symbol": symbol}
         except Exception as exc:
             logging.warning("1h %s: %s", symbol, exc)
@@ -15698,8 +15784,12 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 logging.info("%s %s entry rejected: 1h fatigue status=%s (%s)",
                              symbol, side, fatigue.get("status", "unknown"), fatigue.get("reason"))
                 return None
-            # Recheck the original 1h RSI crossover candle against its own LogReg
-            # midline. BUY must have crossed below it; SELL must have crossed above it.
+            # Refresh the 48h priority using the latest closed hourly candles.
+            live_priority_change = _priority_48h_move_for_side(side, _market_change_fields(frame1))
+            candidate["priority_48h_change_pct"] = live_priority_change
+            candidate["priority_48h_move"] = live_priority_change is not None
+            # Recheck the original RSI crossover evidence; only the matching
+            # >10% directional-move candidates waive LogReg slope alignment.
             if not rsi_cross_axis_matches_side(candidate):
                 logging.info(
                     "%s %s entry rejected: 1h RSI crossover candle is missing or on the wrong LogReg side",
@@ -15712,7 +15802,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
             signal_indicators = indicator_line_snapshot(latest_lr)
             latest_slope = float(latest_lr.lr_slope_pct.iloc[-1])
             if not np.isfinite(latest_slope) or (
-                latest_slope <= 0 if side == "BUY" else latest_slope >= 0
+                (latest_slope <= 0 if side == "BUY" else latest_slope >= 0)
+                and not candidate.get("priority_48h_move")
             ):
                 logging.info("%s %s entry rejected: 1h LogReg slope no longer aligned", symbol, side)
                 return None
@@ -15760,6 +15851,8 @@ async def check_entry(session, sem, candidate, market_prices=None):
                 "change_1h_pct": candidate.get("change_1h_pct"),
                 "rank_score": candidate["rank_score"], "average_score": candidate.get("average_score"),
                 "rank": candidate.get("rank"), "logreg_slope_pct": latest_slope,
+                "priority_48h_move": candidate.get("priority_48h_move", False),
+                "priority_48h_change_pct": candidate.get("priority_48h_change_pct"),
                 "price": entry, **signal_indicators,
                 "hourly_fatigue_score": fatigue.get("score"),
                 "hourly_fatigue_status": fatigue.get("status"),
