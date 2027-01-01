@@ -661,7 +661,7 @@ def cross_snapshot_from_indicators(d, side, cross_time):
     if not crossed:
         return {}
     snapshot = rsi_cross_axis_snapshot(d, index)
-    if not snapshot or not (snapshot["rsi_cross_rsi"] < 50 if side == "BUY" else snapshot["rsi_cross_rsi"] > 50):
+    if not snapshot or not rsi_cross_confirms_side(d, side, snapshot.get("rsi_cross_rsi")):
         return {}
     return snapshot
 
