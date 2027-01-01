@@ -761,7 +761,7 @@ class CrossTests(unittest.TestCase):
                            zone={"side": "BUY", "rsi_value": 55.0, "rsi_signal": 50.0, "low": 99.0, "high": 101.0,
                                  "source": "nexus_smc_1h_internal", "valid_until": "24h"})
         image = Image.open(BytesIO(png))
-        self.assertEqual(image.size, (1200, 1500))
+        self.assertEqual(image.size, (1200, 1640))
         self.assertEqual(image.format, "PNG")
         from charts import zone_horizontal_bounds
         from datetime import timedelta
