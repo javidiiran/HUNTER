@@ -14816,14 +14816,19 @@ def update_archived_signal_tracking(state, market_prices, now=None):
             target = float(signal.get("tp_24h"))
         except (TypeError, ValueError):
             target = None
-        # Track profit target contact for the entire life of the archived signal,
-        # with no 24h cutoff. Stop-loss contact is deliberately not an archive outcome.
-        target_hit = (
-            target is not None and
-            (live >= target if side == "BUY" else live <= target)
-        )
+        # Track SL and TP contacts independently for the full archived-signal lifetime.
+        try:
+            stop = float(signal.get("stop_loss"))
+        except (TypeError, ValueError):
+            stop = None
+        stamp = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+        stop_hit = stop is not None and (live <= stop if side == "BUY" else live >= stop)
+        target_hit = target is not None and (live >= target if side == "BUY" else live <= target)
+        if stop_hit and not signal.get("stop_loss_touched_at_tehran"):
+            signal["stop_loss_touched_at_tehran"] = stamp
+            changed = True
         if target_hit and not signal.get("take_profit_touched_at_tehran"):
-            signal["take_profit_touched_at_tehran"] = now.astimezone(TEHRAN).strftime("%Y-%m-%d %H:%M:%S")
+            signal["take_profit_touched_at_tehran"] = stamp
             changed = True
     return changed
 
@@ -14908,27 +14913,29 @@ def _saved_signal_marker(signal):
 
 
 def format_saved_signal(x, n=None, btc_fallback=None):
-    """Render only the requested compact archive fields; direction marker precedes the symbol."""
+    """Render archived signal with each checkpoint and each exit outcome on its own line."""
     direction = "🟢" if x.get("side") == "BUY" else "🔴"
     symbol = x.get("symbol", "?")
     price = _display_number(x.get("price"), 10).rstrip("0").rstrip(".")
-    parts = [
+    sl_time = x.get("stop_loss_touched_at_tehran")
+    tp_time = x.get("take_profit_touched_at_tehran")
+    legacy = _saved_first_touch(x)
+    sl_status = f"🟥 حد ضرر: لمس شد ({sl_time})" if sl_time else "🟥 حد ضرر: لمس نشده"
+    tp_status = f"🟩 حد سود: لمس شد ({tp_time})" if tp_time else "🟩 حد سود: لمس نشده"
+    if not sl_time and not tp_time and legacy != "⏳ هنوز هیچ‌کدام لمس نشده":
+        if "SL" in legacy:
+            sl_status = f"🟥 حد ضرر: لمس شد ({x.get('first_touch_at_tehran') or 'زمان نامشخص'})"
+        elif "TP" in legacy:
+            tp_status = f"🟩 حد سود: لمس شد ({x.get('first_touch_at_tehran') or 'زمان نامشخص'})"
+    return "\n".join([
         f"{direction} {symbol}",
         f"ورود: {price}",
         _saved_movement_text(x, 6),
         _saved_movement_text(x, 12),
         _saved_movement_text(x, 24),
-    ]
-    legacy_touch = str(
-        x.get("first_touch") or x.get("first_touch_result")
-        or x.get("first_hit") or x.get("first_result") or ""
-    ).upper()
-    # Archive outcome is profit-only: stop-loss contacts are intentionally ignored.
-    if x.get("take_profit_touched_at_tehran") or "TP" in legacy_touch or "TAKE_PROFIT" in legacy_touch or "TARGET" in legacy_touch:
-        parts.append("🟩")
-    return " | ".join(parts)
-
-
+        sl_status,
+        tp_status,
+    ])
 async def send_saved_signals(session, state):
     saved = [item for item in state.get("saved_signals", []) if isinstance(item, dict)]
     if not saved:
