@@ -1920,9 +1920,25 @@ class AutomaticSignalReportTests(unittest.TestCase):
             "📌 ستاپ معاملاتی BUY\nقیمت ورود: 100\nحد ضرر: 98\nحد سود: 105 (+5.00%)",
             message,
         )
-        self.assertNotIn("فاصله استاپ:", message)
-        self.assertNotIn("اهرم محاسباتی:", message)
+        self.assertIn("فاصله استاپ: 2.00%", message)
+        self.assertIn("اهرم محاسباتی: 15.00× (زیان مارجین در استاپ ≈ ۳۰٪)", message)
         self.assertNotIn("شیب علامت‌دار محور میانی LogReg", message)
+
+    def test_invalid_stop_and_leverage_are_reported_without_hiding_signal(self):
+        from scanner import format_signal_message
+        entry = self._entry("BUY")
+        entry.update({
+            "stop_loss": None,
+            "stop_status": "حد ضرر نامعتبر است",
+            "stop_distance_pct": None,
+            "leverage": None,
+            "leverage_status": "اهرم قابل محاسبه نیست",
+        })
+        message = format_signal_message(entry, now="2026-12-28T12:00:00Z")
+        self.assertTrue(message.startswith("🟢 سیگنال خودکار\\n"))
+        self.assertIn("حد ضرر: حد ضرر نامعتبر است", message)
+        self.assertIn("فاصله استاپ: نامعتبر", message)
+        self.assertIn("اهرم محاسباتی: اهرم قابل محاسبه نیست", message)
 
     def test_sell_setup_shows_negative_tp_percentage(self):
         from scanner import format_signal_message
