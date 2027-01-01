@@ -2898,3 +2898,44 @@ class ArchivedSignalPresentationTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertFalse(any(callback.startswith("asset|") for callback in callbacks))
 
+
+
+class OrAxisConfirmationTests(unittest.TestCase):
+    def test_coin_buy_cross_uses_latest_closed_candle_when_cross_rsi_is_not_below_50(self):
+        from scanner import find_rsi_transition, cross_snapshot_from_indicators
+        index = pd.date_range("2027-01-01T00:00:00Z", periods=4, freq="1h")
+        d = pd.DataFrame({
+            "rsi": [54.0, 54.0, 57.0, 58.0],
+            "rsi_sig": [56.0, 56.0, 55.0, 55.0],
+            "close": [101.0, 101.0, 101.0, 99.0],
+            "lr_mid": [100.0] * 4,
+        }, index=index)
+        self.assertEqual(find_rsi_transition(d, "BUY"), 2)
+        self.assertTrue(cross_snapshot_from_indicators(d, "BUY", index[2].isoformat()))
+
+    def test_coin_sell_cross_uses_latest_closed_candle_when_cross_rsi_is_not_above_50(self):
+        from scanner import find_rsi_transition, cross_snapshot_from_indicators
+        index = pd.date_range("2027-01-01T00:00:00Z", periods=4, freq="1h")
+        d = pd.DataFrame({
+            "rsi": [46.0, 46.0, 43.0, 42.0],
+            "rsi_sig": [44.0, 44.0, 45.0, 45.0],
+            "close": [99.0, 99.0, 99.0, 101.0],
+            "lr_mid": [100.0] * 4,
+        }, index=index)
+        self.assertEqual(find_rsi_transition(d, "SELL"), 2)
+        self.assertTrue(cross_snapshot_from_indicators(d, "SELL", index[2].isoformat()))
+
+    def test_signal_gate_uses_latest_candle_as_or_fallback_and_keeps_slope_gate(self):
+        from scanner import rsi_cross_axis_matches_side
+        self.assertTrue(rsi_cross_axis_matches_side({
+            "side": "BUY", "rsi_cross_rsi": 55.0, "logreg_slope_pct": 0.2,
+            "price": 99.0, "lr_mid": 100.0,
+        }))
+        self.assertTrue(rsi_cross_axis_matches_side({
+            "side": "SELL", "rsi_cross_rsi": 45.0, "logreg_slope_pct": -0.2,
+            "price": 101.0, "lr_mid": 100.0,
+        }))
+        self.assertFalse(rsi_cross_axis_matches_side({
+            "side": "BUY", "rsi_cross_rsi": 55.0, "logreg_slope_pct": 0.2,
+            "price": 101.0, "lr_mid": 100.0,
+        }))
