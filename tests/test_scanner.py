@@ -3121,3 +3121,44 @@ class Directional48hPriorityTests(unittest.TestCase):
         self.assertEqual(detect.call_count, 2)
         self.assertEqual(detect.call_args_list[0].args, (frame, calculated, "SELL", -13.0))
         self.assertEqual(detect.call_args_list[1].args, (frame, calculated, "BUY", 12.0))
+
+
+class PriorityMoverLogRegBypassTests(unittest.TestCase):
+    def test_qualifying_buy_mover_can_be_discovered_with_negative_logreg_slope(self):
+        from unittest.mock import patch
+        from scanner import _detect_priority_hourly_candidate
+        index = pd.date_range("2027-01-01T00:00:00Z", periods=4, freq="1h")
+        calculated = pd.DataFrame({
+            "lr_slope_pct": [-0.2] * 4,
+            "rsi": [55.0, 54.0, 45.0, 46.0],
+            "rsi_sig": [56.0, 55.0, 46.0, 45.0],
+            "macd_hist_slope": [0.1] * 4,
+            "macd": [-1.0, -0.9, -0.8, -0.7],
+            "macd_sig": [-1.1, -1.0, -0.9, -0.8],
+            "macd_hist": [0.1, 0.1, 0.1, 0.1],
+            "lr_mid": [100.0] * 4,
+            "close": [99.0] * 4,
+        }, index=index)
+        zone = {
+            "zone_low": 95.0, "zone_high": 99.0, "zone_level": 97.0,
+            "zone_source": "test_support",
+            "zone_created_at": "2027-01-01T03:00:00+00:00",
+        }
+        cross = {
+            "rsi_cross_price": 99.0, "rsi_cross_lr_mid": 100.0,
+            "rsi_cross_rsi": 45.0, "rsi_cross_signal": 45.0,
+            "rsi_cross_axis_position": "زیر RSI 50",
+        }
+        with patch("scanner.rsi_position_matches_side", return_value=True), patch(
+            "scanner.histogram_tip_slope_matches_side", return_value=True
+        ), patch("scanner.find_rsi_transition", return_value=2), patch(
+            "scanner.rsi_cross_axis_snapshot", return_value=cross
+        ), patch("scanner.build_price_zone", return_value=zone):
+            candidate = _detect_priority_hourly_candidate(
+                pd.DataFrame({"close": [99.0] * 4}), calculated, "BUY", 12.5
+            )
+        self.assertIsNotNone(candidate)
+        self.assertEqual(candidate["side"], "BUY")
+        self.assertLess(candidate["logreg_slope_pct"], 0)
+        self.assertTrue(candidate["priority_48h_move"])
+        self.assertAlmostEqual(candidate["priority_48h_change_pct"], 12.5)
