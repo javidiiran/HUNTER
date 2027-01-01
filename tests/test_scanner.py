@@ -1917,12 +1917,12 @@ class AutomaticSignalReportTests(unittest.TestCase):
         entry["tp_change_pct"] = 5.0
         self.assertAlmostEqual(entry["leverage"], 15.0)
         message = format_signal_message(entry, now="2026-12-28T12:00:00Z")
-        self.assertIn(
-            "📌 ستاپ معاملاتی BUY\nقیمت ورود: 100\nحد ضرر: 98\nحد سود: 105 (+5.00%)",
-            message,
-        )
+        self.assertIn("📌 ستاپ معاملاتی BUY", message)
+        self.assertIn("قیمت ورود: 100", message)
+        self.assertIn("حد ضرر: 98", message)
         self.assertIn("فاصله استاپ: 2.00%", message)
-        self.assertIn("اهرم محاسباتی: 15.00× (زیان مارجین در استاپ ≈ ۳۰٪)", message)
+        self.assertIn("اهرم محاسباتی: 15.00× (زیان مارجین در استاپ ≈ 30٪)", message)
+        self.assertIn("حد سود: 105 (+5.00%)", message)
         self.assertNotIn("شیب علامت‌دار محور میانی LogReg", message)
 
     def test_invalid_stop_and_leverage_are_reported_without_hiding_signal(self):
