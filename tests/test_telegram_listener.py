@@ -1,9 +1,19 @@
 import unittest
 
 from telegram_listener import split_telegram_text
+from scanner import report_menu_keyboard
 
 
 class TelegramTextSplitTests(unittest.TestCase):
+    def test_report_menu_has_xaut_status_button_next_to_btc(self):
+        rows = report_menu_keyboard([])["inline_keyboard"]
+        self.assertIn(
+            ["report|btc", "report|xaut"],
+            [[button["callback_data"] for button in row] for row in rows],
+        )
+        buttons = [button for row in rows for button in row]
+        self.assertIn("🟡 آخرین وضعیت طلا XAUT", [button["text"] for button in buttons])
+
     def test_long_report_is_split_under_telegram_limit_without_losing_text(self):
         text = "\n".join(f"candidate-{i}: " + ("detail " * 90) for i in range(10))
         chunks = split_telegram_text(text)
