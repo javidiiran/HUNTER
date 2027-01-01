@@ -1156,7 +1156,7 @@ class OscillatorReportTests(unittest.TestCase):
         self.assertTrue(update_archived_signal_tracking(state, {"PF_TEST": 94.0}, twenty_four_hours))
         self.assertAlmostEqual(saved["movement_24h_pct"], -6.0)
         self.assertEqual(saved["take_profit_touched_at_tehran"], first_tp)
-        self.assertNotIn("stop_loss_touched_at_tehran", saved)
+        self.assertIn("stop_loss_touched_at_tehran", saved)
 
     def test_old_signal_uses_saved_checkpoint_prices_not_today_price(self):
         from scanner import update_archived_signal_tracking
@@ -2856,14 +2856,14 @@ class ArchivedSignalPresentationTests(unittest.IsolatedAsyncioTestCase):
             "symbol": "PF_STOP", "side": "SELL", "price": 200.0,
             "stop_loss_touched_at_tehran": "2026-12-31 01:00:00",
         })
-        self.assertNotIn("🟥", stop_only)
-        self.assertNotIn("🟩", stop_only)
+        self.assertIn("🟥 حد ضرر: لمس شد", stop_only)
+        self.assertIn("🟩 حد سود: لمس نشده", stop_only)
         profit = format_saved_signal({
             "symbol": "PF_TP", "side": "BUY", "price": 100.0,
             "take_profit_touched_at_tehran": "2027-01-03 01:00:00",
         })
-        self.assertIn("🟩", profit)
-        self.assertNotIn("🟥", profit)
+        self.assertIn("🟩 حد سود: لمس شد", profit)
+        self.assertIn("🟥 حد ضرر: لمس نشده", profit)
 
     def test_archived_signal_directional_returns_and_late_profit_touch(self):
         from datetime import datetime, timezone
