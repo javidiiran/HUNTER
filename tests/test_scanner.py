@@ -1915,6 +1915,7 @@ class AutomaticSignalReportTests(unittest.TestCase):
         from scanner import format_signal_message
         entry = self._entry("BUY")
         entry["tp_change_pct"] = 5.0
+        self.assertAlmostEqual(entry["leverage"], 15.0)
         message = format_signal_message(entry, now="2026-12-28T12:00:00Z")
         self.assertIn(
             "📌 ستاپ معاملاتی BUY\nقیمت ورود: 100\nحد ضرر: 98\nحد سود: 105 (+5.00%)",
