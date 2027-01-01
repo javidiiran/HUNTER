@@ -14848,7 +14848,7 @@ def format_xaut_signal_context(xaut):
 
 
 async def send_xaut_status(session, state=None):
-    """Send a fresh XAUT 1h context report followed by the standard XAUT chart."""
+    """Send a fresh XAUT 1h status report followed by its standard chart."""
     symbol = "PF_XAUTUSD"
     xaut_frame = await candles(session, symbol, "1h", LOOKBACK + 35)
     xaut_closed = closed_candles(xaut_frame, 3600)
@@ -14883,12 +14883,12 @@ async def send_xaut_status(session, state=None):
             return "ناموجود"
 
     message = (
-        "🟡 آخرین وضعیت طلا XAUT | PF_XAUTUSD\\n"
-        f"قیمت آخرین کندل بسته‌شده 1h: {_display_number(last_price, 8)}\\n"
+        "🟡 آخرین وضعیت طلا XAUT | PF_XAUTUSD\n"
+        f"قیمت آخرین کندل بسته‌شده 1h: {_display_number(last_price, 8)}\n"
         f"تغییر 1h: {change_text(changes.get('change_1h_pct'))} | "
-        f"تغییر 24h: {change_text(changes.get('change_24h_pct'))}\\n"
+        f"تغییر 24h: {change_text(changes.get('change_24h_pct'))}\n"
         + format_xaut_signal_context(context)
-        + "\\nTechnical Rating طلا XAUT (5m، 15m، 30m، 1h، 4h، 1d): "
+        + "\nTechnical Rating طلا XAUT (5m، 15m، 30m، 1h، 4h، 1d): "
         + " ".join(
             technical_rating_dot((context.get("xaut_technical_ratings_all") or {}).get(tf))
             for tf in ("5m", "15m", "30m", "1h", "4h", "1d")
